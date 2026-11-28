@@ -213,6 +213,7 @@ function VencimentosPage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [sendingId, setSendingId] = useState<number | null>(null);
   const [bulkSending, setBulkSending] = useState(false);
+  const [includeXml, setIncludeXml] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const [viewingId, setViewingId] = useState<number | null>(null);
   const [editingPhoneId, setEditingPhoneId] = useState<number | null>(null);
@@ -348,19 +349,31 @@ function VencimentosPage() {
   async function viewDocument(item: DueItem) {
     setViewingId(item.id);
     setFeedback(null);
+    // Abre no gesto do clique (antes do await) com nome por id — evita o browser
+    // reaproveitar a mesma aba e "trocar" o documento no próximo clique.
+    const tab = window.open("about:blank", `sgo-doc-${item.id}`);
     try {
       const result = await getDueItemBoletoViewFn({
         data: { dueItemId: item.id },
       });
       if (!result.ok) {
+        tab?.close();
         setFeedback({ type: "error", text: result.error });
         return;
       }
       if (result.mode === "link") {
-        window.open(result.url, "_blank", "noopener,noreferrer");
+        if (tab) tab.location.replace(result.url);
+        else window.open(result.url, `sgo-doc-${item.id}-${Date.now()}`, "noopener,noreferrer");
         return;
       }
+      tab?.close();
       downloadPdfBase64(result.filename, result.base64);
+    } catch (error) {
+      tab?.close();
+      setFeedback({
+        type: "error",
+        text: error instanceof Error ? error.message : "Falha ao abrir documento.",
+      });
     } finally {
       setViewingId(null);
     }
@@ -464,7 +477,7 @@ function VencimentosPage() {
         return;
       }
       const result = await sendDueItemNotificationFn({
-        data: { dueItemId: item.id },
+        data: { dueItemId: item.id, includeXml },
       });
       if (!result.ok) {
         setFeedback({ type: "error", text: result.error });
@@ -496,7 +509,7 @@ function VencimentosPage() {
         return;
       }
       const result = await sendSelectedDueItemsFn({
-        data: { dueItemIds: ids },
+        data: { dueItemIds: ids, includeXml },
       });
       if (!result.ok) {
         setFeedback({ type: "error", text: result.error });
@@ -559,7 +572,7 @@ function VencimentosPage() {
                     type: "info",
                     text: started.alreadyRunning
                       ? "Sincronização já em andamento — acompanhando progresso..."
-                      : "Sincronização iniciada em segundo plano...",
+                      : "Sincronização rápida iniciada (boletos em aberto + notas recentes)...",
                   });
 
                   // 3 empresas × etapas Omie pode passar de 15–20 min.
@@ -886,13 +899,28 @@ function VencimentosPage() {
             </section>
           ) : null}
 
-          {selectedIds.size > 0 ? (
-            <div className="flex flex-wrap items-center justify-between gap-sm rounded-xl border border-secondary-container/60 bg-secondary-container/25 px-md py-sm">
-              <p className="text-body-md text-primary">
-                <span className="font-semibold tabular-nums">{selectedIds.size}</span>{" "}
-                documento(s) selecionado(s)
-              </p>
-              <div className="flex flex-wrap gap-xs">
+          <div className="flex flex-wrap items-center justify-between gap-sm rounded-xl border border-outline-variant bg-surface-container-lowest px-md py-sm">
+            <label className="inline-flex cursor-pointer items-start gap-sm text-body-md text-primary">
+              <input
+                type="checkbox"
+                checked={includeXml}
+                disabled={busy}
+                onChange={(e) => setIncludeXml(e.target.checked)}
+                className="mt-0.5 size-4 accent-[var(--color-secondary)]"
+              />
+              <span>
+                <span className="font-semibold">Anexar XML da nota</span>
+                <span className="mt-0.5 block text-label-md text-on-surface-variant">
+                  Opcional. No envio pelo WhatsApp, manda o XML da NF-e/NFS-e quando a Omie tiver.
+                </span>
+              </span>
+            </label>
+            {selectedIds.size > 0 ? (
+              <div className="flex flex-wrap items-center gap-sm">
+                <p className="text-body-md text-primary">
+                  <span className="font-semibold tabular-nums">{selectedIds.size}</span>{" "}
+                  documento(s) selecionado(s)
+                </p>
                 <button
                   type="button"
                   disabled={busy}
@@ -911,8 +939,8 @@ function VencimentosPage() {
                   {bulkSending ? "Enviando..." : "Enviar selecionados"}
                 </button>
               </div>
-            </div>
-          ) : null}
+            ) : null}
+          </div>
 
           <div className="overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest">
             <div className="overflow-x-auto p-md">
