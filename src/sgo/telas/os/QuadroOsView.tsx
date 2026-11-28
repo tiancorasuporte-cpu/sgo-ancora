@@ -10,6 +10,7 @@ import { E, a, arr, chave, css, fn, s, t } from "@/sgo/lib/dc";
 import { ligarComplementosOs } from "@/sgo/telas/os/complementos";
 import { GeoLinha } from "@/sgo/telas/os/GeoLinha";
 import { ContaMoniResumo } from "@/sgo/telas/tickets/ContaMoniTicket";
+import { OsMensal } from "./OsMensal";
 import { ExcluirOs, OsCampo } from "@/sgo/telas/os/OsCampo";
 
 ligarComplementosOs();
@@ -799,6 +800,7 @@ export function QuadroOsView({ v }: { v: any }) {
                     {t((s(v["open"]?.["cidade"]) + " · " + s(v["open"]?.["servico"])))}
                   </div>
                   <ContaMoniResumo moni={v["open"]?.["moni"]} />
+                  <OsMensal os={v["open"] ? { ...v["open"], definirEmpresaMensal: v["definirEmpresaMensal"], abrirOsId: v["abrirOsId"] } : undefined} />
                   <GeoLinha osId={s(v["open"]?.["id"])} />
                 </div>
                 <div className={"z2p"}>
@@ -1548,6 +1550,12 @@ export function QuadroOsView({ v }: { v: any }) {
                         </select>
                       </div>
                     </>
+                  ) : null}
+                  {E(v["sched"]?.["temIrma"]) ? (
+                    <label htmlFor={"sc-junto"} style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: "9px 11px", borderRadius: 10, background: "#E3ECF7", color: "#141414", font: "600 13px Inter,sans-serif", cursor: "pointer" }}>
+                      <input id={"sc-junto"} type={"checkbox"} checked={E(v["sched"]?.["junto"])} onChange={fn(v["sched"]?.["onJunto"])} style={{ marginTop: 2 }} />
+                      <span>{t(v["sched"]?.["irmaTxt"])}</span>
+                    </label>
                   ) : null}
                   {E(v["sched"]?.["hasErr"]) ? (
                     <>

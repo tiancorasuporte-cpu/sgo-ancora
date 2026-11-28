@@ -306,6 +306,39 @@ export async function listarContas() {
     };
   });
 
+  // Contas conectadas por OS (fechamento da OS de conectar): enquanto não tiverem contrato, ficam como "contrato pendente".
+  const cxs = await sql`
+    select id, num, dados::jsonb->'conexao' cx, dados::jsonb->'mensal' m, dados::jsonb->>'cliente' cli, dados::jsonb->>'cidade' cid, dados::jsonb->>'omieEmpresaMensal' emp
+    from sgo.ordens_servico where stage = 7 and dados::jsonb->'conexao'->>'conta' is not null`.catch(() => []);
+  const EMPM: Record<string, string> = { angela: "Angela", ancora: "Âncora", belfer: "Belfer" };
+  const porConta = new Map(itens.map((i) => [`${i.empresa}:${i.conta}`, i] as const));
+  const semMoni: typeof itens = [];
+  for (const r of cxs) {
+    const cx = r["cx"] as { moniEmpresa: number; moniEmpresaNome?: string; conta: string; contaNome?: string | null; quando?: number };
+    const m = r["m"] as { total?: number; prazo_meses?: number | null; inicio?: string } | null;
+    const os = {
+      id: String(r["id"]), num: String(r["num"]), quando: cx.quando ? new Date(cx.quando).toISOString().slice(0, 10) : null,
+      valor: m?.total ?? null, prazo: m?.prazo_meses ?? null, inicio: m?.inicio || null,
+      empresaMensal: r["emp"] ? EMPM[String(r["emp"])] ?? String(r["emp"]) : null,
+    };
+    const conta = String(cx.conta).trim();
+    const it = porConta.get(`${cx.moniEmpresa}:${conta}`) ?? porConta.get(`${cx.moniEmpresa}:${conta.padStart(4, "0")}`);
+    if (it) {
+      if (!it.contrato && !it.isencao && !it.cancelada) Object.assign(it, { osPendente: os });
+      continue;
+    }
+    // ainda não chegou do Moni: entra na lista mesmo assim, para não se perder
+    semMoni.push({
+      empresa: Number(cx.moniEmpresa), empresaNome: cx.moniEmpresaNome || nomeEmp.get(Number(cx.moniEmpresa)) || `Empresa ${cx.moniEmpresa}`,
+      propria: prop.has(Number(cx.moniEmpresa)), codigo: 0, conta, nome: cx.contaNome || String(r["cli"] ?? ""), razao: null, doc: null, tipo: null,
+      suspensa: false, cancelada: false, cortesia: false, cadastro: null, nova: true, endereco: (r["cid"] as string) || null, dono: null,
+      status: "sem", alertas: ["Conta ainda não encontrada no Moni (confira o número ou aguarde a sincronização)"],
+      contrato: null, isencao: null, pagadorDiferente: false, desde: null, sugestoes: [],
+      ...{ osPendente: os, semMoni: true },
+    } as (typeof itens)[number]);
+  }
+  itens.push(...semMoni);
+
   // Contratos ativos sem nenhuma conta vinculada
   // Todos os contratos Omie com a quantidade de contas ligadas (abas "Contratos Moni" e "Demais contratos").
   const dataIso = (v: unknown) => (v ? new Date(v as string).toISOString().slice(0, 10) : null);

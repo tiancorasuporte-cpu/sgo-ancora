@@ -78,6 +78,7 @@ table.tbl{width:100%;border-collapse:collapse;font:400 13.5px Inter,sans-serif;m
 .st{display:inline-flex;align-items:center;gap:5px;font:700 11px Inter,sans-serif;text-transform:uppercase;letter-spacing:.3px;padding:3px 8px;border-radius:999px;white-space:nowrap}
 .st-sem{background:#FDE2E1;color:#8E1B1B}.st-sugerida{background:#FFF1C2;color:#5C4400}.st-vinculada{background:#E3F1E6;color:#1E5A2D}.st-isenta{background:#EEEEEA;color:#3D3D3D}.st-cancelada{background:#EEEEEA;color:#6B6B6B;text-decoration:line-through}
 .tag{display:inline-block;font:600 10.5px Inter,sans-serif;padding:1px 6px;border-radius:4px;background:#EEEEEA;color:#3D3D3D;margin-left:4px;vertical-align:1px}
+.osp{margin-top:4px;font-size:12px;line-height:1.35;background:#E3ECF7;color:#1D3F6E;border-radius:6px;padding:3px 7px}.osp b{color:#1D3F6E}
 .tag.t-nova{background:#141414;color:#FFD200}.tag.t-susp{background:#FFE7C2;color:#7A4A00}.tag.t-terc{background:#E3ECF7;color:#1D3F6E}
 .al{color:#8E1B1B;font:600 12px Inter,sans-serif;margin-top:3px}
 .sug{display:flex;align-items:center;gap:8px;flex-wrap:wrap}

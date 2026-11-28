@@ -260,6 +260,26 @@ export async function atenderMoniFicha(request: Request): Promise<Response | nul
       return json({ erro: "Falha ao ler o resumo do Moni." }, 500);
     }
   }
+  // Fechamento da OS de conectar: empresas do Moni e a conta pelo número (qualquer usuário logado).
+  if (request.method === "GET" && (rota === "/empresas" || rota === "/achar")) {
+    try {
+      const sql = sgoSql();
+      if (rota === "/empresas") {
+        const r = await sql`select codigo, nome from sgo.moni_empresas order by codigo`;
+        return json({ itens: r.map((e) => ({ codigo: Number(e["codigo"]), nome: String(e["nome"]) })) });
+      }
+      const emp = Number(url.searchParams.get("empresa") || 0), t = (url.searchParams.get("conta") ?? "").trim();
+      if (!emp || !t) return json({ conta: null });
+      const r = await sql`
+        select m.*, e.nome empresa_nome from public.moni_contas m left join sgo.moni_empresas e on e.codigo = m.empresa
+        where m.empresa = ${emp} and (m.segundo_codigo = ${t} or m.segundo_codigo = ${t.padStart(4, "0")})
+        order by m.cancelado nulls first limit 1`;
+      return json({ conta: r[0] ? { ...curta(r[0]), cancelada: !!r[0]["cancelado"] } : null });
+    } catch (e) {
+      console.error("[sgo] moni-ficha empresas", e);
+      return json({ erro: "Falha ao ler o Moni." }, 500);
+    }
+  }
   // Ticket e OS: qualquer usuário logado pode ver as contas do cliente (só nome, conta e endereço).
   if (request.method === "GET" && (rota === "/do-cliente" || rota === "/buscar")) {
     try {

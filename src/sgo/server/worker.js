@@ -3072,6 +3072,57 @@ async function crmDaOS(env, os, quem) {
   if (criada) await leadLigarOp(env, os, criada);
 }
 
+// Orçamento com serviço mensal → OS de monitoramento ("Conectar"), separada da OS de instalação:
+// a mensalidade é faturada em outra empresa (Angela, Âncora ou Belfer), escolhida na própria OS antes
+// de finalizar. As duas OS ficam ligadas (irma). Nasce em "Aguardando agendamento".
+async function abrirOsMensal(env, b, u) {
+  const od = b.od, M = od && od.mensal && od.mensal.ativo !== false ? od.mensal : null;
+  const svs = M && Array.isArray(M.itens) ? M.itens : [];
+  if (!svs.length) return null;
+  const agora = Date.now(), q = rotulo(agora);
+  const lista = svs.map((s) => (s.qtd > 1 ? (Math.round(s.qtd) || 1) + "x " : "") + s.descricao).join(", ");
+  const totalM = Number(M.total) || svs.reduce((x, s) => x + (Number(s.total) || 0), 0);
+  const brlM = totalM.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  for (let tent = 0; tent < 3; tent++) {
+    const num = await proximoNumero(env, "os"), id = "os-" + aleatorio(6);
+    const dados = {
+      id, num, tipo: "monit", sub: "Conectar", orc: b.orc, cliente: b.cliente || "", cidade: b.cidade || "—",
+      obs: "Serviço mensal do orçamento " + b.orc + ": " + lista + " · " + brlM + "/mês" + (M.prazo_meses ? " · contrato de " + M.prazo_meses + " meses" : "") + (M.inicio ? " · início da cobrança: " + M.inicio : "") + "." + (b.irma ? " Conectar depois da instalação (OS " + b.irma.num + ")." : "") + " Escolha a empresa da mensalidade antes de finalizar.",
+      servico: "Conectar monitoramento · serviço mensal do orçamento " + b.orc,
+      stage: 3, agenda: "A agendar", tecnico: null, pending: null, itens: [],
+      hist: [{ quando: q, quem: u.nome, acao: b.histTxt + " · OS de monitoramento (serviço mensal" + (b.irma ? "; instalação na OS " + b.irma.num : "") + ")" }],
+      mensal: {
+        itens: svs.map((s) => ({ codigo: s.codigo || "", descricao: s.descricao, unidade: s.unidade || "MÊS", qtd: s.qtd, preco: s.preco, desc: s.desc || 0, total: s.total, obs: s.obs || "" })),
+        total: totalM, prazo_meses: M.prazo_meses || null, inicio: M.inicio || ""
+      },
+      omieEmpresaMensal: null
+    };
+    if (b.irma) dados.irma = { id: b.irma.id, num: b.irma.num, papel: "instalacao" };
+    if (b.orcamento) dados.orcamento = b.orcamento;
+    if (b.crm) dados.crm = b.crm;
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO ordens_servico (id, num, stage, dados, versao, atualizado_em, atualizado_por) VALUES (?,?,3,?,1,?,?)").bind(id, num, JSON.stringify(dados), agora, u.login),
+        env.DB.prepare("INSERT INTO auditoria (quando, email, colecao, doc_id, num, acao) VALUES (?,?,?,?,?,?)").bind(agora, u.login, "os", id, num, "OS de monitoramento (serviço mensal) aberta a partir do orçamento " + b.orc)
+      ]);
+      if (b.irma) {
+        // a instalação aponta para esta OS
+        const r = await env.DB.prepare("SELECT dados FROM ordens_servico WHERE id = ?").bind(b.irma.id).first();
+        if (r) {
+          const d2 = JSON.parse(r.dados);
+          d2.irma = { id, num, papel: "mensal" };
+          d2.hist = (d2.hist || []).concat([{ quando: q, quem: u.nome, acao: "Serviço mensal separado na OS " + num + " (conectar monitoramento)" }]);
+          await env.DB.prepare("UPDATE ordens_servico SET dados = ?, versao = versao + 1, atualizado_em = ?, atualizado_por = ? WHERE id = ?").bind(JSON.stringify(d2), agora, u.login, b.irma.id).run();
+        }
+      }
+      return { id, num };
+    } catch (e) {
+      if (!/UNIQUE/i.test(String(e && e.message))) throw e;
+    }
+  }
+  return null;
+}
+
 // Oportunidade FECHADA → OS "Pedido aprovado (instalação)" no Quadro de OS
 async function crmCriarOS(env, op, u) {
   const agora = Date.now(), q = rotulo(agora);
@@ -3089,6 +3140,18 @@ async function crmCriarOS(env, op, u) {
   } else itens = (op.itens || []).map((i) => ({ qtd: (parseInt(i.q, 10) || 1) + "x", nome: String(i.d || "").slice(0, 120), st: "pendente", prev: "" })).filter((i) => i.nome);
   if (!itens.length && !(od && (od.itens || []).length)) itens = [{ qtd: "1x", nome: "Itens conforme orçamento " + orc, st: "pendente", prev: "" }];
   const tipoTxt = op.tv === "misto" ? "venda de execução + recorrente (contrato)" : op.tv === "recorrente" ? "venda recorrente (contrato)" : op.tv === "execucao" ? "venda de execução" : "venda";
+  const histCrm = "OS aberta a partir da oportunidade " + op.cod + " (CRM · cliente fechou · orçamento " + orc + ")";
+  if (od && svs.length && !(od.itens || []).length) {
+    // só serviço mensal: não tem instalação, abre só a OS de monitoramento
+    const so = await abrirOsMensal(env, { od, orc, cliente: op.cliente, cidade: op.cidade, histTxt: histCrm, orcamento: orcRow ? { id: orcRow.id, num: orcRow.num } : null, crm: { id: op.id, cod: op.cod } }, u);
+    if (!so) throw new Error("num");
+    if (orcRow) {
+      try {
+        await env.DB.prepare("UPDATE orcamentos SET os_id = ?, os_num = ?, status = 'aprovado', versao = versao + 1, atualizado_em = ?, atualizado_por = ? WHERE id = ? AND os_id IS NULL").bind(so.id, so.num, Date.now(), u.login, orcRow.id).run();
+      } catch (e) {}
+    }
+    return { id: so.id, num: so.num, orc: orcRow ? orcRow.num : null, n: svs.length, soMensal: true };
+  }
   for (let tentativa = 0; tentativa < 3; tentativa++) {
     const num = await proximoNumero(env, "os"), id = "os-" + aleatorio(6);
     const dados = {
@@ -3115,7 +3178,9 @@ async function crmCriarOS(env, op, u) {
           ]);
         } catch (e) {}
       }
-      return { id, num, orc: orcRow ? orcRow.num : null, n: itens.length };
+      // serviço mensal vai para uma OS própria (conectar monitoramento), ligada a esta
+      const osMensal = od && svs.length ? await abrirOsMensal(env, { od, orc, cliente: op.cliente, cidade: op.cidade, histTxt: histCrm, irma: { id, num }, orcamento: orcRow ? { id: orcRow.id, num: orcRow.num } : null, crm: { id: op.id, cod: op.cod } }, u) : null;
+      return { id, num, orc: orcRow ? orcRow.num : null, n: itens.length, mensal: osMensal };
     } catch (e) {
       if (!/UNIQUE/i.test(String(e && e.message))) throw e;
     }
@@ -3170,7 +3235,7 @@ async function crmSalvar(request, env, id, u) {
   if (dados.res && dados.res.st === "ganho" && !dados.osInstalacao) {
     criouOS = await crmCriarOS(env, dados, u);
     dados.osInstalacao = criouOS;
-    if (Array.isArray(dados.hist)) dados.hist.push({ data: crmHoje(), tipo: "sis", autor: "Sistema", texto: "OS " + criouOS.num + " (Pedido aprovado · instalação) criada no Quadro de OS com " + (criouOS.n || (dados.itens || []).length || 1) + " item(ns)" + (criouOS.orc ? " do orçamento " + criouOS.orc : "") + "." });
+    if (Array.isArray(dados.hist)) dados.hist.push({ data: crmHoje(), tipo: "sis", autor: "Sistema", texto: criouOS.soMensal ? "OS " + criouOS.num + " (Monitoramento · conectar o serviço mensal) criada no Quadro de OS" + (criouOS.orc ? " a partir do orçamento " + criouOS.orc : "") + "." : "OS " + criouOS.num + " (Pedido aprovado · instalação) criada no Quadro de OS com " + (criouOS.n || (dados.itens || []).length || 1) + " item(ns)" + (criouOS.orc ? " do orçamento " + criouOS.orc : "") + "." + (criouOS.mensal ? " Serviço mensal na OS " + criouOS.mensal.num + " (conectar monitoramento)." : "") });
     const R = await crmRegras(env), agora = Date.now();
     if (!dados.comRegras) dados.comRegras = R;
     if (!dados.modalidade && (dados.tv === "recorrente" || dados.tv === "misto")) { const c0 = crmCalcComissao(dados, R), t0 = (R.contratos || CRM_CONTRATOS_PADRAO).find((t) => t.nome === c0.contrato); if (t0) dados.modalidade = t0.id; }
@@ -4104,6 +4169,11 @@ async function orcRotas(request, env, url, u) {
       if (!itens.length) svs.forEach((s) => itens.push({ qtd: (Math.round(s.qtd) || 1) + "x", nome: (s.descricao + " (serviço mensal" + (s.obs ? " · " + s.obs : "") + ")").slice(0, 120), st: "pendente", prev: "" }));
       const cid = d.cliente && d.cliente.cidade ? String(d.cliente.cidade).replace(/\s*\([A-Z]{2}\)\s*$/, "") : "";
       let os = null;
+      const histOrc = "OS aberta a partir do orçamento " + atual.num + " (Comercial · enviado ao pedido · autorizado por " + por + ")";
+      if (svs.length && !(d.itens || []).length) {
+        // só serviço mensal: abre só a OS de monitoramento (conectar)
+        os = await abrirOsMensal(env, { od: d, orc: atual.num, cliente: atual.cliente, cidade: cid || "—", histTxt: histOrc, orcamento: { id: atual.id, num: atual.num } }, u);
+      }
       for (let t = 0; t < 3 && !os; t++) {
         const num = await proximoNumero(env, "os"), oid = "os-" + aleatorio(6);
         const dados = {
@@ -4121,6 +4191,7 @@ async function orcRotas(request, env, url, u) {
           ]);
           os = { id: oid, num };
         } catch (e) { if (!/UNIQUE/i.test(String(e && e.message))) throw e; }
+        if (os && svs.length) os.mensal = await abrirOsMensal(env, { od: d, orc: atual.num, cliente: atual.cliente, cidade: cid || "—", histTxt: histOrc, irma: { id: os.id, num: os.num }, orcamento: { id: atual.id, num: atual.num } }, u);
       }
       if (!os) throw new Error("num");
       await env.DB.batch([

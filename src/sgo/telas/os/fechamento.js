@@ -65,6 +65,7 @@ if (typeof window !== "undefined") {
       ".fx-b{border:1.5px solid #141414;background:#fff;border-radius:8px;padding:0 14px;min-height:40px;font:600 13px Inter,sans-serif;cursor:pointer}.fx-b:hover{background:#F1F1EC}.fx-b.y{background:#FFD200;border-color:#FFD200}.fx-b.y:hover{background:#F2C500}.fx-b.sm{min-height:32px;padding:0 10px}" +
       ".fx-a{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid #E6E6E0;flex-wrap:wrap}.fx-err{background:#FDECEA;color:#8C1D18;border:1px solid #F5C2BE;border-radius:8px;padding:10px 12px;font-weight:500}.fx-dica{font-size:12.5px;color:#5a5a5a}" +
       ".fx-man{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.fx-man input{width:70px}" +
+      ".fx-cx{background:#E3ECF7;border-radius:12px;padding:12px 14px;box-shadow:inset 0 0 0 1.5px #1D3F6E}.fx-cxg{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}.fx-cxg label{display:flex;flex-direction:column;gap:4px;font:600 12px Inter,sans-serif;text-transform:uppercase;color:#1D3F6E}.fx-cxg .fx-in{background:#fff;width:100%;text-transform:none}.fx-cx .fx-dica{color:#1d2a3a}.fx-in.fx-falta{border:2px solid #B3261E}" +
       ".fx-orc{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#E7EFFF;color:#1D3F6E;border-radius:10px;padding:10px 12px;font-size:13.5px}.fx-orc button{margin-left:auto}" +
       ".fx-tb input[data-mp]{width:110px;text-align:right}.fx-geral{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#141414;color:#fff;border-radius:10px;padding:12px 16px;font-weight:700}.fx-geral b{color:#FFD200;font-size:19px}.fx-geral small{display:block;font-weight:500;color:#bdbdb5;font-size:12px}";
     document.head.appendChild(s);
@@ -93,6 +94,38 @@ if (typeof window !== "undefined") {
       marcados: pessoas.slice(), aux: card.auxiliar || "",
       qtd: {}, valor: "", motivo: "", err: ""
     };
+    /* OS de conectar monitoramento: empresa do Moni (padrão Âncora), conta conectada e empresa que fatura a mensalidade */
+    var temMensal = !!(card.mensal && card.mensal.itens && card.mensal.itens.length);
+    var ehCx = temMensal || (card.tipo === "monit" && norm(card.sub) === "conectar");
+    var EMPM = [["angela", "Angela"], ["ancora", "Âncora"], ["belfer", "Belfer"]];
+    function mensalDoMoni(nome) { var n = norm(nome); return n.indexOf("angela") >= 0 ? "angela" : n.indexOf("ancora") >= 0 ? "ancora" : n.indexOf("belfer") >= 0 ? "belfer" : ""; }
+    var cx0 = card.conexao || {};
+    st.cx = { emp: cx0.moniEmpresa || 3, conta: cx0.conta || "", mensal: card.omieEmpresaMensal || "", mensalAuto: !card.omieEmpresaMensal, achada: null, buscando: false };
+    var empresasMoni = [{ codigo: 3, nome: "ANCORA SEGURANCA" }], tBusca = null;
+    function nomeEmpMoni(c) { var e = empresasMoni.filter(function (x) { return x.codigo === Number(c); })[0]; return e ? e.nome : "Empresa " + c; }
+    function ajustarMensal() { if (st.cx.mensalAuto) st.cx.mensal = mensalDoMoni(nomeEmpMoni(st.cx.emp)); }
+    function buscarConta() {
+      clearTimeout(tBusca);
+      var c = st.cx.conta.trim(); st.cx.achada = null;
+      if (!c) { st.cx.buscando = false; return; }
+      st.cx.buscando = true;
+      tBusca = setTimeout(function () {
+        var emp = st.cx.emp;
+        fetch("/api/moni-ficha/achar?empresa=" + encodeURIComponent(emp) + "&conta=" + encodeURIComponent(c), { credentials: "same-origin", headers: { "x-sgo": "1" } })
+          .then(function (r) { return r.ok ? r.json() : { conta: null }; }).catch(function () { return { conta: null }; })
+          .then(function (j) { if (st.cx.conta.trim() !== c || st.cx.emp !== emp) return; st.cx.buscando = false; st.cx.achada = j.conta || false; if (document.body.contains(f)) desenhar(); });
+      }, 450);
+    }
+    if (ehCx) {
+      ajustarMensal();
+      fetch("/api/moni-ficha/empresas", { credentials: "same-origin", headers: { "x-sgo": "1" } })
+        .then(function (r) { return r.ok ? r.json() : { itens: [] }; }).catch(function () { return { itens: [] }; })
+        .then(function (j) {
+          if (j.itens && j.itens.length) empresasMoni = j.itens;
+          if (!cx0.moniEmpresa) { var a = empresasMoni.filter(function (x) { return /ancora/.test(norm(x.nome)); })[0]; if (a) st.cx.emp = a.codigo; }
+          ajustarMensal(); if (st.cx.conta) buscarConta(); if (document.body.contains(f)) desenhar();
+        });
+    }
     function minutos() { if (!st.manual) return minCheck; var h = parseInt(st.horasMan, 10) || 0, m = parseInt(st.minMan, 10) || 0; return h * 60 + m; }
     function sug() {
       var mi = minutos(), a = sugerir(tabela, "tec", mi), b = st.aux ? sugerir(tabela, "aux", mi) : null;
@@ -117,6 +150,17 @@ if (typeof window !== "undefined") {
       if (ae && f.contains(ae)) { foco = ae.id ? "#" + ae.id : ae.dataset && ae.dataset.q ? '[data-q="' + ae.dataset.q + '"]' : ae.dataset && ae.dataset.mp ? '[data-mp="' + ae.dataset.mp + '"]' : null; try { pos = ae.selectionStart; } catch (e) { pos = null; } }
       var mi = minutos(), s = sug(), tot = totalItens(), fin = st.valor === "" ? tot : num(st.valor);
       var h = st.err ? '<div class="fx-err" role="alert">' + esc(st.err) + "</div>" : "";
+      if (ehCx) {
+        h += '<div class="fx-s fx-cx"><div class="fx-h"><i>✓</i>Conexão do monitoramento</div><div class="fx-cxg">' +
+          '<label>Empresa no Moni<select id="fx-cxe" class="fx-in">' + empresasMoni.map(function (e) { return '<option value="' + e.codigo + '"' + (e.codigo === Number(st.cx.emp) ? " selected" : "") + ">" + e.codigo + " · " + esc(e.nome) + "</option>"; }).join("") + "</select></label>" +
+          '<label>Número da conta conectada<input id="fx-cxc" class="fx-in" inputmode="numeric" maxlength="12" placeholder="Ex.: 0123" value="' + esc(st.cx.conta) + '"></label>' +
+          (temMensal ? '<label>Empresa da mensalidade<select id="fx-cxm" class="fx-in' + (st.cx.mensal ? "" : " fx-falta") + '"><option value="">Escolha…</option>' + EMPM.map(function (x) { return '<option value="' + x[0] + '"' + (st.cx.mensal === x[0] ? " selected" : "") + ">" + x[1] + "</option>"; }).join("") + "</select></label>" : "") +
+          "</div>";
+        var ac = st.cx.achada;
+        h += '<div class="fx-dica">' + (!st.cx.conta.trim() ? "Informe a conta que o técnico conectou no Moni." : st.cx.buscando ? "Procurando a conta no Moni…" : ac ? "<b>Conta " + esc(ac.conta) + " no Moni:</b> " + esc(ac.nome) + (ac.enderecoCompleto ? " · " + esc(ac.enderecoCompleto) : "") + (ac.cancelada ? " · <b>cancelada no Moni</b>" : "") : "Conta ainda não encontrada no Moni (ele sincroniza a cada 15 min). Pode finalizar assim mesmo; ela entra quando aparecer.") + "</div>";
+        if (temMensal) h += '<div class="fx-dica">Mensalidade: ' + brl(card.mensal.total) + "/mês" + (card.mensal.prazo_meses ? " · " + card.mensal.prazo_meses + " meses" : "") + ". Ao finalizar, a conta fica como <b>contrato pendente</b> em Faturamento › Contratos / Monitoramento.</div>";
+        h += "</div>";
+      }
       // 1. tempo
       h += '<div class="fx-s"><div class="fx-h"><i>1</i>Tempo no cliente</div><div class="fx-tempo"><div class="fx-big"><small>' + (st.manual ? "Informado à mão" : "Pelo check-in e check-out") + "</small><b>" + (mi ? durTxt(mi) : "—") + "</b></div>";
       if (V.length) h += '<div class="fx-vis">' + V.map(function (v, i) { return "<div><span>" + (V.length > 1 ? i + 1 + "ª ida · " : "") + hm(v.ci) + " → " + (v.co ? hora(v.co) : v.fim ? hora(v.fim) + " (sem check-out)" : "sem check-out") + "</span><b>" + (v.min ? durTxt(v.min) : "—") + "</b></div>"; }).join("") + "</div>";
@@ -170,6 +214,9 @@ if (typeof window !== "undefined") {
       if (q("#fx-hh")) { q("#fx-hh").oninput = function () { st.horasMan = this.value.replace(/\D/g, ""); aplicarSug(); desenhar(); }; q("#fx-mm").oninput = function () { st.minMan = this.value.replace(/\D/g, ""); aplicarSug(); desenhar(); }; }
       Array.prototype.forEach.call(f.querySelectorAll("[data-p]"), function (b) { b.onchange = function () { var p = pessoas[+b.dataset.p]; st.marcados = st.marcados.filter(function (x) { return x !== p; }); if (b.checked) st.marcados.push(p); }; });
       q("#fx-aux").onchange = function () { st.aux = this.value; aplicarSug(); desenhar(); };
+      if (q("#fx-cxe")) q("#fx-cxe").onchange = function () { st.cx.emp = Number(this.value); ajustarMensal(); buscarConta(); desenhar(); };
+      if (q("#fx-cxc")) q("#fx-cxc").oninput = function () { st.cx.conta = this.value.replace(/[^0-9A-Za-z-]/g, ""); buscarConta(); desenhar(); };
+      if (q("#fx-cxm")) q("#fx-cxm").onchange = function () { st.cx.mensal = this.value; st.cx.mensalAuto = false; desenhar(); };
       if (q("#fx-uo")) q("#fx-uo").onclick = function () { st.qtd = {}; orcSv.forEach(function (x) { if (tabela.some(function (t) { return t.id === x.mo_id; })) st.qtd[x.mo_id] = (st.qtd[x.mo_id] || 0) + Math.round(x.qtd); }); st.valor = orcTot.toFixed(2).replace(".", ","); var sg = sug(); st.motivo = sg && Math.abs(orcTot - sg.valor) > 0.009 ? "Conforme o orçamento" + (card.orc ? " " + card.orc : "") : ""; st.err = ""; desenhar(); };
       if (q("#fx-us")) q("#fx-us").onclick = function () { aplicarSug(); st.motivo = ""; desenhar(); };
       Array.prototype.forEach.call(f.querySelectorAll("[data-q]"), function (i) { i.oninput = function () { st.qtd[i.dataset.q] = Math.max(0, Math.min(999, parseInt(i.value, 10) || 0)); desenhar(); }; });
@@ -180,7 +227,10 @@ if (typeof window !== "undefined") {
     f.querySelector("#fx-ok").onclick = function () {
       var mi = Math.round(minutos()), s = sug(), tot = totalItens(), fin = st.valor === "" ? tot : num(st.valor);
       st.err = "";
-      if (!(mi > 0)) st.err = "Informe o tempo no cliente.";
+      // OS de monitoramento com serviço mensal: a empresa que fatura a mensalidade é obrigatória
+      if (ehCx && !st.cx.conta.trim()) st.err = "Informe o número da conta conectada no Moni.";
+      else if (temMensal && !st.cx.mensal) st.err = "Escolha a Empresa da mensalidade (Angela, Âncora ou Belfer).";
+      else if (!(mi > 0)) st.err = "Informe o tempo no cliente.";
       else if (!st.marcados.length) st.err = "Marque pelo menos um técnico que executou.";
       else if (!isFinite(fin) || fin < 0) st.err = "Valor final da mão de obra inválido.";
       else if (s && Math.abs(fin - s.valor) > 0.009 && !st.motivo.trim()) st.err = "Explique o motivo do ajuste da mão de obra.";
@@ -202,6 +252,11 @@ if (typeof window !== "undefined") {
       fe.valorTotal = Math.round((fin + fe.valorMat) * 100) / 100;
       fe.resumo = "tempo no cliente " + durTxt(mi) + (st.manual ? " (corrigido à mão)" : "") + " · mão de obra " + brl(fin) + (fe.ajuste ? " (ajustada: " + fe.ajuste + ")" : s ? " (conforme sugestão)" : "") + (fe.mat.length ? " · material " + brl(fe.valorMat) + " · total " + brl(fe.valorTotal) : "");
       fe.valorTxt = brl(fe.valorTotal);
+      if (ehCx) {
+        var ach = st.cx.achada || null;
+        fe.conexao = { moniEmpresa: Number(st.cx.emp), moniEmpresaNome: nomeEmpMoni(st.cx.emp), conta: st.cx.conta.trim(), contaNome: ach ? ach.nome : null, empresaMensal: temMensal ? st.cx.mensal : null, quando: Date.now(), por: quem };
+        fe.resumo += " · conectada a conta " + fe.conexao.conta + " (" + fe.conexao.moniEmpresaNome + ")" + (temMensal ? " · mensalidade na " + EMPM.filter(function (x) { return x[0] === st.cx.mensal; })[0][1] : "");
+      }
       fechar(); ok(fe);
     };
     desenhar();

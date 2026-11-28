@@ -583,7 +583,11 @@ export function montar(__EU) {
               var rs = fe.resumo;
               delete fe.resumo;
               delete fe.valorTxt;
-              (Q.applyMove(o, a, s, O + " \xB7 " + rs, { fech: fe, auxiliar: fe.auxiliar }),
+              (Q.applyMove(o, a, s, O + " \xB7 " + rs, Object.assign(
+                { fech: fe, auxiliar: fe.auxiliar },
+                fe.conexao ? { conexao: fe.conexao } : {},
+                fe.conexao && fe.conexao.empresaMensal ? { omieEmpresaMensal: fe.conexao.empresaMensal } : {},
+              )),
                 Q.showToast(
                   "ok",
                   "OS " +
@@ -793,8 +797,13 @@ export function montar(__EU) {
       }
     }
     openSched(e) {
+      // OS irmã (instalação × conectar monitoramento) aguardando agendamento: pergunta se agenda junto
+      var ir = e.irma && e.irma.id ? this.find(e.irma.id) : null;
+      if (ir && ir.stage !== 3) ir = null;
       this.setState({
         sched: {
+          irmaId: ir ? ir.id : null,
+          junto: !!ir,
           id: e.id,
           date: "",
           periodo: "Manh\xE3",
@@ -840,16 +849,27 @@ export function montar(__EU) {
             : " \xB7 t\xE9cnico a definir"),
         { agDate: e.date, periodo: r, hora: o, tecnico: c, tecnicoId: tecId(c), auxiliar: m },
       ),
-        this.setState({ sched: null, tab: "agenda", calView: "week", cal: e.date }),
-        this.showToast(
-          "ok",
-          "OS " +
-            a.num +
-            " agendada para " +
-            d +
-            (c ? " com a " + c : "") +
-            ". Veja na aba Agendamento.",
-        ));
+        this.setState({ sched: null, tab: "agenda", calView: "week", cal: e.date }));
+      var ir = e.junto && e.irmaId ? this.find(e.irmaId) : null;
+      if (ir && ir.stage !== 3) ir = null;
+      if (ir)
+        this.applyMove(
+          ir,
+          4,
+          this.state.role,
+          "Agendado junto com a OS " + a.num + " para " + d + (c ? " · " + c + (m ? " + auxiliar " + m : "") + " (reservada)" : " · técnico a definir"),
+          { agDate: e.date, periodo: r, hora: o, tecnico: c, tecnicoId: tecId(c), auxiliar: m },
+        );
+      this.showToast(
+        "ok",
+        "OS " +
+          a.num +
+          (ir ? " e OS " + ir.num + (ir.tipo === "monit" ? " (conectar monitoramento)" : " (instalação)") + " agendadas" : " agendada") +
+          " para " +
+          d +
+          (c ? " com a " + c : "") +
+          ". Veja na aba Agendamento.",
+      );
     }
     openLev(e) {
       var a =
@@ -1783,6 +1803,18 @@ export function montar(__EU) {
         })
       );
     }
+    definirEmpresaMensal(id, emp) {
+      var nomes = { angela: "Angela", ancora: "Âncora", belfer: "Belfer" };
+      if (!nomes[emp]) return;
+      var quem = (EU && EU.nome) || "Assistência";
+      this.patch(id, function (r) {
+        if (r.omieEmpresaMensal === emp) return r;
+        return Object.assign({}, r, {
+          omieEmpresaMensal: emp,
+          hist: (r.hist || []).concat([h(nowLabel(), quem, "Empresa da mensalidade: " + nomes[emp])]),
+        });
+      });
+    }
     definirSub(id, sub, cats) {
       if (!sub || !sub.id) return;
       var quem = (EU && EU.nome) || "Assistência";
@@ -2571,6 +2603,14 @@ export function montar(__EU) {
           hora: D.hora,
           hasErr: !!D.err,
           err: D.err,
+          temIrma: !!(D.irmaId && this.find(D.irmaId)),
+          irmaTxt: (function (x) {
+            return x ? "Agendar junto a OS " + x.num + (x.tipo === "monit" ? " (conectar o monitoramento deste orçamento)" : " (instalação deste orçamento)") + " no mesmo dia e equipe?" : "";
+          })(D.irmaId ? this.find(D.irmaId) : null),
+          junto: !!D.junto,
+          onJunto: function (t) {
+            e.setSched({ junto: t.target.checked });
+          },
           onDate: function (t) {
             e.setSched({ date: t.target.value, err: "" });
           },
@@ -3346,6 +3386,12 @@ export function montar(__EU) {
         },
         definirSub: function (sub, cats) {
           e.definirSub(n.id, sub, cats);
+        },
+        definirEmpresaMensal: function (emp) {
+          e.definirEmpresaMensal(n.id, emp);
+        },
+        abrirOsId: function (id) {
+          if (id && e.find(id)) e.setState({ openId: id });
         },
         obsDoCheck: function (ck, obs) {
           e.obsDoCheck(n.id, ck, obs);

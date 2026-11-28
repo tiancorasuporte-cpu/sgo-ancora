@@ -58,6 +58,7 @@ function passaStatus(i, st) {
   if (i.cancelada) return st === "alerta" && i.alertas.length > 0;
   if (st === "pend") return i.status === "sem" || i.status === "sugerida";
   if (st === "alerta") return i.alertas.length > 0;
+  if (st === "osp") return !!i.osPendente;
   if (st === "nova") return i.nova && (i.status === "sem" || i.status === "sugerida");
   return i.status === st;
 }
@@ -73,17 +74,18 @@ function lista() {
 // ---------- desenho ----------
 function desenhar() {
   if (!S.d) return;
-  var base = S.d.itens.filter(daEmpresa), c = { sem: 0, sugerida: 0, vinculada: 0, isenta: 0, alerta: 0, nova: 0, cancelada: 0 };
+  var base = S.d.itens.filter(daEmpresa), c = { sem: 0, sugerida: 0, vinculada: 0, isenta: 0, alerta: 0, nova: 0, cancelada: 0, osp: 0 };
   base.forEach(function (i) {
     if (i.alertas.length) c.alerta++;
+    if (i.osPendente) c.osp++;
     if (i.cancelada) { c.cancelada++; return; }
     c[i.status]++;
     if (i.nova && (i.status === "sem" || i.status === "sugerida")) c.nova++;
   });
-  var K = [["pend", "k-sem", c.sem + c.sugerida, "Pendentes (sem contrato)"], ["sugerida", "k-sug", c.sugerida, "Com sugestão pronta"], ["nova", "k-sem", c.nova, "Novas sem contrato (30 dias)"], ["vinculada", "k-vin", c.vinculada, "Vinculadas"], ["isenta", "k-ise", c.isenta, "Sem cobrança"], ["alerta", "k-al", c.alerta, "Com alerta"]];
+  var K = [["pend", "k-sem", c.sem + c.sugerida, "Pendentes (sem contrato)"], ["sugerida", "k-sug", c.sugerida, "Com sugestão pronta"], ["osp", "k-sug", c.osp, "Conectadas por OS · contrato pendente"], ["nova", "k-sem", c.nova, "Novas sem contrato (30 dias)"], ["vinculada", "k-vin", c.vinculada, "Vinculadas"], ["isenta", "k-ise", c.isenta, "Sem cobrança"], ["alerta", "k-al", c.alerta, "Com alerta"]];
   $("#kpis").innerHTML = K.map(function (k) { return '<button type="button" class="kpi ' + k[1] + (S.st === k[0] ? " on" : "") + '" data-st="' + k[0] + '"><b>' + num(k[2]) + "</b><span>" + k[3] + "</span></button>"; }).join("");
-  var CH = [["pend", "Pendentes"], ["sem", "Sem contrato"], ["sugerida", "Sugeridas"], ["vinculada", "Vinculadas"], ["isenta", "Sem cobrança"], ["alerta", "Com alerta"], ["nova", "Novas"], ["cancelada", "Canceladas no Moni"], ["todas", "Todas"]];
-  var cc = { pend: c.sem + c.sugerida, sem: c.sem, sugerida: c.sugerida, vinculada: c.vinculada, isenta: c.isenta, alerta: c.alerta, nova: c.nova, cancelada: c.cancelada, todas: base.length };
+  var CH = [["pend", "Pendentes"], ["sem", "Sem contrato"], ["sugerida", "Sugeridas"], ["vinculada", "Vinculadas"], ["isenta", "Sem cobrança"], ["alerta", "Com alerta"], ["osp", "Contrato pendente (OS)"], ["nova", "Novas"], ["cancelada", "Canceladas no Moni"], ["todas", "Todas"]];
+  var cc = { pend: c.sem + c.sugerida, sem: c.sem, sugerida: c.sugerida, vinculada: c.vinculada, isenta: c.isenta, alerta: c.alerta, osp: c.osp, nova: c.nova, cancelada: c.cancelada, todas: base.length };
   $("#chips").innerHTML = CH.map(function (x) { return '<button type="button" class="chip' + (S.st === x[0] ? " on" : "") + '" data-st="' + x[0] + '" aria-pressed="' + (S.st === x[0]) + '">' + x[1] + " <em>" + num(cc[x[0]]) + "</em></button>"; }).join("");
   var s = S.d.sincronizado, ag = S.d.agenda || {};
   $("#sinc").innerHTML = linhaAgenda("Moni", ag.moni, s.moni, "automático a cada 15 min", ag.auto !== false) + "<br>" + linhaAgenda("Contratos Omie", ag.omie, s.omie, "automático todo dia à meia-noite", ag.auto !== false);
@@ -92,7 +94,7 @@ function desenhar() {
 function terceira() {
   var el = $("#terc"), e = S.d.empresas.filter(function (x) { return String(x.codigo) === S.emp; })[0];
   if (!e || e.propria) { el.hidden = true; return; }
-  var its = S.d.itens.filter(function (i) { return i.empresa === e.codigo && !i.cancelada; });
+  var its = S.d.itens.filter(function (i) { return i.empresa === e.codigo && !i.cancelada && !i.semMoni; });
   var pend = its.filter(function (i) { return i.status === "sem" || i.status === "sugerida"; });
   var ctr = {}; its.forEach(function (i) { if (i.contrato) ctr[i.contrato.id] = i.contrato; });
   var ids = Object.keys(ctr);
@@ -109,6 +111,7 @@ function celContrato(i) {
     return "<div><b>" + esc(x.numero || "s/ nº") + "</b> · " + esc(x.cliente || "") + (i.pagadorDiferente ? '<span class="tag" title="Contrato no nome de outra pessoa, confirmado">pagador diferente</span>' : "") + '</div><div class="sub">' + esc(x.app) + " · " + brl(x.valor) + " · " + num(x.contas) + (x.contas === 1 ? " conta" : " contas") + (x.situacao !== "10" ? " · " + esc(x.situacaoLabel) : "") + "</div>";
   }
   if (i.isencao) return '<div class="sub">Motivo: ' + esc(i.isencao) + "</div>";
+  if (i.semMoni) return '<span class="sub">Aguardando a conta aparecer no Moni para vincular.</span>';
   if (i.cancelada) return '<span class="sub">—</span>';
   if (i.sugestoes.length) {
     var g = i.sugestoes[0];
@@ -123,15 +126,15 @@ function tabela() {
   if (!L.length) { tb.innerHTML = '<tr><td colspan="6" class="vazio">' + (S.d.itens.length ? "Nenhuma conta neste filtro." : "Nenhuma conta ainda. Clique em “Sincronizar Moni e Omie”.") + "</td></tr>"; }
   else tb.innerHTML = L.slice(0, S.lim).map(function (i) {
     var k = chave(i), sel = !!S.sel[k];
-    return '<tr class="lin' + (sel ? " sel" : "") + '" data-k="' + k + '"><td class="ck"><input type="checkbox" data-ck="' + k + '"' + (sel ? " checked" : "") + (i.cancelada ? " disabled" : "") + ' aria-label="Selecionar conta ' + esc(i.conta) + '"></td>' +
+    return '<tr class="lin' + (sel ? " sel" : "") + '" data-k="' + k + '"><td class="ck"><input type="checkbox" data-ck="' + k + '"' + (sel ? " checked" : "") + (i.cancelada || i.semMoni ? " disabled" : "") + ' aria-label="Selecionar conta ' + esc(i.conta) + '"></td>' +
       "<td><b>" + esc(i.conta) + "</b>" + (i.nova ? '<span class="tag t-nova">nova</span>' : "") + (i.suspensa ? '<span class="tag t-susp">suspensa</span>' : "") + '<div class="sub">' + (i.propria ? "" : '<span class="tag t-terc" style="margin:0">terceira</span> ') + esc(i.empresaNome) + "</div></td>" +
       "<td><div>" + esc(i.nome) + '</div><div class="sub">' + esc([i.doc ? doc(i.doc) : "sem CPF/CNPJ", i.endereco].filter(Boolean).join(" · ")) + "</div></td>" +
       "<td>" + (i.dono ? "<div>" + esc(i.dono.nome) + '</div><div class="sub">' + (i.dono.auto ? "achado pelo CPF/CNPJ" : "definido manualmente") + "</div>" : '<span class="sub">—</span>') + "</td>" +
-      '<td><span class="st st-' + i.status + '">' + ROT[i.status] + "</span>" + i.alertas.map(function (a) { return '<div class="al">⚠ ' + esc(a) + "</div>"; }).join("") + "</td>" +
+      '<td><span class="st st-' + i.status + '">' + ROT[i.status] + "</span>" + (i.osPendente ? '<div class="osp" title="Conectada no fechamento da OS ' + esc(i.osPendente.num) + '"><b>Contrato pendente</b> · OS ' + esc(i.osPendente.num) + (i.osPendente.valor != null ? " · " + brl(i.osPendente.valor) + "/mês" : "") + (i.osPendente.prazo ? " · " + i.osPendente.prazo + " meses" : "") + (i.osPendente.empresaMensal ? " · faturar na " + esc(i.osPendente.empresaMensal) : "") + (i.osPendente.quando ? " · conectada em " + i.osPendente.quando.split("-").reverse().join("/") : "") + "</div>" : "") + i.alertas.map(function (a) { return '<div class="al">⚠ ' + esc(a) + "</div>"; }).join("") + "</td>" +
       "<td>" + celContrato(i) + "</td></tr>";
   }).join("") + (L.length > S.lim ? '<tr><td colspan="6"><div class="mais"><button type="button" class="btn ghost sm" id="b-mais">Mostrar mais ' + num(Math.min(200, L.length - S.lim)) + " de " + num(L.length - S.lim) + "</button></div></td></tr>" : "");
   $("#contagem").textContent = num(L.length) + (L.length === 1 ? " conta" : " contas");
-  var sels = L.filter(function (i) { return !i.cancelada; });
+  var sels = L.filter(function (i) { return !i.cancelada && !i.semMoni; });
   var ckt = $("#ck-todas"); ckt.checked = sels.length > 0 && sels.every(function (i) { return S.sel[chave(i)]; }); ckt.indeterminate = !ckt.checked && sels.some(function (i) { return S.sel[chave(i)]; });
 }
 function selecionadas() { return Object.keys(S.sel).map(porChave).filter(Boolean); }
@@ -349,14 +352,14 @@ $("#tb").onclick = function (e) {
   var k = tr.dataset.k, i = porChave(k);
   var ck = e.target.closest("[data-ck]");
   if (ck) { if (ck.checked) S.sel[k] = 1; else delete S.sel[k]; tr.classList.toggle("sel", ck.checked); lote(); tabela(); return; }
-  if (e.target.closest(".ck")) return;
+  if (e.target.closest(".ck") || (i && i.semMoni)) return;
   var v = e.target.closest("[data-vinc]"); if (v) { vincular([ref(i)], Number(v.dataset.vinc)); return; }
   if (e.target.closest("[data-esc]")) { escolherContrato([ref(i)], "Conta " + i.conta + " · " + i.nome); return; }
   abrir(k);
 };
 $("#ck-todas").onchange = function () {
   var on = this.checked;
-  (S.vis || []).forEach(function (i) { if (i.cancelada) return; if (on) S.sel[chave(i)] = 1; else delete S.sel[chave(i)]; });
+  (S.vis || []).forEach(function (i) { if (i.cancelada || i.semMoni) return; if (on) S.sel[chave(i)] = 1; else delete S.sel[chave(i)]; });
   tabela(); lote();
 };
 $("#lote").onclick = function (e) {

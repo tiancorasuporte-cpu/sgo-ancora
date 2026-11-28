@@ -46,6 +46,32 @@ async function instalar() {
   await garantirPrecificacao(sql);
   await garantirMoniVinculos(sql);
   await copiarArquivosIniciais();
+  await atualizarAjuda();
+}
+
+/**
+ * Central de ajuda (Como usar + manuais em PDF): a pasta de arquivos do servidor só é preenchida na
+ * instalação. Quando a versão da ajuda que vem no código (ajuda/versao.txt) for diferente da que está
+ * no servidor, copia de novo a pasta ajuda (passo a passo, prints, manuais e a lista de manuais).
+ */
+async function atualizarAjuda() {
+  const destino = resolve(process.cwd(), process.env["SGO_ARQUIVOS_DIR"] || "data/arquivos", "ajuda");
+  const origem = resolve(process.cwd(), "sgo/arquivos-iniciais/ajuda");
+  try {
+    const nova = (await readFile(join(origem, "versao.txt"), "utf8")).trim();
+    let atual = "";
+    try {
+      atual = (await readFile(join(destino, "versao.txt"), "utf8")).trim();
+    } catch {
+      atual = "";
+    }
+    if (!nova || nova === atual) return;
+    await mkdir(destino, { recursive: true });
+    await cp(origem, destino, { recursive: true, force: true });
+    console.info("[sgo] central de ajuda atualizada para a versão", nova);
+  } catch (e) {
+    console.error("[sgo] não foi possível atualizar a central de ajuda:", e);
+  }
 }
 
 /**
