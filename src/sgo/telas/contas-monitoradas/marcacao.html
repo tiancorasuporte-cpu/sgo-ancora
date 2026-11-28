@@ -1,0 +1,36 @@
+<header class="topo"><div class="topo-in">
+  <div class="resumo" id="resumo"></div>
+  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+    <div class="sinc" id="sinc"></div>
+    <button class="btn ghost" type="button" id="b-sync">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2M3 12a9 9 0 0 1 15.5-6.2"/><path d="M21 4v5h-5M3 20v-5h5"/></svg>Atualizar lista do Moni</button>
+  </div>
+</div></header>
+
+<main class="pagina">
+  <div class="filtros">
+    <div class="busca">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5A5A5A" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <label for="q" style="position:absolute;width:1px;height:1px;overflow:hidden">Buscar conta</label>
+      <input id="q" class="field" type="search" placeholder="Buscar pela conta, nome, CPF/CNPJ, endereço ou cidade…">
+    </div>
+    <label for="emp" style="position:absolute;width:1px;height:1px;overflow:hidden">Empresa do Moni</label>
+    <select id="emp" class="field" style="width:auto;max-width:340px"></select>
+  </div>
+  <div class="chips" id="chips" aria-label="Filtrar por situação"></div>
+  <section class="card">
+    <div class="tw"><table class="tbl">
+      <thead><tr><th>Empresa</th><th>Conta</th><th>Partição</th><th>Nome</th><th>Tipo</th><th>Cidade</th><th>Situação</th></tr></thead>
+      <tbody id="tb"></tbody>
+    </table></div>
+    <div class="rodape"><span id="contagem"></span><span class="sub">Clique na conta para abrir a ficha (lida na hora no Moni).</span></div>
+  </section>
+</main>
+
+<div class="fundo" id="fundo"></div>
+<aside class="gaveta" id="gav" role="dialog" aria-modal="true" aria-labelledby="g-t">
+  <div class="g-topo"><div><div class="kick" id="g-k"></div><h2 id="g-t"></h2></div><button class="x" type="button" id="g-x" aria-label="Fechar">×</button></div>
+  <div class="g-corpo" id="g-corpo"></div>
+</aside>
+
+<div class="toast" id="toast" role="status"></div>

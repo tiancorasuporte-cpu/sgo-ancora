@@ -21,6 +21,7 @@ const SGO_PREFIXOS = [
   /^\/softphone\//,
   /^\/telas\//, // telas guardadas na pasta de arquivos (reserva)
   /^\/ajuda\//, // central de ajuda (conteúdo editável pelo administrador)
+  /^\/painel-display(\/|$)/, // display do Painel de informações (monitoramento)
   /^\/img\/logo-(sgo|ancora)\.png$/,
 ];
 
@@ -387,6 +388,25 @@ export async function atenderSgo(request: Request): Promise<Response> {
 
   const faturar = await atenderFaturarOsOmie(request);
   if (faturar) return faturar;
+
+  if (new URL(request.url).pathname.startsWith("/api/moni-contas")) {
+    const { atenderMoniContas } = await import("./moni-contas");
+    const r = await atenderMoniContas(request);
+    if (r) return r;
+  }
+  {
+    const pn = new URL(request.url).pathname;
+    if (pn === "/api/painel-info" || pn.startsWith("/api/painel-info/") || pn === "/painel-display" || pn.startsWith("/painel-display/")) {
+      const m = await import("./painel");
+      const r = (await m.atenderPainelDisplay(request)) ?? (await m.atenderPainel(request));
+      if (r) return r;
+    }
+  }
+  if (new URL(request.url).pathname.startsWith("/api/moni-ficha")) {
+    const { atenderMoniFicha } = await import("./moni-ficha");
+    const r = await atenderMoniFicha(request);
+    if (r) return r;
+  }
 
   const mod = await import("./worker.js");
   const worker = (mod as { default: { fetch: (r: Request, e: unknown) => Promise<Response> } }).default;

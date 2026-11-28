@@ -150,6 +150,8 @@ type AbrirOS = {
   obs?: string;
   quem?: string;
   ticket?: string;
+  /** Conta do Moni do ticket (cliente monitorado): vai para a OS com o endereço. */
+  moni?: { conta: string; nome: string; empresaNome?: string; particao?: string | null; endereco?: string | null; bairro?: string | null; cidade?: string | null; enderecoCompleto?: string } | null;
 };
 
 export function instalarRuntime() {
@@ -170,20 +172,28 @@ export function instalarRuntime() {
               ? "Pedido aprovado · " + t.orc
               : "Orçamento · visita técnica";
       const desc = String(t.desc || "").replace(/\s+/g, " ").trim();
+      const m = t.moni && t.moni.conta ? t.moni : null;
+      const endMoni = m ? m.enderecoCompleto || [m.endereco, m.bairro, m.cidade].filter(Boolean).join(" · ") : "";
+      const cidMoni = m && m.cidade ? String(m.cidade).replace(/\s*-\s*[A-Z]{2}$/, "") : "";
       const os = {
         num: "",
         tipo: t.tipo,
         sub: t.sub || null,
         orc: ped ? t.orc : null,
         cliente: t.cliente,
-        cidade: t.cidade || "—",
+        cidade: t.cidade || cidMoni || "—",
+        moni: m,
+        endereco: endMoni || null,
         servico: desc.length > 140 ? desc.slice(0, 137) + "…" : desc || rot,
         stage: ped ? 0 : 3,
         agenda: "A agendar",
         tecnico: null,
         pending: null,
         ticket: t.ticket,
-        obs: [String(t.desc || "").trim(), t.obs ? "Ao abrir a OS (" + (t.quem || "Assistência") + "): " + String(t.obs).trim() : ""]
+        obs: [
+          m ? "Conta monitorada " + m.conta + " · " + m.nome + (m.empresaNome ? " (" + m.empresaNome + ")" : "") + (endMoni ? "\nEndereço: " + endMoni : "") : "",
+          String(t.desc || "").trim(),
+          t.obs ? "Ao abrir a OS (" + (t.quem || "Assistência") + "): " + String(t.obs).trim() : ""]
           .filter(Boolean)
           .join("\n\n"),
         itens: ped ? [{ qtd: "1x", nome: "Itens conforme orçamento " + t.orc, st: "pendente", prev: "" }] : [],

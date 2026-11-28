@@ -1,0 +1,80 @@
+<main class="pagina">
+  <div class="disps">
+    <div class="seg" role="tablist" aria-label="Display" id="disps"></div>
+    <button class="btn ghost sm" type="button" id="b-gdisp">Gerenciar displays</button>
+  </div>
+  <section class="ar" id="ar" aria-live="polite"></section>
+
+  <div class="novos">
+    <button class="btn adv" type="button" data-novo="texto">+ Recado de texto</button>
+    <button class="btn ghost" type="button" data-novo="imagem">+ Imagem</button>
+    <button class="btn ghost" type="button" data-novo="video">+ Vídeo</button>
+    <span class="sub" id="dica" style="margin-left:6px">Monte os recados e dê o <b>play</b>: o display só muda quando você transmitir.</span>
+  </div>
+
+  <div class="grade" id="grade"></div>
+</main>
+
+<div class="modal" id="med"><section class="mbox" role="dialog" aria-modal="true" aria-labelledby="me-t">
+  <div class="g-topo" style="border-radius:14px 14px 0 0"><div><div class="kick">Painel de informações</div><h2 id="me-t">Novo recado</h2></div><button class="x" type="button" id="me-x" aria-label="Fechar">×</button></div>
+  <div class="m-corpo">
+    <div class="ed">
+      <div class="col">
+        <div class="seg" role="group" aria-label="Tipo" id="me-tipo">
+          <button type="button" data-t="texto">Texto</button><button type="button" data-t="imagem">Imagem</button><button type="button" data-t="video">Vídeo</button>
+        </div>
+        <div class="f" id="me-arq-f">
+          <span class="flabel" id="me-arq-l">Arquivo</span>
+          <label class="drop" for="me-arq" id="me-drop"><b id="me-arq-txt">Clique para escolher o arquivo</b><span class="sub" id="me-arq-lim"></span></label>
+          <input type="file" id="me-arq" style="position:absolute;width:1px;height:1px;opacity:0">
+          <div class="prog" id="me-prog" hidden><i></i></div>
+        </div>
+        <div class="f"><label class="flabel" for="me-tit" id="me-tit-l">Título</label><input id="me-tit" class="field" maxlength="160" placeholder="Ex.: ATENÇÃO, OPERADORES"></div>
+        <div class="f"><label class="flabel" for="me-txt" id="me-txt-l">Recado</label><textarea id="me-txt" class="field" maxlength="2000" rows="5" placeholder="Escreva o recado. Pode usar várias linhas."></textarea></div>
+        <div class="f"><span class="flabel">Mostrar no display</span><div class="dchk" id="me-disp" role="group" aria-label="Mostrar no display"></div></div>
+        <div class="f" id="me-cor-f"><span class="flabel">Cor do fundo</span><div class="cores" id="me-cores" role="radiogroup" aria-label="Cor do fundo"></div></div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap">
+          <div class="f" id="me-dur-f" style="flex:1 1 140px"><label class="flabel" for="me-dur">Tempo na tela (segundos)</label><input id="me-dur" class="field" type="number" min="5" max="600" step="5" value="15"></div>
+          <label id="me-som-f" style="display:flex;gap:8px;align-items:center;font:600 13px Inter,sans-serif;cursor:pointer;flex:1 1 140px;padding-top:20px"><input type="checkbox" id="me-som" style="width:18px;height:18px;accent-color:#141414"> Tocar com som</label>
+        </div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap">
+          <div class="f" style="flex:1 1 140px"><label class="flabel" for="me-ini">Mostrar a partir de (opcional)</label><input id="me-ini" class="field" type="date"></div>
+          <div class="f" style="flex:1 1 140px"><label class="flabel" for="me-fim">Mostrar até (opcional)</label><input id="me-fim" class="field" type="date"></div>
+        </div>
+        <p class="erro" id="me-err" role="alert" style="display:none"></p>
+      </div>
+      <div class="col">
+        <span class="flabel">Como vai aparecer no display</span>
+        <div class="mini" id="me-prev"></div>
+        <span class="sub" id="me-prev-info"></span>
+      </div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">
+      <button class="btn ghost" type="button" id="me-canc">Cancelar</button>
+      <button class="btn adv" type="button" id="me-ok">Salvar recado</button>
+    </div>
+  </div>
+</section></div>
+
+<div class="modal" id="mlk"><section class="mbox" role="dialog" aria-modal="true" aria-labelledby="ml-t" style="max-width:560px">
+  <div class="g-topo" style="border-radius:14px 14px 0 0"><div><div class="kick">Painel de informações</div><h2 id="ml-t">Link do display</h2></div><button class="x" type="button" id="ml-x" aria-label="Fechar">×</button></div>
+  <div class="m-corpo">
+    <div class="info">Use este link num computador ou TV <b>sem login</b> do SGO (ele só mostra o display, não edita nada). Quem tem login com a permissão <b>Display do painel</b> abre pelo menu Monitoramento › Display do painel.</div>
+    <div class="lnk" id="ml-url"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between">
+      <button class="btn danger sm" type="button" id="ml-novo">Gerar novo link (o antigo para de funcionar)</button>
+      <button class="btn adv sm" type="button" id="ml-copiar">Copiar link</button>
+    </div>
+  </div>
+</section></div>
+
+<div class="modal" id="mgd"><section class="mbox" role="dialog" aria-modal="true" aria-labelledby="mg-t" style="max-width:560px">
+  <div class="g-topo" style="border-radius:14px 14px 0 0"><div><div class="kick">Painel de informações</div><h2 id="mg-t">Displays</h2></div><button class="x" type="button" id="mg-x" aria-label="Fechar">×</button></div>
+  <div class="m-corpo">
+    <div class="info">Cada display (ex.: Monitoramento, Recepção) tem os seus recados, o seu play e o seu link. Um recado pode aparecer em mais de um display.</div>
+    <div class="lista-d" id="mg-lista"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><label for="mg-novo" style="position:absolute;width:1px;height:1px;overflow:hidden">Nome do novo display</label><input id="mg-novo" class="field" maxlength="60" placeholder="Novo display (ex.: Recepção)" style="flex:1 1 220px"><button class="btn adv" type="button" id="mg-add">Criar display</button></div>
+  </div>
+</section></div>
+
+<div class="toast" id="toast" role="status"></div>

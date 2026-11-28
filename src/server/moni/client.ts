@@ -63,6 +63,10 @@ export async function moniLerDados<T extends Record<string, unknown> = Record<st
   const cfg = requireMoniConfig();
   const sql = comando.trim();
   if (!sql) throw new Error("Comando Moni vazio.");
+  // Trava: o SGO só lê o Moni. Nada de INSERT/UPDATE/DELETE/DDL nem vários comandos.
+  if (!/^select\s/i.test(sql) || sql.includes(";") || /\b(insert|update|delete|drop|alter|create|execute|grant|merge)\b/i.test(sql.replace(/'[^']*'/g, ""))) {
+    throw new Error("Moni: só consultas de leitura (SELECT) são permitidas.");
+  }
 
   const response = await fetch(`${cfg.baseUrl}/LerDados`, {
     method: "POST",

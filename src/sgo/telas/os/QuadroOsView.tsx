@@ -9,6 +9,7 @@ import { Fragment, useState } from "react";
 import { E, a, arr, chave, css, fn, s, t } from "@/sgo/lib/dc";
 import { ligarComplementosOs } from "@/sgo/telas/os/complementos";
 import { GeoLinha } from "@/sgo/telas/os/GeoLinha";
+import { ContaMoniResumo } from "@/sgo/telas/tickets/ContaMoniTicket";
 import { ExcluirOs, OsCampo } from "@/sgo/telas/os/OsCampo";
 
 ligarComplementosOs();
@@ -409,6 +410,17 @@ export function QuadroOsView({ v }: { v: any }) {
                                               <span className={a(_card7?.["tipoCls"])}>
                                                 {t(_card7?.["tipoLabel"])}
                                               </span>
+                                              {_card7?.["moni"]?.["conta"] ? (
+                                                <span
+                                                  title={"Cliente monitorado · conta " + s(_card7?.["moni"]?.["conta"]) + " · prioridade"}
+                                                  style={{ marginLeft: "auto", flex: "none", display: "inline-flex", alignItems: "center", gap: 4, font: "800 10.5px Inter, sans-serif", letterSpacing: ".4px", textTransform: "uppercase", padding: "3px 8px", borderRadius: 999, background: "#141414", color: "#FFD200" }}
+                                                >
+                                                  <svg aria-hidden={"true"} width={"11"} height={"11"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"2.6"} strokeLinecap={"round"} strokeLinejoin={"round"}>
+                                                    <path d={"M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"} />
+                                                  </svg>
+                                                  {"Monitorado"}
+                                                </span>
+                                              ) : null}
                                             </span>
                                             <span className={"ct-client z1k"}>
                                               {t(_card7?.["cliente"])}
@@ -786,6 +798,7 @@ export function QuadroOsView({ v }: { v: any }) {
                   <div className={"z2o"}>
                     {t((s(v["open"]?.["cidade"]) + " · " + s(v["open"]?.["servico"])))}
                   </div>
+                  <ContaMoniResumo moni={v["open"]?.["moni"]} />
                   <GeoLinha osId={s(v["open"]?.["id"])} />
                 </div>
                 <div className={"z2p"}>

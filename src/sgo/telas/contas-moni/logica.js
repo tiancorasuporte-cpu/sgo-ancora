@@ -1,0 +1,416 @@
+/* Contas monitoradas (Moni) × contratos Omie. O Moni só é lido; vínculos ficam no SGO. */
+
+"use strict";
+var $ = function (s) { return document.querySelector(s); };
+var S = { d: null, aba: "contas", q: "", emp: "todas", st: "pend", sel: {}, lim: 200, aberto: null, abertoCtr: null, alvo: null, q2: "", app2: "", sit2: null, sitM: "", lim2: 200 };
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+function brl(n) { return n == null || n === "" ? "—" : Number(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }); }
+function num(n) { return Number(n || 0).toLocaleString("pt-BR"); }
+function doc(d) { d = String(d || ""); if (d.length === 14) return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5"); if (d.length === 11) return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4"); return d; }
+function dataBR(s) { if (!s) return "—"; var p = String(s).slice(0, 10).split("-"); return p.length === 3 ? p[2] + "/" + p[1] + "/" + p[0] : s; }
+function quando(s) { if (!s) return "nunca"; var d = new Date(s); return d.toLocaleDateString("pt-BR") + " " + d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); }
+function norm(s) { return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase(); }
+function toast(t) { var e = $("#toast"); e.textContent = t; e.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(function () { e.classList.remove("on"); }, 3600); }
+function api(m, u, b) {
+  return fetch(u, { method: m, credentials: "same-origin", headers: { "content-type": "application/json", "x-sgo": "1" }, body: b ? JSON.stringify(b) : undefined }).then(function (r) {
+    if (r.status === 401) { (window.top || window).location.href = "/login"; throw new Error("Sessão expirada"); }
+    return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) { var e = new Error(d.erro || d.msg || "Erro " + r.status); e.status = r.status; e.dados = d; throw e; } return d; });
+  });
+}
+function chave(i) { return i.empresa + ":" + i.codigo; }
+function ref(i) { return { empresa: i.empresa, conta: i.codigo }; }
+function porChave(k) { return (S.d && S.d.mapa[k]) || null; }
+var ROT = { sem: "Sem contrato", sugerida: "Sugerida", vinculada: "Vinculada", isenta: "Sem cobrança", cancelada: "Cancelada" };
+
+function linhaAgenda(rot, a, fallback, regra, auto) {
+  var em = a && a.em ? a.em : fallback;
+  var falhou = a && a.ok === false;
+  return rot + ": " + esc(quando(em)) + (a && a.origem ? " (" + esc(a.origem) + ")" : "") + (falhou ? ' <b style="color:#8E1B1B" title="' + esc(a.erro || "") + '">· falhou</b>' : "") + '<br><span style="opacity:.8">' + (auto ? regra : "atualização automática desligada") + "</span>";
+}
+// ---------- dados ----------
+function carregar() {
+  $("#tb").innerHTML = '<tr><td colspan="6" class="vazio">Carregando…</td></tr>';
+  return api("GET", "/api/moni-contas").then(function (d) {
+    d.mapa = {}; d.itens.forEach(function (i) { i._b = norm([i.conta, i.codigo, i.nome, i.razao, i.doc, i.dono && i.dono.nome, i.contrato && (i.contrato.numero + " " + i.contrato.cliente), i.empresaNome, i.isencao].join(" ")); d.mapa[chave(i)] = i; });
+    S.d = d;
+    Object.keys(S.sel).forEach(function (k) { if (!d.mapa[k]) delete S.sel[k]; });
+    empresasSelect(); desenhar();
+    if (S.aberto && d.mapa[S.aberto]) abrir(S.aberto);
+    else if (S.abertoCtr) abrirContrato(S.abertoCtr);
+  }).catch(function (e) { $("#tb").innerHTML = '<tr><td colspan="6" class="vazio">' + esc(e.message) + "</td></tr>"; });
+}
+function empresasSelect() {
+  var d = S.d, n = {};
+  d.itens.forEach(function (i) { if (!i.cancelada) n[i.empresa] = (n[i.empresa] || 0) + 1; });
+  var h = '<option value="todas">Todas as empresas do Moni</option><option value="proprias">Nossas (' + esc(d.empresas.filter(function (e) { return e.propria; }).map(function (e) { return e.nome; }).join(" + ")) + ")</option><option value=\"terceiras\">Só terceiras</option>";
+  d.empresas.forEach(function (e) { h += '<option value="' + e.codigo + '">' + e.codigo + " · " + esc(e.nome) + " (" + num(n[e.codigo] || 0) + ")" + (e.propria ? "" : " · terceira") + "</option>"; });
+  $("#emp").innerHTML = h; $("#emp").value = S.emp;
+}
+function daEmpresa(i) {
+  if (S.emp === "todas") return true;
+  if (S.emp === "proprias") return i.propria;
+  if (S.emp === "terceiras") return !i.propria;
+  return String(i.empresa) === S.emp;
+}
+function passaStatus(i, st) {
+  if (st === "todas") return true;
+  if (st === "cancelada") return i.cancelada;
+  if (i.cancelada) return st === "alerta" && i.alertas.length > 0;
+  if (st === "pend") return i.status === "sem" || i.status === "sugerida";
+  if (st === "alerta") return i.alertas.length > 0;
+  if (st === "nova") return i.nova && (i.status === "sem" || i.status === "sugerida");
+  return i.status === st;
+}
+function lista() {
+  var q = norm(S.q).trim(), qd = S.q.replace(/\D/g, "");
+  return S.d.itens.filter(function (i) {
+    if (!daEmpresa(i) || !passaStatus(i, S.st)) return false;
+    if (!q) return true;
+    return i._b.indexOf(q) >= 0 || (qd.length >= 3 && String(i.doc || "").indexOf(qd) >= 0);
+  }).sort(function (a, b) { return (b.nova - a.nova) || (a.empresa - b.empresa) || String(a.conta).localeCompare(String(b.conta), "pt-BR", { numeric: true }); });
+}
+
+// ---------- desenho ----------
+function desenhar() {
+  if (!S.d) return;
+  var base = S.d.itens.filter(daEmpresa), c = { sem: 0, sugerida: 0, vinculada: 0, isenta: 0, alerta: 0, nova: 0, cancelada: 0 };
+  base.forEach(function (i) {
+    if (i.alertas.length) c.alerta++;
+    if (i.cancelada) { c.cancelada++; return; }
+    c[i.status]++;
+    if (i.nova && (i.status === "sem" || i.status === "sugerida")) c.nova++;
+  });
+  var K = [["pend", "k-sem", c.sem + c.sugerida, "Pendentes (sem contrato)"], ["sugerida", "k-sug", c.sugerida, "Com sugestão pronta"], ["nova", "k-sem", c.nova, "Novas sem contrato (30 dias)"], ["vinculada", "k-vin", c.vinculada, "Vinculadas"], ["isenta", "k-ise", c.isenta, "Sem cobrança"], ["alerta", "k-al", c.alerta, "Com alerta"]];
+  $("#kpis").innerHTML = K.map(function (k) { return '<button type="button" class="kpi ' + k[1] + (S.st === k[0] ? " on" : "") + '" data-st="' + k[0] + '"><b>' + num(k[2]) + "</b><span>" + k[3] + "</span></button>"; }).join("");
+  var CH = [["pend", "Pendentes"], ["sem", "Sem contrato"], ["sugerida", "Sugeridas"], ["vinculada", "Vinculadas"], ["isenta", "Sem cobrança"], ["alerta", "Com alerta"], ["nova", "Novas"], ["cancelada", "Canceladas no Moni"], ["todas", "Todas"]];
+  var cc = { pend: c.sem + c.sugerida, sem: c.sem, sugerida: c.sugerida, vinculada: c.vinculada, isenta: c.isenta, alerta: c.alerta, nova: c.nova, cancelada: c.cancelada, todas: base.length };
+  $("#chips").innerHTML = CH.map(function (x) { return '<button type="button" class="chip' + (S.st === x[0] ? " on" : "") + '" data-st="' + x[0] + '" aria-pressed="' + (S.st === x[0]) + '">' + x[1] + " <em>" + num(cc[x[0]]) + "</em></button>"; }).join("");
+  var s = S.d.sincronizado, ag = S.d.agenda || {};
+  $("#sinc").innerHTML = linhaAgenda("Moni", ag.moni, s.moni, "automático a cada 15 min", ag.auto !== false) + "<br>" + linhaAgenda("Contratos Omie", ag.omie, s.omie, "automático todo dia à meia-noite", ag.auto !== false);
+  terceira(); tabela(); lote(); contratos();
+}
+function terceira() {
+  var el = $("#terc"), e = S.d.empresas.filter(function (x) { return String(x.codigo) === S.emp; })[0];
+  if (!e || e.propria) { el.hidden = true; return; }
+  var its = S.d.itens.filter(function (i) { return i.empresa === e.codigo && !i.cancelada; });
+  var pend = its.filter(function (i) { return i.status === "sem" || i.status === "sugerida"; });
+  var ctr = {}; its.forEach(function (i) { if (i.contrato) ctr[i.contrato.id] = i.contrato; });
+  var ids = Object.keys(ctr);
+  el.hidden = false;
+  el.innerHTML = "<div><b>" + esc(e.nome) + "</b> é empresa terceira: normalmente todas as contas dela ficam num contrato só. " + num(its.length) + " contas ativas, <b>" + num(pend.length) + " sem contrato</b>." +
+    (ids.length ? " Já vinculadas a: " + ids.map(function (id) { var x = ctr[id]; return esc((x.numero || "s/ nº") + " · " + (x.cliente || "")); }).join("; ") + "." : "") + "</div>" +
+    (pend.length ? '<button type="button" class="btn dark" id="b-terc">Vincular as ' + num(pend.length) + " contas pendentes a um contrato</button>" : "");
+  var b = $("#b-terc");
+  if (b) b.onclick = function () { escolherContrato(pend.map(ref), e.nome + " · " + num(pend.length) + " contas sem contrato", ids.length === 1 ? Number(ids[0]) : null); };
+}
+function celContrato(i) {
+  if (i.contrato) {
+    var x = i.contrato;
+    return "<div><b>" + esc(x.numero || "s/ nº") + "</b> · " + esc(x.cliente || "") + (i.pagadorDiferente ? '<span class="tag" title="Contrato no nome de outra pessoa, confirmado">pagador diferente</span>' : "") + '</div><div class="sub">' + esc(x.app) + " · " + brl(x.valor) + " · " + num(x.contas) + (x.contas === 1 ? " conta" : " contas") + (x.situacao !== "10" ? " · " + esc(x.situacaoLabel) : "") + "</div>";
+  }
+  if (i.isencao) return '<div class="sub">Motivo: ' + esc(i.isencao) + "</div>";
+  if (i.cancelada) return '<span class="sub">—</span>';
+  if (i.sugestoes.length) {
+    var g = i.sugestoes[0];
+    return '<div class="sug"><button type="button" class="btn adv sm" data-vinc="' + g.id + '" title="Vincular a este contrato">Vincular</button><span class="sub" title="' + esc((g.numero || "") + " · " + (g.cliente || "")) + '">' + esc((g.numero || "s/ nº") + " · " + (g.cliente || "")) + "</span>" +
+      (i.sugestoes.length > 1 ? '<button type="button" class="btn ghost sm" data-esc="1">+' + (i.sugestoes.length - 1) + " opções</button>" : "") + "</div>";
+  }
+  return '<button type="button" class="btn ghost sm" data-esc="1">Escolher contrato</button>';
+}
+function tabela() {
+  var L = lista(), tb = $("#tb");
+  S.vis = L;
+  if (!L.length) { tb.innerHTML = '<tr><td colspan="6" class="vazio">' + (S.d.itens.length ? "Nenhuma conta neste filtro." : "Nenhuma conta ainda. Clique em “Sincronizar Moni e Omie”.") + "</td></tr>"; }
+  else tb.innerHTML = L.slice(0, S.lim).map(function (i) {
+    var k = chave(i), sel = !!S.sel[k];
+    return '<tr class="lin' + (sel ? " sel" : "") + '" data-k="' + k + '"><td class="ck"><input type="checkbox" data-ck="' + k + '"' + (sel ? " checked" : "") + (i.cancelada ? " disabled" : "") + ' aria-label="Selecionar conta ' + esc(i.conta) + '"></td>' +
+      "<td><b>" + esc(i.conta) + "</b>" + (i.nova ? '<span class="tag t-nova">nova</span>' : "") + (i.suspensa ? '<span class="tag t-susp">suspensa</span>' : "") + '<div class="sub">' + (i.propria ? "" : '<span class="tag t-terc" style="margin:0">terceira</span> ') + esc(i.empresaNome) + "</div></td>" +
+      "<td><div>" + esc(i.nome) + '</div><div class="sub">' + esc([i.doc ? doc(i.doc) : "sem CPF/CNPJ", i.endereco].filter(Boolean).join(" · ")) + "</div></td>" +
+      "<td>" + (i.dono ? "<div>" + esc(i.dono.nome) + '</div><div class="sub">' + (i.dono.auto ? "achado pelo CPF/CNPJ" : "definido manualmente") + "</div>" : '<span class="sub">—</span>') + "</td>" +
+      '<td><span class="st st-' + i.status + '">' + ROT[i.status] + "</span>" + i.alertas.map(function (a) { return '<div class="al">⚠ ' + esc(a) + "</div>"; }).join("") + "</td>" +
+      "<td>" + celContrato(i) + "</td></tr>";
+  }).join("") + (L.length > S.lim ? '<tr><td colspan="6"><div class="mais"><button type="button" class="btn ghost sm" id="b-mais">Mostrar mais ' + num(Math.min(200, L.length - S.lim)) + " de " + num(L.length - S.lim) + "</button></div></td></tr>" : "");
+  $("#contagem").textContent = num(L.length) + (L.length === 1 ? " conta" : " contas");
+  var sels = L.filter(function (i) { return !i.cancelada; });
+  var ckt = $("#ck-todas"); ckt.checked = sels.length > 0 && sels.every(function (i) { return S.sel[chave(i)]; }); ckt.indeterminate = !ckt.checked && sels.some(function (i) { return S.sel[chave(i)]; });
+}
+function selecionadas() { return Object.keys(S.sel).map(porChave).filter(Boolean); }
+function lote() {
+  var L = selecionadas(), el = $("#lote");
+  if (!L.length) { el.hidden = true; return; }
+  var comSug = L.filter(function (i) { return !i.contrato && !i.isencao && i.sugestoes.length; });
+  el.hidden = false;
+  el.innerHTML = "<span><b>" + num(L.length) + "</b> " + (L.length === 1 ? "conta selecionada" : "contas selecionadas") + "</span>" +
+    (comSug.length ? '<button type="button" class="btn adv sm" data-l="sug">Aceitar sugestões (' + num(comSug.length) + ")</button>" : "") +
+    '<button type="button" class="btn ghost sm" data-l="ctr">Vincular a um contrato…</button><button type="button" class="btn ghost sm" data-l="ise">Sem cobrança…</button><button type="button" class="btn ghost sm" data-l="des">Desvincular</button><button type="button" class="btn ghost sm" data-l="lim">Limpar seleção</button>';
+}
+
+// ---------- ações ----------
+function acao(corpo, ok) {
+  return api("POST", "/api/moni-contas/acao", corpo).then(function (r) { toast(ok(r)); return carregar(); }).catch(function (e) {
+    if (e.status === 409 && e.dados && e.dados.confirmar) {
+      if (!confirm(e.dados.msg)) { toast("Nada foi vinculado."); return; }
+      corpo.confirmar = true; return acao(corpo, ok);
+    }
+    toast(e.message);
+  });
+}
+function vincular(refs, contratoId) {
+  return acao({ acao: "vincular", contas: refs, contratoId: contratoId }, function (r) { return r.contas ? num(r.contas) + (r.contas === 1 ? " conta vinculada." : " contas vinculadas.") : "Já estava vinculada a este contrato."; });
+}
+function aceitarSugestoes(L) {
+  var g = {};
+  L.forEach(function (i) { var id = i.sugestoes[0].id; (g[id] = g[id] || []).push(ref(i)); });
+  var ids = Object.keys(g), n = 0;
+  if (!confirm("Vincular " + L.length + " conta(s) ao contrato sugerido de cada uma? (" + ids.length + " contrato(s) diferentes)")) return;
+  var seq = Promise.resolve();
+  ids.forEach(function (id) { seq = seq.then(function () { return api("POST", "/api/moni-contas/acao", { acao: "vincular", contas: g[id], contratoId: Number(id) }).then(function (r) { n += r.contas || 0; }).catch(function (e) { if (e.status === 409 && e.dados && e.dados.confirmar) { if (confirm(e.dados.msg)) return api("POST", "/api/moni-contas/acao", { acao: "vincular", contas: g[id], contratoId: Number(id), confirmar: true }).then(function (r) { n += r.contas || 0; }); return; } toast(e.message); }); }); });
+  seq.then(function () { S.sel = {}; toast(num(n) + " conta(s) vinculadas pelas sugestões."); carregar(); });
+}
+function escolherContrato(refs, titulo, preferido) {
+  S.alvo = { refs: refs, preferido: preferido || null, sug: [] };
+  if (refs.length === 1) { var i = porChave(refs[0].empresa + ":" + refs[0].conta); if (i) S.alvo.sug = i.sugestoes; }
+  $("#mc-sub").textContent = titulo;
+  $("#mc-q").value = ""; $("#mc-todos").checked = false;
+  $("#mctr").classList.add("on"); buscarContratos(); setTimeout(function () { $("#mc-q").focus(); }, 60);
+}
+function buscarContratos() {
+  var q = $("#mc-q").value.trim(), el = $("#mc-lista"), A = S.alvo;
+  var topo = (A.sug || []).filter(function () { return !q; });
+  el.innerHTML = '<div class="sub">Buscando…</div>';
+  clearTimeout(buscarContratos.t);
+  buscarContratos.t = setTimeout(function () {
+    api("GET", "/api/moni-contas/contratos?q=" + encodeURIComponent(q) + ($("#mc-todos").checked ? "&todos=1" : "")).then(function (d) {
+      var vistos = {}, L = topo.concat(d.itens).filter(function (x) { if (vistos[x.id]) return false; vistos[x.id] = 1; return true; });
+      if (!L.length) { el.innerHTML = '<div class="vazio">Nenhum contrato encontrado.</div>'; return; }
+      el.innerHTML = L.map(function (x) {
+        var sug = (A.sug || []).some(function (s) { return s.id === x.id; }) || A.preferido === x.id;
+        return '<div class="it-c' + (sug ? " sugerido" : "") + '"><div><div class="t">' + esc(x.numero || "s/ nº") + " · " + esc(x.cliente || "") + (sug ? ' <span class="tag t-nova">sugerido</span>' : "") + '</div><div class="sub">' + esc([x.app, x.doc ? doc(x.doc) : "", brl(x.valor), x.situacaoLabel, num(x.contas) + " conta(s) já ligadas"].filter(Boolean).join(" · ")) + "</div>" + (x.descricao ? '<div class="sub">' + esc(x.descricao) + "</div>" : "") + '</div><button type="button" class="btn adv sm" data-c="' + x.id + '">Vincular</button></div>';
+      }).join("");
+    }).catch(function (e) { el.innerHTML = '<div class="vazio">' + esc(e.message) + "</div>"; });
+  }, q ? 300 : 0);
+}
+function isentar(refs, titulo) {
+  S.iseAlvo = refs; $("#mi-sub").textContent = titulo;
+  $("#mi-mot").value = ""; $("#mi-outro").value = ""; $("#mi-obs").value = ""; $("#mi-outro-f").hidden = true;
+  $("#mise").classList.add("on"); setTimeout(function () { $("#mi-mot").focus(); }, 60);
+}
+
+// ---------- gaveta ----------
+function abrir(k) {
+  var i = porChave(k); if (!i) return;
+  S.aberto = k; S.abertoCtr = null;
+  $("#g-k").textContent = i.empresaNome + (i.propria ? "" : " · terceira");
+  $("#g-t").textContent = "Conta " + i.conta + " · " + i.nome;
+  var h = '<dl class="dl"><dt>Situação</dt><dd><span class="st st-' + i.status + '">' + ROT[i.status] + "</span>" + (i.suspensa ? ' <span class="tag t-susp">suspensa no Moni</span>' : "") + (i.cortesia ? ' <span class="tag">cortesia no Moni</span>' : "") + i.alertas.map(function (a) { return '<div class="al">⚠ ' + esc(a) + "</div>"; }).join("") + "</dd>" +
+    "<dt>Nome no Moni</dt><dd>" + esc(i.nome) + (i.razao && i.razao !== i.nome ? '<div class="sub">' + esc(i.razao) + "</div>" : "") + "</dd>" +
+    "<dt>CPF/CNPJ</dt><dd>" + (i.doc ? esc(doc(i.doc)) : '<span class="sub">não preenchido no Moni</span>') + "</dd>" +
+    "<dt>Endereço</dt><dd>" + esc(i.endereco || "—") + "</dd>" +
+    "<dt>Cadastro no Moni</dt><dd>" + dataBR(i.cadastro) + (i.nova ? ' <span class="tag t-nova">nova</span>' : "") + '<div class="sub">Código interno ' + i.codigo + "</div></dd></dl>";
+  h += '<div class="sec">Dono (cliente)</div><div class="full">' + (i.dono ? "<b>" + esc(i.dono.nome) + "</b>" + (i.dono.doc ? " · " + esc(doc(i.dono.doc)) : "") + '<div class="sub">' + (i.dono.auto ? "Achado no cadastro pelo CPF/CNPJ da conta." : "Definido manualmente.") + "</div>" : '<span class="sub">Nenhum cliente ligado a esta conta.</span>') +
+    '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><label for="g-cq" style="position:absolute;width:1px;height:1px;overflow:hidden">Buscar cliente</label><input id="g-cq" class="field" placeholder="Buscar cliente pelo nome ou CPF/CNPJ para trocar o dono" style="flex:1 1 240px">' + (i.dono && !i.dono.auto ? '<button type="button" class="btn ghost sm" id="g-cx">Tirar dono</button>' : "") + '</div><div class="lista-c" id="g-cl" style="margin-top:6px"></div></div>';
+  h += '<div class="sec">Contrato Omie</div><div class="full">' + (i.contrato ? celContrato(i) + '<div class="sub" style="margin-top:4px">Desde ' + dataBR(i.desde) + "</div>" : i.isencao ? "<b>Sem cobrança</b> · " + esc(i.isencao) + '<div class="sub">Desde ' + dataBR(i.desde) + "</div>" : '<span class="sub">Nenhum contrato.</span>') +
+    (i.cancelada ? "" : '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn adv sm" id="g-ctr">' + (i.contrato ? "Trocar contrato" : "Escolher contrato") + '</button><button type="button" class="btn ghost sm" id="g-ise">Sem cobrança…</button>' + (i.contrato || i.isencao ? '<button type="button" class="btn danger sm" id="g-des">Desvincular</button>' : "") + "</div>") + "</div>";
+  if (!i.contrato && !i.isencao && i.sugestoes.length) h += '<div class="sec">Sugestões</div><div class="full lista-c">' + i.sugestoes.map(function (x) { return '<div class="it-c sugerido"><div><div class="t">' + esc(x.numero || "s/ nº") + " · " + esc(x.cliente || "") + '</div><div class="sub">' + esc([x.app, x.doc ? doc(x.doc) : "", brl(x.valor), num(x.contas) + " conta(s)"].join(" · ")) + '</div></div><button type="button" class="btn adv sm" data-gv="' + x.id + '">Vincular</button></div>'; }).join("") + "</div>";
+  h += '<div class="sec">Histórico</div><div class="hist" id="g-hist"><div class="sub">Carregando…</div></div>';
+  $("#g-corpo").innerHTML = h;
+  $("#fundo").classList.add("on"); $("#gav").classList.add("on");
+  var r = ref(i), tit = "Conta " + i.conta + " · " + i.nome;
+  if ($("#g-ctr")) $("#g-ctr").onclick = function () { escolherContrato([r], tit); };
+  if ($("#g-ise")) $("#g-ise").onclick = function () { isentar([r], tit); };
+  if ($("#g-des")) $("#g-des").onclick = function () { if (confirm("Desvincular a conta " + i.conta + "? Ela volta a ficar pendente.")) acao({ acao: "desvincular", contas: [r] }, function () { return "Conta desvinculada."; }); };
+  if ($("#g-cx")) $("#g-cx").onclick = function () { acao({ acao: "dono", contas: [r], parceiroId: null }, function () { return "Dono retirado."; }); };
+  $("#g-corpo").onclick = function (e) {
+    var b = e.target.closest("[data-gv]"); if (b) { vincular([r], Number(b.dataset.gv)); return; }
+    var c = e.target.closest("[data-dono]"); if (c) acao({ acao: "dono", contas: [r], parceiroId: Number(c.dataset.dono) }, function () { return "Dono atualizado."; });
+    var vc = e.target.closest("[data-vinc]"); if (vc) vincular([r], Number(vc.dataset.vinc));
+  };
+  $("#g-cq").oninput = function () {
+    var q = this.value.trim(), el = $("#g-cl"); clearTimeout(abrir.t);
+    if (q.length < 2) { el.innerHTML = ""; return; }
+    abrir.t = setTimeout(function () {
+      api("GET", "/api/moni-contas/clientes?q=" + encodeURIComponent(q)).then(function (d) {
+        el.innerHTML = d.itens.length ? d.itens.map(function (p) { return '<div class="it-c"><div><div class="t">' + esc(p.nome) + '</div><div class="sub">' + esc([p.razao !== p.nome ? p.razao : "", p.doc ? doc(p.doc) : "", p.cidade].filter(Boolean).join(" · ")) + '</div></div><button type="button" class="btn ghost sm" data-dono="' + p.id + '">Usar como dono</button></div>'; }).join("") : '<div class="sub">Nenhum cliente encontrado.</div>';
+      }).catch(function (e) { el.innerHTML = '<div class="sub">' + esc(e.message) + "</div>"; });
+    }, 300);
+  };
+  api("GET", "/api/moni-contas/historico?empresa=" + i.empresa + "&conta=" + i.codigo).then(function (d) {
+    $("#g-hist").innerHTML = d.itens.length ? d.itens.map(function (x) { return "<div><b>" + (x.contrato ? esc(x.contrato) : "Sem cobrança · " + esc(x.isencao || "")) + "</b>" + (x.pagadorDiferente ? ' <span class="tag">pagador diferente</span>' : "") + '<div class="sub">' + dataBR(x.inicio) + " até " + (x.fim ? dataBR(x.fim) : "hoje") + " · por " + esc(x.por) + (x.encerradoPor ? ", encerrado por " + esc(x.encerradoPor) : "") + (x.obs ? " · " + esc(x.obs) : "") + "</div></div>"; }).join("") : '<div class="sub">Ainda não teve contrato nem isenção.</div>';
+  }).catch(function () { $("#g-hist").innerHTML = ""; });
+}
+function fechar() { S.aberto = null; S.abertoCtr = null; $("#fundo").classList.remove("on"); $("#gav").classList.remove("on"); }
+
+// ---------- abas "Contratos Moni" (com conta ligada) e "Demais contratos" (sem conta) ----------
+var SITC = { "10": "Ativo", "00": "Em elaboração", "90": "Suspenso", "99": "Cancelado" };
+function stCtr(x) { return '<span class="st ' + (x.situacao === "10" ? "st-vinculada" : x.situacao === "99" ? "st-cancelada" : "st-sugerida") + '">' + esc(x.situacaoLabel || SITC[x.situacao] || x.situacao) + "</span>"; }
+function contasDoContrato(id) { return S.d.itens.filter(function (i) { return i.contrato && i.contrato.id === id; }); }
+function contratos() {
+  if (!S.d || S.aba === "contas") return;
+  var moni = S.aba === "moni";
+  var base = S.d.contratos.filter(function (x) { return moni ? x.contas > 0 : x.contas === 0; });
+  // situação: em "Demais" começa só nos ativos (os cancelados sem conta não interessam no dia a dia)
+  var sits = {}; base.forEach(function (x) { sits[x.situacao] = (sits[x.situacao] || 0) + 1; });
+  if (!moni && S.sit2 == null) S.sit2 = "10";
+  var sit = moni ? S.sitM || "" : S.sit2 || "";
+  $("#chips-sit").innerHTML = '<button type="button" class="chip' + (!sit ? " on" : "") + '" data-sit="">Todas as situações <em>' + num(base.length) + "</em></button>" +
+    ["10", "90", "00", "99"].filter(function (k) { return sits[k]; }).map(function (k) { return '<button type="button" class="chip' + (sit === k ? " on" : "") + '" data-sit="' + k + '">' + SITC[k] + " <em>" + num(sits[k]) + "</em></button>"; }).join("");
+  var L1 = base.filter(function (x) { return !sit || x.situacao === sit; }), apps = {};
+  L1.forEach(function (x) { apps[x.app] = (apps[x.app] || 0) + 1; });
+  if (S.app2 && !apps[S.app2]) S.app2 = "";
+  $("#chips2").innerHTML = '<button type="button" class="chip' + (!S.app2 ? " on" : "") + '" data-app="">Todas as empresas Omie <em>' + num(L1.length) + "</em></button>" + Object.keys(apps).sort().map(function (a) { return '<button type="button" class="chip' + (S.app2 === a ? " on" : "") + '" data-app="' + esc(a) + '">' + esc(a) + " <em>" + num(apps[a]) + "</em></button>"; }).join("");
+  var q = norm(S.q2), qd = S.q2.replace(/\D/g, "");
+  var F = L1.filter(function (x) { return (!S.app2 || x.app === S.app2) && (!q || norm([x.numero, x.cliente, x.descricao, x.observacao, x.dadosAdic].join(" ")).indexOf(q) >= 0 || (qd.length >= 3 && String(x.doc || "").indexOf(qd) >= 0)); })
+    .sort(function (a, b) { return moni ? (b.contas - a.contas) || String(a.cliente || "").localeCompare(String(b.cliente || ""), "pt-BR") : String(a.cliente || "").localeCompare(String(b.cliente || ""), "pt-BR"); });
+  $("#c-info").innerHTML = moni
+    ? "Contratos da Omie que têm <b>conta do Moni ligada</b>. Clique no contrato para ver todas as contas dele. Em vermelho: contrato que não está ativo na Omie, mas tem conta ligada."
+    : "Contratos da Omie <b>sem nenhuma conta do Moni</b>. Pode ser cobrança de quem não está sendo monitorado, ou contrato de outro serviço (portaria, rastreamento…). Clique para ligar contas a ele.";
+  $("#th2").innerHTML = "<tr><th>Empresa Omie</th><th>Contrato</th><th>Cliente</th><th>CPF/CNPJ</th><th>Situação</th><th style=\"text-align:right\">Valor mensal</th>" + (moni ? '<th style="text-align:right">Contas</th>' : "<th>Descrição</th>") + "</tr>";
+  $("#tb2").innerHTML = F.length ? F.slice(0, S.lim2).map(function (x) {
+    var canc = moni ? contasDoContrato(x.id).filter(function (i) { return i.cancelada; }).length : 0;
+    var alerta = moni && x.situacao !== "10";
+    return '<tr class="lin' + (alerta ? " alerta" : "") + '" data-c="' + x.id + '" tabindex="0"><td>' + esc(x.app) + "</td><td><b>" + esc(x.numero || "s/ nº") + "</b></td><td>" + esc(x.cliente || "—") + "</td><td>" + esc(x.doc ? doc(x.doc) : "—") + "</td><td>" + stCtr(x) + '</td><td class="num">' + brl(x.valor) + "</td>" +
+      (moni ? '<td class="num"><b>' + num(x.contas) + "</b>" + (canc ? '<div class="al">' + canc + " cancelada(s) no Moni</div>" : "") + "</td>" : '<td class="sub">' + esc(x.descricao || "") + "</td>") + "</tr>";
+  }).join("") + (F.length > S.lim2 ? '<tr><td colspan="7"><div class="mais"><button type="button" class="btn ghost sm" id="b-mais2">Mostrar mais ' + num(Math.min(200, F.length - S.lim2)) + " de " + num(F.length - S.lim2) + "</button></div></td></tr>" : "")
+    : '<tr><td colspan="7" class="vazio">Nenhum contrato neste filtro.</td></tr>';
+  $("#contagem2").textContent = num(F.length) + (F.length === 1 ? " contrato" : " contratos") + (moni ? " · " + num(F.reduce(function (s, x) { return s + x.contas; }, 0)) + " contas ligadas" : "");
+}
+function obsHtml(obs, adic, carregando) {
+  var h = "";
+  if (obs) h += '<div class="obs-c">' + esc(obs) + "</div>";
+  if (adic) h += '<div class="flabel" style="margin-top:10px">Dados adicionais da NF</div><div class="obs-c">' + esc(adic) + "</div>";
+  if (!h) h = '<div class="sub">' + (carregando || "Sem observação no contrato.") + "</div>";
+  else if (carregando) h += '<div class="sub" style="margin-top:6px">Atualizando com a Omie…</div>';
+  return h;
+}
+function abrirContrato(id) {
+  var x = S.d.contratos.filter(function (c) { return c.id === id; })[0]; if (!x) return;
+  S.aberto = null; S.abertoCtr = id;
+  var L = contasDoContrato(id).sort(function (a, b) { return (a.empresa - b.empresa) || String(a.conta).localeCompare(String(b.conta), "pt-BR", { numeric: true }); });
+  $("#g-k").textContent = x.app + " · contrato Omie";
+  $("#g-t").textContent = (x.numero || "s/ nº") + " · " + (x.cliente || "");
+  var h = '<dl class="dl"><dt>Situação</dt><dd>' + stCtr(x) + (x.situacao !== "10" && L.length ? '<div class="al">⚠ Contrato não está ativo na Omie, mas tem conta ligada</div>' : "") + "</dd>" +
+    "<dt>Cliente</dt><dd>" + esc(x.cliente || "—") + "</dd><dt>CPF/CNPJ</dt><dd>" + esc(x.doc ? doc(x.doc) : "—") + "</dd>" +
+    "<dt>Valor mensal</dt><dd>" + brl(x.valor) + "</dd><dt>Vigência</dt><dd>" + dataBR(x.inicio) + (x.fim ? " até " + dataBR(x.fim) : "") + "</dd>" +
+    (x.descricao ? "<dt>Descrição</dt><dd>" + esc(x.descricao) + "</dd>" : "") + "</dl>";
+  h += '<div class="sec">Observação do contrato (Omie)</div><div class="full" id="gc-obs">' + obsHtml(x.observacao, x.dadosAdic, "Lendo a observação na Omie…") + "</div>";
+  h += '<div class="sec">Contas ligadas (' + L.length + ")</div>";
+  h += L.length ? '<div class="full lista-c">' + L.map(function (i) {
+    return '<div class="it-c"><div style="min-width:0"><div class="t">' + esc(i.conta) + " · " + esc(i.nome) + (i.cancelada ? ' <span class="st st-cancelada">cancelada</span>' : "") + (i.suspensa ? ' <span class="tag t-susp">suspensa</span>' : "") + (i.pagadorDiferente ? ' <span class="tag">pagador diferente</span>' : "") + '</div><div class="sub">' + esc([i.empresaNome, i.endereco].filter(Boolean).join(" · ")) + (i.desde ? " · desde " + dataBR(i.desde) : "") + '</div></div><span style="display:flex;gap:6px;flex:none"><button type="button" class="btn ghost sm" data-ver="' + chave(i) + '">Abrir conta</button><button type="button" class="btn danger sm" data-des="' + chave(i) + '">Desvincular</button></span></div>';
+  }).join("") + "</div>" : '<div class="full info">Nenhuma conta do Moni ligada a este contrato.</div>';
+  h += '<div class="sec">Ligar outra conta a este contrato</div><div class="full"><label for="gc-q" style="position:absolute;width:1px;height:1px;overflow:hidden">Buscar conta no Moni</label><input id="gc-q" class="field" type="search" placeholder="Buscar conta no Moni pelo código, nome ou endereço"><div class="lista-c" id="gc-l" style="margin-top:6px"></div></div>';
+  $("#g-corpo").innerHTML = h;
+  $("#fundo").classList.add("on"); $("#gav").classList.add("on");
+  $("#g-corpo").onclick = function (e) {
+    var v = e.target.closest("[data-ver]"); if (v) { abrir(v.dataset.ver); return; }
+    var d = e.target.closest("[data-des]");
+    if (d) { var i = porChave(d.dataset.des); if (i && confirm("Desvincular a conta " + i.conta + " · " + i.nome + " deste contrato? Ela volta a ficar pendente.")) acao({ acao: "desvincular", contas: [ref(i)] }, function () { return "Conta desvinculada."; }); return; }
+    var b = e.target.closest("[data-lig]");
+    if (b) { var p = b.dataset.lig.split(":"); vincular([{ empresa: Number(p[0]), conta: Number(p[1]) }], id); }
+  };
+  // observação atualizada na hora (a Omie só manda na consulta do contrato)
+  var meu = abrirContrato.pedido = (abrirContrato.pedido || 0) + 1;
+  api("GET", "/api/moni-contas/contrato-obs?id=" + id).then(function (o) {
+    x.observacao = o.observacao; x.dadosAdic = o.dadosAdic;
+    var el = $("#gc-obs"); if (el && meu === abrirContrato.pedido && S.abertoCtr === id) el.innerHTML = obsHtml(o.observacao, o.dadosAdic, "");
+  }).catch(function (e) {
+    var el = $("#gc-obs"); if (el && meu === abrirContrato.pedido && S.abertoCtr === id) el.innerHTML = obsHtml(x.observacao, x.dadosAdic, "") + '<div class="sub" style="margin-top:6px">Não consegui ler a Omie agora (' + esc(e.message) + "). Mostrando a última observação guardada.</div>";
+  });
+  $("#gc-q").oninput = function () {
+    var q = this.value.trim(), el = $("#gc-l"); clearTimeout(abrirContrato.t);
+    if (q.length < 2) { el.innerHTML = ""; return; }
+    abrirContrato.t = setTimeout(function () {
+      api("GET", "/api/moni-ficha/buscar?q=" + encodeURIComponent(q)).then(function (d) {
+        el.innerHTML = d.itens.length ? d.itens.map(function (c) {
+          var k = c.empresa + ":" + c.codigo, i = porChave(k), ja = i && i.contrato;
+          return '<div class="it-c"><div style="min-width:0"><div class="t">' + esc(c.conta) + " · " + esc(c.nome) + '</div><div class="sub">' + esc([c.empresaNome, c.enderecoCompleto].filter(Boolean).join(" · ")) + (ja ? " · hoje no contrato " + esc((i.contrato.numero || "s/ nº") + " · " + (i.contrato.cliente || "")) : "") + '</div></div>' +
+            (ja && i.contrato.id === id ? '<span class="sub">já ligada</span>' : '<button type="button" class="btn adv sm" data-lig="' + k + '">' + (ja ? "Trocar para este" : "Ligar") + "</button>") + "</div>";
+        }).join("") : '<div class="sub">Nenhuma conta encontrada.</div>';
+      }).catch(function (er) { el.innerHTML = '<div class="sub">' + esc(er.message) + "</div>"; });
+    }, 300);
+  };
+}
+
+// ---------- eventos ----------
+$(".seg").onclick = function (e) {
+  var b = e.target.closest("[data-aba]"); if (!b) return;
+  S.aba = b.dataset.aba;
+  document.querySelectorAll(".seg [data-aba]").forEach(function (x) { x.classList.toggle("on", x === b); });
+  $("#aba-contas").style.display = S.aba === "contas" ? "flex" : "none";
+  $("#aba-contratos").style.display = S.aba === "contas" ? "none" : "flex";
+  S.lim2 = 200; contratos();
+};
+$("#q").oninput = function () { S.q = this.value; S.lim = 200; clearTimeout(S.tq); S.tq = setTimeout(desenhar, 200); };
+$("#emp").onchange = function () { S.emp = this.value; S.lim = 200; S.sel = {}; desenhar(); };
+function trocarStatus(e) { var b = e.target.closest("[data-st]"); if (!b) return; S.st = b.dataset.st; S.lim = 200; desenhar(); }
+$("#kpis").onclick = trocarStatus; $("#chips").onclick = trocarStatus;
+$("#tb").onclick = function (e) {
+  if (e.target.closest("#b-mais")) { S.lim += 200; tabela(); return; }
+  var tr = e.target.closest("tr[data-k]"); if (!tr) return;
+  var k = tr.dataset.k, i = porChave(k);
+  var ck = e.target.closest("[data-ck]");
+  if (ck) { if (ck.checked) S.sel[k] = 1; else delete S.sel[k]; tr.classList.toggle("sel", ck.checked); lote(); tabela(); return; }
+  if (e.target.closest(".ck")) return;
+  var v = e.target.closest("[data-vinc]"); if (v) { vincular([ref(i)], Number(v.dataset.vinc)); return; }
+  if (e.target.closest("[data-esc]")) { escolherContrato([ref(i)], "Conta " + i.conta + " · " + i.nome); return; }
+  abrir(k);
+};
+$("#ck-todas").onchange = function () {
+  var on = this.checked;
+  (S.vis || []).forEach(function (i) { if (i.cancelada) return; if (on) S.sel[chave(i)] = 1; else delete S.sel[chave(i)]; });
+  tabela(); lote();
+};
+$("#lote").onclick = function (e) {
+  var b = e.target.closest("[data-l]"); if (!b) return;
+  var L = selecionadas(), refs = L.map(ref), tit = num(L.length) + (L.length === 1 ? " conta selecionada" : " contas selecionadas");
+  if (b.dataset.l === "lim") { S.sel = {}; tabela(); lote(); return; }
+  if (b.dataset.l === "sug") { aceitarSugestoes(L.filter(function (i) { return !i.contrato && !i.isencao && i.sugestoes.length; })); return; }
+  if (b.dataset.l === "ctr") { escolherContrato(refs, tit); return; }
+  if (b.dataset.l === "ise") { isentar(refs, tit); return; }
+  if (b.dataset.l === "des" && confirm("Desvincular " + tit + "? Elas voltam a ficar pendentes.")) acao({ acao: "desvincular", contas: refs }, function (r) { S.sel = {}; return num(r.contas) + " conta(s) desvinculadas."; });
+};
+$("#mc-q").oninput = buscarContratos; $("#mc-todos").onchange = buscarContratos;
+$("#mc-lista").onclick = function (e) {
+  var b = e.target.closest("[data-c]"); if (!b) return;
+  var A = S.alvo; $("#mctr").classList.remove("on");
+  vincular(A.refs, Number(b.dataset.c)).then(function () { if (A.refs.length > 1) S.sel = {}; });
+};
+$("#mc-x").onclick = function () { $("#mctr").classList.remove("on"); };
+$("#mctr").onclick = function (e) { if (e.target === $("#mctr")) $("#mctr").classList.remove("on"); };
+$("#mi-mot").onchange = function () { $("#mi-outro-f").hidden = this.value !== "outro"; };
+function fecharIse() { $("#mise").classList.remove("on"); }
+$("#mi-x").onclick = fecharIse; $("#mi-canc").onclick = fecharIse;
+$("#mise").onclick = function (e) { if (e.target === $("#mise")) fecharIse(); };
+$("#mi-ok").onclick = function () {
+  var m = $("#mi-mot").value === "outro" ? $("#mi-outro").value.trim() : $("#mi-mot").value;
+  if (!m) { toast("Escolha o motivo."); $("#mi-mot").focus(); return; }
+  fecharIse();
+  acao({ acao: "isentar", contas: S.iseAlvo, motivo: m, obs: $("#mi-obs").value.trim() }, function (r) { if (S.iseAlvo.length > 1) S.sel = {}; return num(r.contas) + " conta(s) marcadas sem cobrança."; });
+};
+$("#g-x").onclick = fechar; $("#fundo").onclick = fechar;
+document.addEventListener("keydown", function (e) {
+  if (e.key !== "Escape") return;
+  if ($("#mise").classList.contains("on")) fecharIse();
+  else if ($("#mctr").classList.contains("on")) $("#mctr").classList.remove("on");
+  else if (S.aberto) fechar();
+});
+$("#q2").oninput = function () { S.q2 = this.value; S.lim2 = 200; contratos(); };
+$("#chips2").onclick = function (e) { var b = e.target.closest("[data-app]"); if (!b) return; S.app2 = b.dataset.app; S.lim2 = 200; contratos(); };
+$("#chips-sit").onclick = function (e) { var b = e.target.closest("[data-sit]"); if (!b) return; if (S.aba === "moni") S.sitM = b.dataset.sit; else S.sit2 = b.dataset.sit; S.lim2 = 200; contratos(); };
+$("#tb2").onclick = function (e) {
+  if (e.target.closest("#b-mais2")) { S.lim2 += 200; contratos(); return; }
+  var tr = e.target.closest("tr[data-c]"); if (tr) abrirContrato(Number(tr.dataset.c));
+};
+$("#tb2").onkeydown = function (e) { if (e.key !== "Enter") return; var tr = e.target.closest("tr[data-c]"); if (tr) abrirContrato(Number(tr.dataset.c)); };
+$("#b-sync").onclick = function () {
+  var b = this, txt = b.innerHTML; b.disabled = true;
+  b.textContent = "Lendo o Moni…";
+  api("POST", "/api/moni-contas/sincronizar", { o: "moni" }).then(function (r) {
+    toast("Moni: " + num(r.contas) + " contas de " + num(r.empresas) + " empresas.");
+    b.textContent = "Lendo contratos da Omie…";
+    return api("POST", "/api/moni-contas/sincronizar", { o: "omie" });
+  }).then(function (r) { toast("Omie: " + num(r.total) + " contratos atualizados."); return carregar(); })
+    .catch(function (e) { toast(e.message); })
+    .then(function () { b.disabled = false; b.innerHTML = txt; });
+};
+
+carregar();

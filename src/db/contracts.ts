@@ -251,7 +251,8 @@ export async function upsertOmieContrato(input: {
       dia_fat = excluded.dia_fat,
       contato = excluded.contato,
       cidade_prestacao = excluded.cidade_prestacao,
-      observacoes = excluded.observacoes,
+      -- A listagem da Omie vem sem observação (só a consulta individual traz): não apaga a que já foi lida.
+      observacoes = coalesce(excluded.observacoes, omie_contratos.observacoes),
       detalhes_json = excluded.detalhes_json,
       synced_at = now()
   `;

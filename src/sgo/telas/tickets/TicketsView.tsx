@@ -8,6 +8,8 @@ import { Fragment } from "react";
 
 import { E, a, arr, chave, css, fn, s, t } from "@/sgo/lib/dc";
 
+import { ContaMoniResumo, ContaMoniTicket } from "./ContaMoniTicket";
+
 export function TicketsView({ v }: { v: any }) {
   return (
     <div className="tela-tickets">
@@ -225,6 +227,7 @@ export function TicketsView({ v }: { v: any }) {
                     <div className={"z10"}>
                       {t(v["sel"]?.["cliente"])}
                     </div>
+                    <ContaMoniResumo moni={v["sel"]?.["moni"]} />
                   </div>
                   <div className={"z11"}>
                     <div className={"z12"}>
@@ -633,20 +636,13 @@ export function TicketsView({ v }: { v: any }) {
                       </select>
                     </div>
                   </div>
-                  <div className={"z2e"}>
-                    <div className={"z18"}>
-                      <label className={"flabel"} htmlFor={"nt-cod"}>
-                        {"Código do cliente"}
-                      </label>
-                      <input id={"nt-cod"} className={"field"} type={"text"} placeholder={"Ex.: 1000"} value={s(v["nt"]?.["cod"])} onChange={fn(v["nt"]?.["onCod"])} />
-                    </div>
-                    <div className={"z18"}>
-                      <label className={"flabel"} htmlFor={"nt-cli"}>
-                        {"Cliente"}
-                      </label>
-                      <input id={"nt-cli"} className={"field"} type={"text"} placeholder={"Digite nome ou CNPJ/CPF (Omie)"} autoComplete={"off"} value={s(v["nt"]?.["cli"])} onChange={fn(v["nt"]?.["onCli"])} />
-                    </div>
+                  <div className={"z18"}>
+                    <label className={"flabel"} htmlFor={"nt-cli"}>
+                      {"Cliente"}
+                    </label>
+                    <input id={"nt-cli"} className={"field"} type={"text"} placeholder={"Digite nome ou CNPJ/CPF (Omie)"} autoComplete={"off"} value={s(v["nt"]?.["cli"])} onChange={fn(v["nt"]?.["onCli"])} />
                   </div>
+                  <ContaMoniTicket cli={s(v["nt"]?.["cli"])} moni={v["nt"]?.["moni"]} onMoni={v["nt"]?.["onMoni"]} />
                   <div className={"z18"}>
                     <label className={"flabel"} htmlFor={"nt-contato"}>
                       {"Contato (quem falou com a Âncora)"}
