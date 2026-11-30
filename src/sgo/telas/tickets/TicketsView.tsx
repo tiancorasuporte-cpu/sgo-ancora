@@ -739,6 +739,38 @@ export function TicketsView({ v }: { v: any }) {
                   </div>
                 </div>
               </div>
+              {E(v["nt"]?.["hasDup"]) ? (
+                <div className={"tk-dup-fundo"}>
+                  <div role={"alertdialog"} aria-modal={"true"} aria-labelledby={"tk-dup-tit"} aria-describedby={"tk-dup-txt"} className={"tk-dup"}>
+                    <h2 id={"tk-dup-tit"} className={"tk-dup-tit"}>
+                      {"Já existe ticket aberto para este cliente"}
+                    </h2>
+                    <p id={"tk-dup-txt"} className={"tk-dup-txt"}>
+                      {t("O cliente " + s(v["nt"]?.["dupCli"]).trim() + " já tem " + (arr(v["nt"]?.["dupList"]).length === 1 ? "um ticket em aberto" : arr(v["nt"]?.["dupList"]).length + " tickets em aberto") + ":")}
+                    </p>
+                    <ul className={"tk-dup-lista"}>
+                      {arr(v["nt"]?.["dupList"]).map((_d: any, _id: number) => (
+                        <li key={chave(_d, _id)}>
+                          <strong>{t(_d?.["num"])}</strong>
+                          {t(" · " + s(_d?.["status"]) + (s(_d?.["cat"]) ? " · " + s(_d?.["cat"]) : ""))}
+                          {s(_d?.["desc"]) ? <span className={"tk-dup-desc"}>{t(_d?.["desc"])}</span> : null}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className={"tk-dup-perg"}>
+                      {"Mesmo assim, deseja criar um novo ticket?"}
+                    </p>
+                    <div className={"tk-dup-acoes"}>
+                      <button type={"button"} className={"btn-ghost"} onClick={fn(v["nt"]?.["dupNao"])} autoFocus={true}>
+                        {"Não"}
+                      </button>
+                      <button type={"button"} className={"btn-adv"} onClick={fn(v["nt"]?.["dupSim"])}>
+                        {"Sim, criar ticket"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
             </div>
           </>
         ) : null}
