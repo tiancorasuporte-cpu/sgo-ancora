@@ -96,6 +96,8 @@ async function tick() {
 export function startScheduler() {
   // SGO: lista do Moni a cada 15 min e contratos Omie à meia-noite (idempotente: liga uma vez por processo).
   void import("@/sgo/server/moni-agenda").then((m) => m.iniciarAgendaMoni()).catch((e) => console.warn("[scheduler] agenda Moni", e));
+  // SGO: no começo do mês abre as OS de manutenção preventiva do mês (confere uma vez por dia).
+  void import("@/sgo/server/preventivas").then((m) => m.iniciarAgendaPreventivas()).catch((e) => console.warn("[scheduler] preventivas", e));
   if (isSchedulerStarted()) {
     void ensureWahaWebhook();
     return;

@@ -61,7 +61,7 @@ if (typeof window !== "undefined") {
   }
   function produtosDaOs(c) {
     var fe = c.fech || {};
-    var extras = (fe.mat || []).filter(function (m) { return m.qtd > 0; }).map(function (m) { return { descricao: m.descricao, codigo: m.codigo || "", qtd: m.qtd, unit: Number(m.preco) || 0, origem: "Adicional da OS" }; });
+    var extras = (fe.mat || []).filter(function (m) { return m.qtd > 0 && !m.coberto; }).map(function (m) { return { descricao: m.descricao, codigo: m.codigo || "", qtd: m.qtd, unit: Number(m.preco) || 0, origem: "Adicional da OS" }; });
     var ligados = deProdutosOrc(c);
     var orc = c.orcamento && c.orcamento.id;
     if (!orc) return Promise.resolve({ itens: (ligados.length ? ligados : []).concat(extras), desconto: Number(c.descontoProd) || 0 });
@@ -336,6 +336,13 @@ if (typeof window !== "undefined") {
     if (!alvo) return;
     css();
     var fa = c.faturamento;
+    /* Coberta pelo contrato de preventiva e nada a cobrar: não vai para a Omie (a mensalidade já é faturada lá). */
+    if (c.fech && c.fech.cobertura && !(Number(c.fech.valorTotal) > 0) && !fa) {
+      var rc = document.createElement("div"); rc.className = "om-row"; rc.dataset.k = chave;
+      rc.innerHTML = '<div style="flex:1;min-width:160px"><div class="om-lbl">Faturamento</div><div class="om-st">Coberta pelo contrato de manutenção preventiva' + (c.fech.cobertura.contratoOmie && c.fech.cobertura.contratoOmie.numero ? " (Omie " + esc(c.fech.cobertura.contratoOmie.numero) + ")" : "") + " · nada a faturar nesta OS</div></div>";
+      alvo.parentNode.insertBefore(rc, alvo.nextSibling);
+      return;
+    }
     var resumo = "Ainda não enviado";
     if (fa && fa.status === "enviado" && fa.omie) {
       var ped = fa.omie.pedidoNumero ? "Vendas · pedido " + fa.omie.pedidoNumero : "";

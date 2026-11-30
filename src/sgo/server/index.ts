@@ -402,6 +402,11 @@ export async function atenderSgo(request: Request): Promise<Response> {
       if (r) return r;
     }
   }
+  if (new URL(request.url).pathname.startsWith("/api/preventivas")) {
+    const { atenderPreventivas } = await import("./preventivas");
+    const r = await atenderPreventivas(request);
+    if (r) return r;
+  }
   if (new URL(request.url).pathname.startsWith("/api/moni-ficha")) {
     const { atenderMoniFicha } = await import("./moni-ficha");
     const r = await atenderMoniFicha(request);

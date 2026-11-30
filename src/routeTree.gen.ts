@@ -33,6 +33,7 @@ import { Route as AssistenciaChecklistsRouteImport } from './routes/assistencia.
 import { Route as AssistenciaEquipesRouteImport } from './routes/assistencia.equipes'
 import { Route as AssistenciaHistoricoRouteImport } from './routes/assistencia.historico'
 import { Route as AssistenciaOsRouteImport } from './routes/assistencia.os'
+import { Route as AssistenciaPreventivaRouteImport } from './routes/assistencia.preventiva'
 import { Route as AssistenciaRelatoriosRouteImport } from './routes/assistencia.relatorios'
 import { Route as CadastrosMaoobraRouteImport } from './routes/cadastros.maoobra'
 import { Route as CadastrosParceirosRouteImport } from './routes/cadastros.parceiros'
@@ -204,6 +205,11 @@ const AssistenciaHistoricoRoute = AssistenciaHistoricoRouteImport.update({
 const AssistenciaOsRoute = AssistenciaOsRouteImport.update({
   id: '/assistencia/os',
   path: '/assistencia/os',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AssistenciaPreventivaRoute = AssistenciaPreventivaRouteImport.update({
+  id: '/assistencia/preventiva',
+  path: '/assistencia/preventiva',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AssistenciaRelatoriosRoute = AssistenciaRelatoriosRouteImport.update({
@@ -499,6 +505,7 @@ export interface FileRoutesByFullPath {
   '/assistencia/equipes': typeof AssistenciaEquipesRoute
   '/assistencia/historico': typeof AssistenciaHistoricoRoute
   '/assistencia/os': typeof AssistenciaOsRoute
+  '/assistencia/preventiva': typeof AssistenciaPreventivaRoute
   '/assistencia/relatorios': typeof AssistenciaRelatoriosRoute
   '/cadastros/maoobra': typeof CadastrosMaoobraRoute
   '/cadastros/parceiros': typeof CadastrosParceirosRoute
@@ -577,6 +584,7 @@ export interface FileRoutesByTo {
   '/assistencia/equipes': typeof AssistenciaEquipesRoute
   '/assistencia/historico': typeof AssistenciaHistoricoRoute
   '/assistencia/os': typeof AssistenciaOsRoute
+  '/assistencia/preventiva': typeof AssistenciaPreventivaRoute
   '/assistencia/relatorios': typeof AssistenciaRelatoriosRoute
   '/cadastros/maoobra': typeof CadastrosMaoobraRoute
   '/cadastros/parceiros': typeof CadastrosParceirosRoute
@@ -656,6 +664,7 @@ export interface FileRoutesById {
   '/assistencia/equipes': typeof AssistenciaEquipesRoute
   '/assistencia/historico': typeof AssistenciaHistoricoRoute
   '/assistencia/os': typeof AssistenciaOsRoute
+  '/assistencia/preventiva': typeof AssistenciaPreventivaRoute
   '/assistencia/relatorios': typeof AssistenciaRelatoriosRoute
   '/cadastros/maoobra': typeof CadastrosMaoobraRoute
   '/cadastros/parceiros': typeof CadastrosParceirosRoute
@@ -736,6 +745,7 @@ export interface FileRouteTypes {
     | '/assistencia/equipes'
     | '/assistencia/historico'
     | '/assistencia/os'
+    | '/assistencia/preventiva'
     | '/assistencia/relatorios'
     | '/cadastros/maoobra'
     | '/cadastros/parceiros'
@@ -814,6 +824,7 @@ export interface FileRouteTypes {
     | '/assistencia/equipes'
     | '/assistencia/historico'
     | '/assistencia/os'
+    | '/assistencia/preventiva'
     | '/assistencia/relatorios'
     | '/cadastros/maoobra'
     | '/cadastros/parceiros'
@@ -892,6 +903,7 @@ export interface FileRouteTypes {
     | '/assistencia/equipes'
     | '/assistencia/historico'
     | '/assistencia/os'
+    | '/assistencia/preventiva'
     | '/assistencia/relatorios'
     | '/cadastros/maoobra'
     | '/cadastros/parceiros'
@@ -971,6 +983,7 @@ export interface RootRouteChildren {
   AssistenciaEquipesRoute: typeof AssistenciaEquipesRoute
   AssistenciaHistoricoRoute: typeof AssistenciaHistoricoRoute
   AssistenciaOsRoute: typeof AssistenciaOsRoute
+  AssistenciaPreventivaRoute: typeof AssistenciaPreventivaRoute
   AssistenciaRelatoriosRoute: typeof AssistenciaRelatoriosRoute
   CadastrosMaoobraRoute: typeof CadastrosMaoobraRoute
   CadastrosParceirosRoute: typeof CadastrosParceirosRoute
@@ -1193,6 +1206,13 @@ declare module '@tanstack/react-router' {
       path: '/assistencia/os'
       fullPath: '/assistencia/os'
       preLoaderRoute: typeof AssistenciaOsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/assistencia/preventiva': {
+      id: '/assistencia/preventiva'
+      path: '/assistencia/preventiva'
+      fullPath: '/assistencia/preventiva'
+      preLoaderRoute: typeof AssistenciaPreventivaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/assistencia/relatorios': {
@@ -1587,6 +1607,7 @@ const rootRouteChildren: RootRouteChildren = {
   AssistenciaEquipesRoute: AssistenciaEquipesRoute,
   AssistenciaHistoricoRoute: AssistenciaHistoricoRoute,
   AssistenciaOsRoute: AssistenciaOsRoute,
+  AssistenciaPreventivaRoute: AssistenciaPreventivaRoute,
   AssistenciaRelatoriosRoute: AssistenciaRelatoriosRoute,
   CadastrosMaoobraRoute: CadastrosMaoobraRoute,
   CadastrosParceirosRoute: CadastrosParceirosRoute,

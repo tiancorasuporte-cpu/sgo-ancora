@@ -45,6 +45,8 @@ async function instalar() {
   await garantirExtrasUsuarios(sql);
   await garantirPrecificacao(sql);
   await garantirMoniVinculos(sql);
+  const { garantirPreventivas } = await import("./preventivas");
+  await garantirPreventivas(sql);
   await copiarArquivosIniciais();
   await atualizarAjuda();
 }

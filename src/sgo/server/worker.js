@@ -5465,9 +5465,17 @@ async function relatoriosOsRotas(request, env, url, u) {
       valorMO: f ? Number(f.valorMO) || 0 : 0, sugestao: f && f.sugestao ? f.sugestao.valor : null, ajuste: f ? f.ajuste || null : null,
       mo: f ? (f.mo || []).map((x) => x.qtd + " × " + x.descricao).join(" + ") : "",
       valorAux: f ? Math.round((f.mo || []).filter((x) => /aux/i.test(String(x.categoria || "") + " " + String(x.descricao || ""))).reduce((t, x) => t + (Number(x.qtd) || 0) * (Number(x.preco) || 0), 0) * 100) / 100 : 0, fechado: !!f, fechadoPor: f ? f.por || "" : "",
-      orcId: orc, orcNum: orc ? (c.orcamento.num || c.orc || "") : (c.orc || ""), valorOrc: 0, mensal: 0, nItens: (c.itens || []).length
+      orcId: orc, orcNum: orc ? (c.orcamento.num || c.orc || "") : (c.orc || ""), valorOrc: 0, mensal: 0, nItens: (c.itens || []).length,
+      coberto: !!(f && f.cobertura), valorMORef: f && f.cobertura ? Number(f.cobertura.valorMORef) || 0 : 0, valorMatRef: f && f.cobertura ? Number(f.cobertura.valorMatRef) || 0 : 0,
+      prevId: (c.preventiva && c.preventiva.id) || (f && f.cobertura && f.cobertura.preventivaId) || null, prevAlvo: c.preventiva && c.preventiva.alvo ? c.preventiva.alvo.rot : ""
     });
   }
+  // Contratos de manutenção preventiva (mensalidade da Omie), para comparar com o tempo gasto
+  let preventivas = [];
+  try {
+    const { results: pv } = await env.DB.prepare("SELECT p.id, p.cliente, p.freq, p.ativo, c.numero, c.valor_mensal FROM preventivas p LEFT JOIN omie_contratos c ON c.id = p.omie_contrato_id ORDER BY p.cliente").all();
+    preventivas = pv.map((p) => ({ id: Number(p.id), cliente: p.cliente || "", freq: p.freq || "", ativo: !!p.ativo, omie: p.numero || "", mensal: p.valor_mensal == null ? null : Number(p.valor_mensal) }));
+  } catch (e) { preventivas = []; }
   if (orcIds.size) {
     const ids = [...orcIds];
     for (let i = 0; i < ids.length; i += 80) {
@@ -5483,7 +5491,7 @@ async function relatoriosOsRotas(request, env, url, u) {
     }
   }
   linhas.sort((a, b) => (a.fim < b.fim ? -1 : a.fim > b.fim ? 1 : String(a.num).localeCompare(String(b.num))));
-  return json({ de, ate, os: linhas, pendentes });
+  return json({ de, ate, os: linhas, pendentes, preventivas });
 }
 
 // emb:estatico

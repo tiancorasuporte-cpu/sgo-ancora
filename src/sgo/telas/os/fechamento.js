@@ -65,6 +65,7 @@ if (typeof window !== "undefined") {
       ".fx-b{border:1.5px solid #141414;background:#fff;border-radius:8px;padding:0 14px;min-height:40px;font:600 13px Inter,sans-serif;cursor:pointer}.fx-b:hover{background:#F1F1EC}.fx-b.y{background:#FFD200;border-color:#FFD200}.fx-b.y:hover{background:#F2C500}.fx-b.sm{min-height:32px;padding:0 10px}" +
       ".fx-a{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid #E6E6E0;flex-wrap:wrap}.fx-err{background:#FDECEA;color:#8C1D18;border:1px solid #F5C2BE;border-radius:8px;padding:10px 12px;font-weight:500}.fx-dica{font-size:12.5px;color:#5a5a5a}" +
       ".fx-man{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.fx-man input{width:70px}" +
+      ".fx-prev{background:#FFF4E6;border-radius:12px;padding:12px 14px;box-shadow:inset 0 0 0 1.5px #C2410C}.fx-prev .fx-h i{background:#C2410C;color:#fff}.fx-prev .fx-man input{width:18px;height:18px;accent-color:#C2410C}.fx-prev .fx-dica{color:#5a2a0a}" +
       ".fx-cx{background:#E3ECF7;border-radius:12px;padding:12px 14px;box-shadow:inset 0 0 0 1.5px #1D3F6E}.fx-cxg{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}.fx-cxg label{display:flex;flex-direction:column;gap:4px;font:600 12px Inter,sans-serif;text-transform:uppercase;color:#1D3F6E}.fx-cxg .fx-in{background:#fff;width:100%;text-transform:none}.fx-cx .fx-dica{color:#1d2a3a}.fx-in.fx-falta{border:2px solid #B3261E}" +
       ".fx-orc{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#E7EFFF;color:#1D3F6E;border-radius:10px;padding:10px 12px;font-size:13.5px}.fx-orc button{margin-left:auto}" +
       ".fx-tb input[data-mp]{width:110px;text-align:right}.fx-geral{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#141414;color:#fff;border-radius:10px;padding:12px 16px;font-weight:700}.fx-geral b{color:#FFD200;font-size:19px}.fx-geral small{display:block;font-weight:500;color:#bdbdb5;font-size:12px}";
@@ -94,6 +95,19 @@ if (typeof window !== "undefined") {
       marcados: pessoas.slice(), aux: card.auxiliar || "",
       qtd: {}, valor: "", motivo: "", err: ""
     };
+    /* Contrato de manutenção preventiva: a mensalidade já cobre a mão de obra (e, conforme o contrato, as peças).
+       Na OS "Preventiva" vem marcado; numa corretiva do mesmo cliente a Assistência decide se o contrato cobre. */
+    var PEC = { inclusas: "Peças incluídas no contrato", cobradas: "Peças cobradas à parte", avaliar: "Peças: avaliar em cada visita" };
+    var ehPrev = card.tipo === "prev", pv = card.preventiva || null;
+    st.cob = null;
+    function usarContrato(c) {
+      var ant = st.cob;
+      st.cob = { c: c, mo: ant ? ant.mo : ehPrev, mat: ant ? ant.mat : ehPrev && c.pecas === "inclusas" };
+    }
+    if (pv) usarContrato({ id: pv.id, cliente: card.cliente, freqNome: pv.freqNome || "", pecas: pv.pecas || "avaliar", omie: pv.omie || null });
+    fetch("/api/preventivas/cliente?" + (pv && pv.id ? "id=" + encodeURIComponent(pv.id) : "nome=" + encodeURIComponent(card.cliente || "")), { credentials: "same-origin", headers: { "x-sgo": "1" } })
+      .then(function (r) { return r.ok ? r.json() : { contrato: null }; }).catch(function () { return { contrato: null }; })
+      .then(function (j) { if (j && j.contrato) { usarContrato(j.contrato); if (document.body.contains(f)) desenhar(); } });
     /* OS de conectar monitoramento: empresa do Moni (padrão Âncora), conta conectada e empresa que fatura a mensalidade */
     var temMensal = !!(card.mensal && card.mensal.itens && card.mensal.itens.length);
     var ehCx = temMensal || (card.tipo === "monit" && norm(card.sub) === "conectar");
@@ -161,6 +175,16 @@ if (typeof window !== "undefined") {
         if (temMensal) h += '<div class="fx-dica">Mensalidade: ' + brl(card.mensal.total) + "/mês" + (card.mensal.prazo_meses ? " · " + card.mensal.prazo_meses + " meses" : "") + ". Ao finalizar, a conta fica como <b>contrato pendente</b> em Faturamento › Contratos / Monitoramento.</div>";
         h += "</div>";
       }
+      var cobMO = !!(st.cob && st.cob.mo), cobMat = !!(st.cob && st.cob.mat && mat.length);
+      if (st.cob) {
+        var cc = st.cob.c;
+        h += '<div class="fx-s fx-prev"><div class="fx-h"><i>✓</i>Contrato de manutenção preventiva</div><div class="fx-dica">' + esc(cc.cliente || card.cliente || "") + (cc.freqNome ? " · " + esc(cc.freqNome) : "") + (cc.omie ? " · contrato Omie " + esc(cc.omie.numero || "") + (cc.omie.valor != null ? " (" + brl(cc.omie.valor) + "/mês)" : "") : "") + " · " + esc(PEC[cc.pecas] || "") + "</div>";
+        if (!ehPrev) h += '<div class="fx-dica"><b>Esta OS não é a preventiva do calendário.</b> Marque abaixo só se o contrato cobrir este atendimento.</div>';
+        h += '<label class="fx-man"><input type="checkbox" id="fx-cmo"' + (cobMO ? " checked" : "") + ">Mão de obra coberta pelo contrato (não cobrar)</label>";
+        if (mat.length) h += '<label class="fx-man"><input type="checkbox" id="fx-cmat"' + (st.cob.mat ? " checked" : "") + ">Material coberto pelo contrato (não cobrar)</label>";
+        if (cobMO) h += '<div class="fx-dica">O tempo do técnico continua registrado para o relatório de preventivas. A mão de obra abaixo vale só como referência de custo.</div>';
+        h += "</div>";
+      }
       // 1. tempo
       h += '<div class="fx-s"><div class="fx-h"><i>1</i>Tempo no cliente</div><div class="fx-tempo"><div class="fx-big"><small>' + (st.manual ? "Informado à mão" : "Pelo check-in e check-out") + "</small><b>" + (mi ? durTxt(mi) : "—") + "</b></div>";
       if (V.length) h += '<div class="fx-vis">' + V.map(function (v, i) { return "<div><span>" + (V.length > 1 ? i + 1 + "ª ida · " : "") + hm(v.ci) + " → " + (v.co ? hora(v.co) : v.fim ? hora(v.fim) + " (sem check-out)" : "sem check-out") + "</span><b>" + (v.min ? durTxt(v.min) : "—") + "</b></div>"; }).join("") + "</div>";
@@ -184,24 +208,26 @@ if (typeof window !== "undefined") {
         h += s ? '<div class="fx-sug">Sugestão pelo tempo (' + s.horas + (s.horas === 1 ? " hora cobrada" : " horas cobradas") + "): " + esc(s.texto) + " = " + brl(s.valor) + '<button type="button" class="fx-b sm" id="fx-us">Usar sugestão</button></div>' : '<div class="fx-warn">Sem tempo registrado, não há sugestão. Escolha as quantidades.</div>';
         h += '<table class="fx-tb"><thead><tr><th>Mão de obra</th><th class="r">Valor</th><th class="r">Qtd.</th><th class="r">Subtotal</th></tr></thead><tbody>' + tabela.map(function (x) { var q = st.qtd[x.id] || 0; return "<tr><td>" + esc(x.descricao) + (x.categoria ? ' <span class="fx-dica">· ' + esc(x.categoria) + "</span>" : "") + '</td><td class="r">' + brl(x.preco_venda) + " /" + esc(String(x.unidade || "").toLowerCase()) + '</td><td class="r"><input inputmode="numeric" data-q="' + x.id + '" value="' + q + '" aria-label="Quantidade de ' + esc(x.descricao) + '"></td><td class="r">' + brl(q * (x.preco_venda || 0)) + "</td></tr>"; }).join("") + "</tbody></table>";
       }
-      h += '<div class="fx-tot"><label>Valor final da mão de obra<input id="fx-val" inputmode="decimal" placeholder="' + esc(tot.toLocaleString("pt-BR", { minimumFractionDigits: 2 })) + '" value="' + esc(st.valor) + '"></label>';
-      if (s && isFinite(fin) && Math.abs(fin - s.valor) > 0.009) h += '<span class="fx-dif ' + (fin > s.valor ? "up" : "dn") + '">' + (fin > s.valor ? "+" : "−") + brl(Math.abs(fin - s.valor)) + " em relação à sugestão</span>";
+      h += '<div class="fx-tot"><label>' + (cobMO ? "Mão de obra de referência (não cobrada)" : "Valor final da mão de obra") + '<input id="fx-val" inputmode="decimal" placeholder="' + esc(tot.toLocaleString("pt-BR", { minimumFractionDigits: 2 })) + '" value="' + esc(st.valor) + '"></label>';
+      if (!cobMO && s && isFinite(fin) && Math.abs(fin - s.valor) > 0.009) h += '<span class="fx-dif ' + (fin > s.valor ? "up" : "dn") + '">' + (fin > s.valor ? "+" : "−") + brl(Math.abs(fin - s.valor)) + " em relação à sugestão</span>";
       h += "</div>";
-      var precisa = s && isFinite(fin) && Math.abs(fin - s.valor) > 0.009;
-      if (precisa || !s) h += '<label class="fx-dica" for="fx-mot">' + (s ? "Motivo do ajuste (obrigatório)" : "Observação (opcional)") + '</label><input id="fx-mot" class="fx-in" maxlength="300" value="' + esc(st.motivo) + '" placeholder="Ex.: cliente com contrato, cobrar só a visita">';
+      var precisa = !cobMO && s && isFinite(fin) && Math.abs(fin - s.valor) > 0.009;
+      if (precisa || (!s && !cobMO)) h += '<label class="fx-dica" for="fx-mot">' + (s ? "Motivo do ajuste (obrigatório)" : "Observação (opcional)") + '</label><input id="fx-mot" class="fx-in" maxlength="300" value="' + esc(st.motivo) + '" placeholder="Ex.: cliente com contrato, cobrar só a visita">';
       h += '<div class="fx-dica">Em branco, vale a soma da tabela acima. O material já foi conferido na etapa Executado.</div></div>';
       // 4. material a cobrar
       var vm = totalMat();
-      h += '<div class="fx-s"><div class="fx-h"><i>4</i>Material a cobrar do cliente</div>';
+      h += '<div class="fx-s"><div class="fx-h"><i>4</i>' + (cobMat ? "Material usado (coberto pelo contrato)" : "Material a cobrar do cliente") + "</div>";
       if (!mat.length) h += '<div class="fx-dica">' + (temOrc ? "O material desta OS já está no orçamento" + (card.orc ? " " + esc(card.orc) : "") + ". Nenhum item adicional para cobrar." : "Nenhum material usado nesta OS.") + "</div>";
       else {
         if (matCarregando) h += '<div class="fx-dica">Buscando os preços no cadastro de produtos…</div>';
         h += '<table class="fx-tb"><thead><tr><th>Produto</th><th class="r">Qtd.</th><th class="r">Valor unit.</th><th class="r">Subtotal</th></tr></thead><tbody>' + mat.map(function (m, k) { var p = num(m.preco); return "<tr><td>" + esc(m.nome) + ' <span class="fx-dica">· ' + esc(m.origem) + (m.achou === false ? " · sem cadastro" : "") + '</span></td><td class="r">' + m.qtd + '</td><td class="r"><input inputmode="decimal" data-mp="' + k + '" value="' + esc(m.preco) + '" placeholder="0,00" aria-label="Valor unitário de ' + esc(m.nome) + '"></td><td class="r">' + brl(isFinite(p) ? p * m.qtd : 0) + "</td></tr>"; }).join("") + "</tbody></table>";
+        if (cobMat) h += '<div class="fx-dica"><b>Coberto pelo contrato de preventiva:</b> o material fica registrado na OS, mas não é cobrado.</div>';
         if (temOrc) h += '<div class="fx-dica">O material previsto no orçamento' + (card.orc ? " " + esc(card.orc) : "") + ' já foi cobrado nele; aqui entram só os adicionais.</div>';
         h += '<div class="fx-dica">Preço de venda do cadastro; pode ajustar. O material sai do estoque quando a OS é executada.</div>';
       }
       h += "</div>";
-      h += '<div class="fx-geral"><span>Valor fechado do atendimento<small>Mão de obra ' + brl(isFinite(fin) ? fin : 0) + (mat.length ? " + material " + brl(vm) : "") + "</small></span><b>" + brl((isFinite(fin) ? fin : 0) + vm) + "</b></div>";
+      var finC = cobMO ? 0 : isFinite(fin) ? fin : 0, vmC = cobMat ? 0 : vm;
+      h += '<div class="fx-geral"><span>Valor fechado do atendimento<small>Mão de obra ' + (cobMO ? "coberta pelo contrato" : brl(finC)) + (mat.length ? " + material " + (cobMat ? "coberto pelo contrato" : brl(vmC)) : "") + "</small></span><b>" + brl(finC + vmC) + "</b></div>";
       var c = f.querySelector("#fx-c"); c.innerHTML = h;
       ligar();
       var el = foco && f.querySelector(foco);
@@ -218,6 +244,8 @@ if (typeof window !== "undefined") {
       if (q("#fx-cxc")) q("#fx-cxc").oninput = function () { st.cx.conta = this.value.replace(/[^0-9A-Za-z-]/g, ""); buscarConta(); desenhar(); };
       if (q("#fx-cxm")) q("#fx-cxm").onchange = function () { st.cx.mensal = this.value; st.cx.mensalAuto = false; desenhar(); };
       if (q("#fx-uo")) q("#fx-uo").onclick = function () { st.qtd = {}; orcSv.forEach(function (x) { if (tabela.some(function (t) { return t.id === x.mo_id; })) st.qtd[x.mo_id] = (st.qtd[x.mo_id] || 0) + Math.round(x.qtd); }); st.valor = orcTot.toFixed(2).replace(".", ","); var sg = sug(); st.motivo = sg && Math.abs(orcTot - sg.valor) > 0.009 ? "Conforme o orçamento" + (card.orc ? " " + card.orc : "") : ""; st.err = ""; desenhar(); };
+      if (q("#fx-cmo")) q("#fx-cmo").onchange = function () { st.cob.mo = this.checked; st.err = ""; desenhar(); };
+      if (q("#fx-cmat")) q("#fx-cmat").onchange = function () { st.cob.mat = this.checked; desenhar(); };
       if (q("#fx-us")) q("#fx-us").onclick = function () { aplicarSug(); st.motivo = ""; desenhar(); };
       Array.prototype.forEach.call(f.querySelectorAll("[data-q]"), function (i) { i.oninput = function () { st.qtd[i.dataset.q] = Math.max(0, Math.min(999, parseInt(i.value, 10) || 0)); desenhar(); }; });
       q("#fx-val").oninput = function () { st.valor = this.value; desenhar(); };
@@ -226,6 +254,7 @@ if (typeof window !== "undefined") {
     }
     f.querySelector("#fx-ok").onclick = function () {
       var mi = Math.round(minutos()), s = sug(), tot = totalItens(), fin = st.valor === "" ? tot : num(st.valor);
+      var cobMO = !!(st.cob && st.cob.mo), cobMat = !!(st.cob && st.cob.mat && mat.length);
       st.err = "";
       // OS de monitoramento com serviço mensal: a empresa que fatura a mensalidade é obrigatória
       if (ehCx && !st.cx.conta.trim()) st.err = "Informe o número da conta conectada no Moni.";
@@ -233,7 +262,7 @@ if (typeof window !== "undefined") {
       else if (!(mi > 0)) st.err = "Informe o tempo no cliente.";
       else if (!st.marcados.length) st.err = "Marque pelo menos um técnico que executou.";
       else if (!isFinite(fin) || fin < 0) st.err = "Valor final da mão de obra inválido.";
-      else if (s && Math.abs(fin - s.valor) > 0.009 && !st.motivo.trim()) st.err = "Explique o motivo do ajuste da mão de obra.";
+      else if (!cobMO && s && Math.abs(fin - s.valor) > 0.009 && !st.motivo.trim()) st.err = "Explique o motivo do ajuste da mão de obra.";
       else if (mat.some(function (m) { var p = num(m.preco); return m.preco !== "" && (!isFinite(p) || p < 0); })) st.err = "Confira o valor unitário do material.";
       if (st.err) { desenhar(); return; }
       fin = Math.round(fin * 100) / 100;
@@ -243,14 +272,23 @@ if (typeof window !== "undefined") {
         quando: Date.now(), por: quem, minutos: mi, manual: !!st.manual, minCheck: Math.round(minCheck),
         visitas: V.map(function (v) { return { ci: v.ci, co: v.co, min: Math.round(v.min) }; }),
         equipe: card.tecnico || "", pessoas: st.marcados.slice(), auxiliar: st.aux || null,
-        mo: itens, valorItens: Math.round(tot * 100) / 100, valorMO: fin,
+        mo: itens, valorItens: Math.round(tot * 100) / 100, valorMO: cobMO ? 0 : fin,
         sugestao: s ? { valor: s.valor, texto: s.texto, horas: s.horas } : null,
-        ajuste: s && Math.abs(fin - s.valor) > 0.009 ? st.motivo.trim() : null, obs: !s && st.motivo.trim() ? st.motivo.trim() : null
+        ajuste: !cobMO && s && Math.abs(fin - s.valor) > 0.009 ? st.motivo.trim() : null, obs: !cobMO && !s && st.motivo.trim() ? st.motivo.trim() : null
       };
-      fe.mat = mat.map(function (m) { var p = num(m.preco); return { descricao: m.nome, codigo: m.codigo || "", qtd: m.qtd, preco: isFinite(p) ? Math.round(p * 100) / 100 : 0, origem: m.origem }; });
+      fe.mat = mat.map(function (m) { var p = num(m.preco), v = isFinite(p) ? Math.round(p * 100) / 100 : 0; return cobMat ? { descricao: m.nome, codigo: m.codigo || "", qtd: m.qtd, preco: 0, precoRef: v, coberto: true, origem: m.origem } : { descricao: m.nome, codigo: m.codigo || "", qtd: m.qtd, preco: v, origem: m.origem }; });
       fe.valorMat = Math.round(fe.mat.reduce(function (t, m) { return t + m.qtd * m.preco; }, 0) * 100) / 100;
-      fe.valorTotal = Math.round((fin + fe.valorMat) * 100) / 100;
-      fe.resumo = "tempo no cliente " + durTxt(mi) + (st.manual ? " (corrigido à mão)" : "") + " · mão de obra " + brl(fin) + (fe.ajuste ? " (ajustada: " + fe.ajuste + ")" : s ? " (conforme sugestão)" : "") + (fe.mat.length ? " · material " + brl(fe.valorMat) + " · total " + brl(fe.valorTotal) : "");
+      fe.valorTotal = Math.round((fe.valorMO + fe.valorMat) * 100) / 100;
+      if (st.cob && (cobMO || cobMat)) {
+        var c0 = st.cob.c;
+        fe.cobertura = {
+          tipo: "preventiva", preventivaId: c0.id || null, cliente: c0.cliente || card.cliente || "",
+          contratoOmie: c0.omie ? { id: c0.omie.id, numero: c0.omie.numero || "", valor: c0.omie.valor == null ? null : c0.omie.valor } : null,
+          mo: cobMO, mat: cobMat, valorMORef: cobMO ? fin : 0,
+          valorMatRef: cobMat ? Math.round(fe.mat.reduce(function (t, m) { return t + m.qtd * (m.precoRef || 0); }, 0) * 100) / 100 : 0
+        };
+      }
+      fe.resumo = "tempo no cliente " + durTxt(mi) + (st.manual ? " (corrigido à mão)" : "") + (cobMO ? " · mão de obra coberta pelo contrato de preventiva (referência " + brl(fin) + ")" : " · mão de obra " + brl(fin) + (fe.ajuste ? " (ajustada: " + fe.ajuste + ")" : s ? " (conforme sugestão)" : "")) + (fe.mat.length ? " · material " + (cobMat ? "coberto pelo contrato" : brl(fe.valorMat)) + " · total " + brl(fe.valorTotal) : "");
       fe.valorTxt = brl(fe.valorTotal);
       if (ehCx) {
         var ach = st.cx.achada || null;

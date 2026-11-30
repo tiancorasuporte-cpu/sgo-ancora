@@ -1,0 +1,72 @@
+/* Assistência Técnica › Manutenção preventiva (usa a base do Quadro de OS: src/sgo/telas/os/estilo.css) */
+.tela-os.pv-pagina h1{margin:2px 0 0;font:800 28px 'Barlow Semi Condensed',sans-serif;text-transform:uppercase;line-height:1.1}
+.tela-os.pv-pagina h2{margin:0;font:800 17px 'Barlow Semi Condensed',sans-serif;text-transform:uppercase}
+.tela-os .pv-acoes{display:flex;gap:8px;flex-wrap:wrap}
+.tela-os .seg-on{background:#141414;color:#FFD200}
+.tela-os .pv-ok{font:600 13px Inter,sans-serif;color:#1E5A2D;background:#E3F1E6;border-radius:8px;padding:8px 10px}
+.tela-os .pv-barra{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.tela-os .pv-mes{display:inline-flex;align-items:center;gap:4px;background:#fff;border:1px solid #E0E0DA;border-radius:10px;padding:3px}
+.tela-os .pv-mes b{min-width:150px;text-align:center;font:700 15px Inter,sans-serif}
+.tela-os .pv-mes button{all:unset;cursor:pointer;width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:8px;font-size:22px}
+.tela-os .pv-mes button:hover{background:#F1F1EC}
+.tela-os .pv-mes button:focus-visible{outline:2px solid #141414}
+.tela-os .pv-kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.tela-os .pv-kpi{background:#fff;border:1px solid #E0E0DA;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+.tela-os .pv-kpi span{font:600 12px Inter,sans-serif;color:#4A4A4A;text-transform:uppercase;letter-spacing:.3px}
+.tela-os .pv-kpi b{font:800 28px 'Barlow Semi Condensed',sans-serif;line-height:1.1}
+.tela-os .pv-kpi small{font:400 12px Inter,sans-serif;color:#5A5A5A}
+.tela-os .pv-kpi-dark{background:#141414;border-color:#141414;color:#fff;border-left:5px solid #FFD200}
+.tela-os .pv-kpi-dark span,.tela-os .pv-kpi-dark small{color:#E0E0DA}
+.tela-os .pv-kpi-late{border:2px solid #B3261E}
+.tela-os .pv-kpi-late b{color:#B3261E}
+.tela-os .pv-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.tela-os .pv-faltam{border:1.5px solid #C2410C;background:#FFF8F0}
+.tela-os .pv-ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font:500 14px Inter,sans-serif}
+.tela-os .pv-tabela{display:flex;flex-direction:column;border:1px solid #E6E6E0;border-radius:10px;overflow:hidden}
+.tela-os .pv-tr{display:grid;grid-template-columns:minmax(150px,1.2fr) minmax(180px,2fr) 90px minmax(170px,1.4fr) minmax(110px,1fr) 70px;gap:10px;align-items:center;padding:9px 12px;border-top:1px solid #EEEEEA;font:500 13.5px Inter,sans-serif}
+.tela-os .pv-th{background:#141414;color:#FFD200;border-top:0;font:700 11px Inter,sans-serif;text-transform:uppercase;letter-spacing:.4px}
+.tela-os .pv-tr .r{text-align:right;font-variant-numeric:tabular-nums}
+.tela-os .pv-chip-run{background:#141414;color:#FFD200}
+.tela-os .pv-busca{max-width:320px}
+.tela-os .pv-contratos{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+.tela-os .pv-ct{border:1.5px solid #E0E0DA;border-left:5px solid #C2410C;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;background:#fff}
+.tela-os .pv-ct-off{border-left-color:#BDBDB5;opacity:.75}
+.tela-os .pv-ct .btn-ghost{align-self:flex-start}
+.tela-os .pv-ct-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.tela-os .pv-ct h3{margin:0;font:700 16px Inter,sans-serif}
+.tela-os .pv-dl{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
+.tela-os .pv-dl dt{font:700 11px Inter,sans-serif;color:#5A5A5A;text-transform:uppercase;letter-spacing:.3px}
+.tela-os .pv-dl dd{margin:1px 0 0;font:500 13.5px Inter,sans-serif}
+.tela-os .pv-falta{color:#9A3412;font-weight:700}
+.tela-os .pv-janela{width:min(760px,100%)}
+.tela-os .pv-janela .hist-topo h2{margin:0;font:800 20px 'Barlow Semi Condensed',sans-serif;text-transform:uppercase}
+.tela-os .pv-janela .hist-topo p{margin:4px 0 0;color:#D6D6D6;font:400 13px Inter,sans-serif}
+.tela-os .pv-janela .x-btn{color:#fff}
+.tela-os .pv-form{gap:14px}
+.tela-os .pv-campo{display:flex;flex-direction:column;gap:6px}
+.tela-os .pv-rel{position:relative}
+.tela-os .pv-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:end}
+.tela-os .pv-sug{list-style:none;margin:0;padding:4px;border:1.5px solid #141414;border-radius:10px;background:#fff;display:flex;flex-direction:column;gap:2px;max-height:240px;overflow-y:auto}
+.tela-os .pv-sug button{all:unset;box-sizing:border-box;cursor:pointer;width:100%;display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:7px;font:500 13.5px Inter,sans-serif}
+.tela-os .pv-sug button:hover,.tela-os .pv-sug button:focus-visible{background:#FFF6CC}
+.tela-os .pv-omie{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#FFF4E6;border:1.5px solid #C2410C;border-radius:10px;padding:10px 12px;font:500 14px Inter,sans-serif}
+.tela-os .pv-chips{display:flex;flex-wrap:wrap;gap:6px}
+.tela-os .pv-tog{all:unset;box-sizing:border-box;cursor:pointer;min-height:38px;padding:0 12px;border-radius:19px;border:1.5px solid #BDBDB5;background:#fff;font:600 13px Inter,sans-serif;display:inline-flex;align-items:center}
+.tela-os .pv-tog:hover{border-color:#141414}
+.tela-os .pv-tog:focus-visible{outline:2px solid #141414;outline-offset:1px}
+.tela-os .pv-tog-on{background:#141414;border-color:#141414;color:#FFD200}
+.tela-os .pv-radios{display:flex;flex-wrap:wrap;gap:8px}
+.tela-os .pv-radio{display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:0 12px;border:1.5px solid #CFCFC8;border-radius:10px;font:600 13px Inter,sans-serif;cursor:pointer;background:#fff}
+.tela-os .pv-radio input{accent-color:#141414;width:16px;height:16px;margin:0}
+.tela-os .pv-radio-on{border-color:#141414;background:#FFF6CC}
+.tela-os .pv-tempo{display:flex;align-items:center;gap:6px;font:500 13px Inter,sans-serif}
+.tela-os .pv-tempo .field{width:70px;text-align:center}
+.tela-os .pv-check{display:flex;align-items:center;gap:10px;font:600 13.5px Inter,sans-serif;min-height:42px;cursor:pointer}
+.tela-os .pv-check input{width:18px;height:18px;accent-color:#141414;margin:0}
+.tela-os .pv-rodape{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid #E6E6E0}
+.tela-os .pv-rodape .btn-dark,.tela-os .pv-rodape .btn-ghost{min-height:44px;padding:0 16px}
+@media (max-width:760px){
+  .tela-os .pv-th{display:none}
+  .tela-os .pv-tr{grid-template-columns:1fr 1fr;row-gap:4px}
+  .tela-os .pv-dl{grid-template-columns:1fr}
+}

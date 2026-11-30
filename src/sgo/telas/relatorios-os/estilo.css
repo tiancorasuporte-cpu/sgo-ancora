@@ -1,6 +1,6 @@
 
 :host{--ink:#141414;--y:#FFD200;--bg:#F3F3EF;--line:#E6E6E0;--mut:#5a5a5a;--grn:#1E6B34;
-  --t-pedido:#1D4ED8;--t-manut:#B7791F;--t-monit:#11694F;--t-visita:#6B2BB8}
+  --t-pedido:#1D4ED8;--t-manut:#B7791F;--t-monit:#11694F;--t-visita:#6B2BB8;--t-prev:#C2410C}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 :host,.sgo-corpo{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}

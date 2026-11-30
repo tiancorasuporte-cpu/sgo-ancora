@@ -58,6 +58,7 @@ export function montar(__EU) {
     ],
     MON_SUB = ["Conectar monitoramento", "Desconectar monitoramento"];
   function tipoLabel(u) {
+    if (u.tipo === "prev") return "Manuten\xE7\xE3o preventiva" + (u.sub ? " \xB7 " + u.sub : "");
     return u.tipo === "manut"
       ? "Manuten\xE7\xE3o \xB7 " + u.sub
       : u.tipo === "monit"
@@ -67,6 +68,7 @@ export function montar(__EU) {
           : "Pedido aprovado (instala\xE7\xE3o)";
   }
   function tipoShort(u) {
+    if (u.tipo === "prev") return "Preventiva";
     return u.tipo === "manut"
       ? "Manuten\xE7\xE3o \xB7 " + u.sub
       : u.tipo === "monit"
@@ -1062,6 +1064,8 @@ export function montar(__EU) {
               ? "Manuten\xE7\xE3o de " + e.sub
               : e.tipo === "monit"
                 ? e.sub
+                : e.tipo === "prev"
+                ? "Manuten\xE7\xE3o preventiva"
                 : e.tipo === "visita"
                   ? "Levantamento para or\xE7amento"
                   : "Instala\xE7\xE3o conforme or\xE7amento"),
@@ -3023,7 +3027,9 @@ export function montar(__EU) {
           cliente: E.cliente,
           cidade: E.cidade,
           desc: E.desc,
-          descLabel: ne
+          descLabel: E.tipo === "prev"
+            ? "O que ser\xE1 feito na preventiva"
+            : ne
             ? "Descri\xE7\xE3o do problema"
             : Oe
               ? "O que o cliente quer or\xE7ar"
@@ -3033,7 +3039,9 @@ export function montar(__EU) {
             : Oe
               ? "Ex.: trocar 8 c\xE2meras anal\xF3gicas por IP"
               : "Ex.: implanta\xE7\xE3o de portaria remota",
-          fluxo: Oe
+          fluxo: E.tipo === "prev"
+            ? "Preventiva fora do calend\xE1rio: vai direto para \u201CAguardando agendamento\u201D. As preventivas do m\xEAs s\xE3o abertas sozinhas no come\xE7o de cada m\xEAs (Assist\xEAncia \u203A Manuten\xE7\xE3o preventiva). No fechamento, a m\xE3o de obra fica coberta pelo contrato."
+            : Oe
             ? "Fluxo do or\xE7amento: vai direto para \u201CAguardando agendamento\u201D. No local, o t\xE9cnico inclui o or\xE7amento na OS; ao concluir, vira oportunidade no CRM do Comercial."
             : re
               ? "Fluxo do monitoramento: vai direto para \u201CAguardando agendamento\u201D para o t\xE9cnico conectar ou desconectar a central no local."
@@ -3052,6 +3060,7 @@ export function montar(__EU) {
               info: "CFTV, alarme, acesso, port\xE3o\u2026",
             },
             { v: "monit", label: "Monitoramento", info: "Conectar ou desconectar" },
+            { v: "prev", label: "Preventiva", info: "Visita do contrato de manuten\xE7\xE3o preventiva" },
             { v: "visita", label: "Or\xE7amento", info: "Visita t\xE9cnica para levantar itens" },
           ].map(function (t) {
             var i = E.tipo === t.v;
@@ -3295,6 +3304,7 @@ export function montar(__EU) {
           { v: "pedido", label: "Pedidos (instala\xE7\xE3o)" },
           { v: "manut", label: "Manuten\xE7\xE3o" },
           { v: "monit", label: "Monitoramento" },
+          { v: "prev", label: "Preventiva" },
           { v: "visita", label: "Or\xE7amento" },
         ].map(function (t) {
           var i = e.state.tipoF === t.v;
