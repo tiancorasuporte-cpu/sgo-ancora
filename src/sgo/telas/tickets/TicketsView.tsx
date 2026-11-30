@@ -103,48 +103,20 @@ export function TicketsView({ v }: { v: any }) {
           </div>
           <div className={"zi"}>
             <div className={"zj"}>
-              <div className={"seg"} role={"group"} aria-label={"Fila"}>
-                {arr(v["queues"]).map((_qq3: any, _i3: number) => (
-                  <Fragment key={chave(_qq3, _i3)}>
-                      <button className={a(_qq3?.["cls"])} aria-pressed={a(_qq3?.["on"])} onClick={fn(_qq3?.["pick"])}>
-                        {t(_qq3?.["label"])}
-                        <span className={"seg-count"}>
-                          {t(_qq3?.["count"])}
-                        </span>
-                      </button>
-                  </Fragment>
-                ))}
-              </div>
-              <div className={"seg"} role={"group"} aria-label={"Situação"}>
-                {arr(v["statusF"]).map((_sf4: any, _i4: number) => (
-                  <Fragment key={chave(_sf4, _i4)}>
-                      <button className={a(_sf4?.["cls"])} aria-pressed={a(_sf4?.["on"])} onClick={fn(_sf4?.["pick"])}>
-                        {t(_sf4?.["label"])}
-                      </button>
-                  </Fragment>
-                ))}
-              </div>
-              {E(v["showSetorF"]) ? (
-                <>
-                  <div className={"zk"}>
-                    <label className={"flabel"} htmlFor={"tk-setor"}>
-                      {"Setor"}
-                    </label>
-                    <select id={"tk-setor"} className={"field zl"} value={s(v["setorF"])} onChange={fn(v["onSetorF"])}>
-                      <option value={"all"}>
-                        {"Todos os setores"}
-                      </option>
-                      {arr(v["setores"]).map((_st5: any, _i5: number) => (
-                        <Fragment key={chave(_st5, _i5)}>
-                            <option value={a(_st5?.["id"])}>
-                              {t(_st5?.["nome"])}
-                            </option>
-                        </Fragment>
-                      ))}
-                    </select>
-                  </div>
-                </>
-              ) : null}
+              <button type={"button"} className={"btn-ghost tk-filt-btn"} onClick={fn(v["openFiltros"])}>
+                <svg aria-hidden={"true"} width={"16"} height={"16"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"2"} strokeLinecap={"round"}>
+                  <path d={"M4 6h16M7 12h10M10 18h4"} />
+                </svg>
+                {" Filtros"}
+                {E(v["filtrosAtivos"]) ? (
+                  <span className={"tk-filt-badge"}>
+                    {t(v["filtrosAtivos"])}
+                  </span>
+                ) : null}
+              </button>
+              <span className={"zo"}>
+                {t(v["listTitle"])}
+              </span>
             </div>
             <div style={css("display:flex;gap:8px;flex-wrap:wrap;align-items:center")}>
               <button className={"btn-ghost"} disabled={E(v["syncingOmie"])} onClick={fn(v["onSyncCli"])}>
@@ -160,40 +132,28 @@ export function TicketsView({ v }: { v: any }) {
           </div>
           <div className={"zm"}>
             <section aria-label={"Lista de tickets"} className={"zn"}>
-              <div className={"zo"}>
-                {t(v["listTitle"])}
-              </div>
               {arr(v["list"]).map((_t6: any, _i6: number) => (
                 <Fragment key={chave(_t6, _i6)}>
-                    <button className={a(_t6?.["cls"])} onClick={fn(_t6?.["pick"])} aria-label={a(("Ticket " + s(_t6?.["num"]) + ": " + s(_t6?.["catNome"]) + ", " + s(_t6?.["cliente"])))}>
-                      <span className={"zp"}>
-                        <span className={"zq"}>
-                          {t(_t6?.["num"])}
+                    <button className={a((_t6?.["cls"] || "") + " tk-row")} onClick={fn(_t6?.["pick"])} aria-label={a(("Ticket " + s(_t6?.["num"]) + ": " + s(_t6?.["catNome"]) + ", " + s(_t6?.["cliente"])))}>
+                      <span className={"tk-row-id"}>
+                        {t(_t6?.["num"])}
+                      </span>
+                      <span className={a(_t6?.["statusCls"])}>
+                        {t(_t6?.["statusNome"])}
+                      </span>
+                      <span className={"tk-row-main"}>
+                        <span className={"tk-row-cat"}>
+                          {t(_t6?.["catNome"])}
                         </span>
-                        <span className={a(_t6?.["statusCls"])}>
-                          {t(_t6?.["statusNome"])}
-                        </span>
-                        <span className={a(_t6?.["prioCls"])}>
-                          {t(_t6?.["prio"])}
-                        </span>
-                        <span className={"zr"}>
-                          {t(_t6?.["idade"])}
+                        <span className={"tk-row-cli"}>
+                          {t(_t6?.["cliente"])}
                         </span>
                       </span>
-                      <span className={"zs"}>
-                        {t(_t6?.["catNome"])}
+                      <span className={a((_t6?.["prioCls"] || "") + " tk-row-prio")}>
+                        {t(_t6?.["prio"])}
                       </span>
-                      <span className={"zt"}>
-                        {t(_t6?.["cliente"])}
-                      </span>
-                      <span className={"zu"}>
-                        {arr(_t6?.["setorChips"]).map((_sc7: any, _i7: number) => (
-                          <Fragment key={chave(_sc7, _i7)}>
-                              <span className={a(_sc7?.["cls"])}>
-                                {t(_sc7?.["nome"])}
-                              </span>
-                          </Fragment>
-                        ))}
+                      <span className={"tk-row-age"}>
+                        {t(_t6?.["idade"])}
                       </span>
                     </button>
                 </Fragment>
@@ -203,6 +163,13 @@ export function TicketsView({ v }: { v: any }) {
                   <div className={"zv"}>
                     {"Nenhum ticket nesta fila."}
                   </div>
+                </>
+              ) : null}
+              {E(v["hasMore"]) ? (
+                <>
+                  <button type={"button"} className={"btn-ghost tk-more"} onClick={fn(v["onMore"])}>
+                    {t(("Mostrar mais (" + s(v["moreLeft"]) + ")"))}
+                  </button>
                 </>
               ) : null}
             </section>
@@ -387,19 +354,21 @@ export function TicketsView({ v }: { v: any }) {
                                         <Fragment key={chave(_ax11, _i11)}>
                                             {E(_ax11?.["hasUrl"]) ? (
                                               <>
-                                                <img className={"thumb"} src={a(_ax11?.["url"])} alt={a(_ax11?.["name"])} />
+                                                <button type={"button"} className={"tk-anexo-btn"} onClick={fn(_ax11?.["open"])} title={a(_ax11?.["name"])}>
+                                                  <img className={"thumb"} src={a(_ax11?.["url"])} alt={a(_ax11?.["name"])} />
+                                                </button>
                                               </>
                                             ) : null}
                                             {E(_ax11?.["noUrl"]) ? (
                                               <>
-                                                <span className={"file-chip"}>
+                                                <button type={"button"} className={"file-chip"} onClick={fn(_ax11?.["open"])}>
                                                   <svg aria-hidden={"true"} width={"14"} height={"14"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"2"} strokeLinejoin={"round"}>
                                                     <rect x={"3"} y={"3"} width={"18"} height={"18"} rx={"2"} />
                                                     <circle cx={"9"} cy={"9"} r={"2"} />
                                                     <path d={"M21 15l-5-5L5 21"} />
                                                   </svg>
                                                   {t((" " + s(_ax11?.["name"])))}
-                                                </span>
+                                                </button>
                                               </>
                                             ) : null}
                                         </Fragment>
@@ -461,6 +430,14 @@ export function TicketsView({ v }: { v: any }) {
                             {E(v["form"]?.["isOs"]) ? (
                               <>
                                 <div className={"z1x"}>
+                                  <div className={"zi"} style={css("margin:0 0 4px")}>
+                                    <span className={"flabel"} style={css("margin:0")}>
+                                      {"Abrir ordem de serviço"}
+                                    </span>
+                                    <button type={"button"} className={"btn-ghost"} onClick={fn(v["form"]?.["cancel"])}>
+                                      {"Cancelar"}
+                                    </button>
+                                  </div>
                                   <span className={"flabel"}>
                                     {"Tipo de OS"}
                                   </span>
@@ -520,8 +497,11 @@ export function TicketsView({ v }: { v: any }) {
                               <label className={"flabel"} htmlFor={"tk-texto"}>
                                 {t(v["form"]?.["textLabel"])}
                               </label>
-                              <textarea id={"tk-texto"} className={"field z21"} rows={"4"} placeholder={a(v["form"]?.["textPh"])} value={s(v["form"]?.["text"])} onChange={fn(v["form"]?.["onText"])}>
+                              <textarea id={"tk-texto"} className={"field z21"} rows={"4"} placeholder={a(v["form"]?.["textPh"])} value={s(v["form"]?.["text"])} onChange={fn(v["form"]?.["onText"])} onPaste={fn(v["form"]?.["onPaste"])}>
                               </textarea>
+                              <span className={"z2f"}>
+                                {"Dica: Ctrl+V cola print da área de transferência."}
+                              </span>
                             </div>
                             {E(v["form"]?.["allowFiles"]) ? (
                               <>
@@ -529,15 +509,39 @@ export function TicketsView({ v }: { v: any }) {
                                   <label className={"flabel"} htmlFor={"tk-files"}>
                                     {"Prints / anexos"}
                                   </label>
-                                  <input id={"tk-files"} type={"file"} accept={"image/*,.pdf"} multiple={E(v["true"])} onChange={fn(v["form"]?.["onFiles"])} className={"z22"} />
+                                  <div className={"tk-paste-zone"} tabIndex={0} onPaste={fn(v["form"]?.["onPaste"])}>
+                                    <input id={"tk-files"} type={"file"} accept={"image/*,.pdf"} multiple={true} onChange={fn(v["form"]?.["onFiles"])} className={"z22"} />
+                                    <span className={"z2f"}>
+                                      {"Escolha arquivos acima ou clique nesta área e use Ctrl+V para colar print"}
+                                    </span>
+                                  </div>
                                   {E(v["form"]?.["hasFiles"]) ? (
                                     <>
                                       <div className={"z1t"}>
                                         {arr(v["form"]?.["files"]).map((_ff16: any, _i16: number) => (
                                           <Fragment key={chave(_ff16, _i16)}>
-                                              <span className={"file-chip"}>
-                                                {t(_ff16?.["name"])}
-                                              </span>
+                                              <div className={"tk-anexo-item"}>
+                                                {E(_ff16?.["hasUrl"]) ? (
+                                                  <img className={"thumb"} src={a(_ff16?.["url"])} alt={a(_ff16?.["name"])} />
+                                                ) : (
+                                                  <span className={"file-chip"}>
+                                                    {t(_ff16?.["name"])}
+                                                  </span>
+                                                )}
+                                                <button
+                                                  type={"button"}
+                                                  className={"tk-anexo-rm"}
+                                                  aria-label={"Remover anexo"}
+                                                  onClick={(ev) => {
+                                                    ev.preventDefault();
+                                                    ev.stopPropagation();
+                                                    const rm = _ff16?.["remove"];
+                                                    if (typeof rm === "function") rm();
+                                                  }}
+                                                >
+                                                  {"×"}
+                                                </button>
+                                              </div>
                                           </Fragment>
                                         ))}
                                       </div>
@@ -653,7 +657,7 @@ export function TicketsView({ v }: { v: any }) {
                     <label className={"flabel"} htmlFor={"nt-desc"}>
                       {"Descrição"}
                     </label>
-                    <textarea id={"nt-desc"} className={"field z21"} rows={"3"} placeholder={"O que foi relatado?"} value={s(v["nt"]?.["desc"])} onChange={fn(v["nt"]?.["onDesc"])}>
+                    <textarea id={"nt-desc"} className={"field z21"} rows={"3"} placeholder={"O que foi relatado? (Ctrl+V cola print)"} value={s(v["nt"]?.["desc"])} onChange={fn(v["nt"]?.["onDesc"])} onPaste={fn(v["nt"]?.["onPaste"])}>
                     </textarea>
                   </div>
                   <div className={"z15"}>
@@ -677,7 +681,44 @@ export function TicketsView({ v }: { v: any }) {
                     <label className={"flabel"} htmlFor={"nt-files"}>
                       {"Prints / anexos (opcional)"}
                     </label>
-                    <input id={"nt-files"} type={"file"} accept={"image/*,.pdf"} multiple={E(v["true"])} onChange={fn(v["nt"]?.["onFiles"])} className={"z22"} />
+                    <div className={"tk-paste-zone"} tabIndex={0} onPaste={fn(v["nt"]?.["onPaste"])}>
+                      <input id={"nt-files"} type={"file"} accept={"image/*,.pdf"} multiple={true} onChange={fn(v["nt"]?.["onFiles"])} className={"z22"} />
+                      <span className={"z2f"}>
+                        {"Escolha arquivos acima ou clique nesta área e use Ctrl+V para colar print"}
+                      </span>
+                    </div>
+                    {E(v["nt"]?.["hasFiles"]) ? (
+                      <>
+                        <div className={"z1t"}>
+                          {arr(v["nt"]?.["files"]).map((_nf: any, _inf: number) => (
+                            <Fragment key={chave(_nf, _inf)}>
+                              <div className={"tk-anexo-item"}>
+                                {E(_nf?.["hasUrl"]) ? (
+                                  <img className={"thumb"} src={a(_nf?.["url"])} alt={a(_nf?.["name"])} />
+                                ) : (
+                                  <span className={"file-chip"}>
+                                    {t(_nf?.["name"])}
+                                  </span>
+                                )}
+                                <button
+                                  type={"button"}
+                                  className={"tk-anexo-rm"}
+                                  aria-label={"Remover anexo"}
+                                  onClick={(ev) => {
+                                    ev.preventDefault();
+                                    ev.stopPropagation();
+                                    const rm = _nf?.["remove"];
+                                    if (typeof rm === "function") rm();
+                                  }}
+                                >
+                                  {"×"}
+                                </button>
+                              </div>
+                            </Fragment>
+                          ))}
+                        </div>
+                      </>
+                    ) : null}
                   </div>
                   {E(v["nt"]?.["hasErr"]) ? (
                     <>
@@ -712,6 +753,138 @@ export function TicketsView({ v }: { v: any }) {
                   </a>
                 </>
               ) : null}
+            </div>
+          </>
+        ) : null}
+        {E(v["filtrosOpen"]) ? (
+          <>
+            <div className={"tk-filt-shade"} onClick={fn(v["closeFiltros"])} aria-hidden={"true"} />
+            <aside className={"tk-filt-panel"} role={"dialog"} aria-modal={"true"} aria-label={"Filtros"}>
+              <div className={"tk-filt-head"}>
+                <strong>{"Filtros"}</strong>
+                <button type={"button"} className={"x-btn"} onClick={fn(v["closeFiltros"])} aria-label={"Fechar filtros"}>
+                  {"×"}
+                </button>
+              </div>
+              <div className={"tk-filt-tabs"}>
+                <span className={"tk-filt-tab on"}>{"Todos"}</span>
+              </div>
+              <div className={"tk-filt-body"}>
+                <div className={"tk-filt-info"}>
+                  {"Por padrão aparecem os não resolvidos dos últimos 7 dias. Ajuste abaixo se precisar."}
+                </div>
+                <div className={"tk-filt-search"}>
+                  <input className={"field"} type={"search"} placeholder={"Pesquisar nº, cliente, código…"} onChange={fn(v["onSearch"])} />
+                </div>
+
+                <div className={"tk-filt-card"}>
+                  <button type={"button"} className={"tk-filt-card-h"} onClick={fn(v["onToggleFila"])}>
+                    <span>{"Por fila"}</span>
+                    <span>{E(v["secFila"]) ? "▾" : "▸"}</span>
+                  </button>
+                  {E(v["secFila"]) ? (
+                    <div className={"tk-filt-card-b"}>
+                      {arr(v["queues"]).map((_qq3: any, _i3: number) => (
+                        <Fragment key={chave(_qq3, _i3)}>
+                          <button type={"button"} className={a(_qq3?.["cls"])} aria-pressed={a(_qq3?.["on"])} onClick={fn(_qq3?.["pick"])}>
+                            <span className={"tk-filt-box"} aria-hidden={"true"} />
+                            {t(_qq3?.["label"])}
+                            <span className={"seg-count"}>{t(_qq3?.["count"])}</span>
+                          </button>
+                        </Fragment>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className={"tk-filt-card"}>
+                  <button type={"button"} className={"tk-filt-card-h"} onClick={fn(v["onToggleSituacao"])}>
+                    <span>{"Por situação"}</span>
+                    <span>{E(v["secSituacao"]) ? "▾" : "▸"}</span>
+                  </button>
+                  {E(v["secSituacao"]) ? (
+                    <div className={"tk-filt-card-b"}>
+                      {arr(v["statusF"]).map((_sf4: any, _i4: number) => (
+                        <Fragment key={chave(_sf4, _i4)}>
+                          <button type={"button"} className={a(_sf4?.["cls"])} aria-pressed={a(_sf4?.["on"])} onClick={fn(_sf4?.["pick"])}>
+                            <span className={"tk-filt-box"} aria-hidden={"true"} />
+                            {t(_sf4?.["label"])}
+                          </button>
+                        </Fragment>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className={"tk-filt-card"}>
+                  <button type={"button"} className={"tk-filt-card-h"} onClick={fn(v["onTogglePeriodo"])}>
+                    <span>{"Por período"}</span>
+                    <span>{E(v["secPeriodo"]) ? "▾" : "▸"}</span>
+                  </button>
+                  {E(v["secPeriodo"]) ? (
+                    <div className={"tk-filt-card-b"}>
+                      {arr(v["periodoF"]).map((_pf: any, _ip: number) => (
+                        <Fragment key={chave(_pf, _ip)}>
+                          <button type={"button"} className={a(_pf?.["cls"])} aria-pressed={a(_pf?.["on"])} onClick={fn(_pf?.["pick"])}>
+                            <span className={"tk-filt-box"} aria-hidden={"true"} />
+                            {t(_pf?.["label"])}
+                          </button>
+                        </Fragment>
+                      ))}
+                      <div className={"tk-filt-dates"}>
+                        <label className={"flabel"} htmlFor={"tk-de"}>{"De"}</label>
+                        <input id={"tk-de"} className={"field"} type={"date"} value={s(v["dataDe"])} onChange={fn(v["onDataDe"])} />
+                        <label className={"flabel"} htmlFor={"tk-ate"}>{"Até"}</label>
+                        <input id={"tk-ate"} className={"field"} type={"date"} value={s(v["dataAte"])} onChange={fn(v["onDataAte"])} />
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className={"tk-filt-card"}>
+                  <button type={"button"} className={"tk-filt-card-h"} onClick={fn(v["onToggleSetor"])}>
+                    <span>{"Por setor"}</span>
+                    <span>{E(v["secSetor"]) ? "▾" : "▸"}</span>
+                  </button>
+                  {E(v["secSetor"]) ? (
+                    <div className={"tk-filt-card-b"}>
+                      <button type={"button"} className={a(v["setorAllCls"])} aria-pressed={a(v["setorAllOn"])} onClick={fn(v["onSetorAll"])}>
+                        <span className={"tk-filt-box"} aria-hidden={"true"} />
+                        {"Todos os setores"}
+                      </button>
+                      {arr(v["setores"]).map((_st5: any, _i5: number) => (
+                        <Fragment key={chave(_st5, _i5)}>
+                          <button type={"button"} className={a(_st5?.["cls"])} aria-pressed={a(_st5?.["on"])} onClick={fn(_st5?.["pick"])}>
+                            <span className={"tk-filt-box"} aria-hidden={"true"} />
+                            {t(_st5?.["nome"])}
+                          </button>
+                        </Fragment>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+              <div className={"tk-filt-foot"}>
+                <button type={"button"} className={"btn-ghost"} onClick={fn(v["limparFiltros"])}>
+                  {"Limpar"}
+                </button>
+                <button type={"button"} className={"btn-adv"} onClick={fn(v["closeFiltros"])}>
+                  {"Aplicar"}
+                </button>
+              </div>
+            </aside>
+          </>
+        ) : null}
+        {E(v["hasLightbox"]) ? (
+          <>
+            <div className={"tk-lightbox"} role={"dialog"} aria-modal={"true"} aria-label={"Anexo"} onClick={fn(v["closeLightbox"])}>
+              <button type={"button"} className={"x-btn tk-lightbox-x"} onClick={fn(v["closeLightbox"])} aria-label={"Fechar"}>
+                {"×"}
+              </button>
+              <img className={"tk-lightbox-img"} src={a(v["lightbox"]?.["url"])} alt={a(v["lightbox"]?.["name"])} onClick={(e) => e.stopPropagation()} />
+              <div className={"tk-lightbox-cap"}>
+                {t(v["lightbox"]?.["name"])}
+              </div>
             </div>
           </>
         ) : null}
