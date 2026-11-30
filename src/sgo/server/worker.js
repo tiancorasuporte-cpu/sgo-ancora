@@ -710,7 +710,7 @@ async function salvarDoc(env, request, col, id, email, usuario) {
   const c = COLECOES[col];
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) return json({ erro: "Identificador inv\xE1lido" }, 400);
   const corpo = await request.text();
-  if (corpo.length > 4e5) return json({ erro: "Registro grande demais" }, 413);
+  if (corpo.length > (col === "tickets" ? 25e5 : 4e5)) return json({ erro: "Registro grande demais" }, 413);
   let entrada;
   try {
     entrada = JSON.parse(corpo);
@@ -2048,7 +2048,7 @@ async function bolsaAssist(env, u, times) {
     args.push(nome);
   }
   const { results } = await env.DB.prepare(
-    `SELECT ts.product_id, ts.nome, ts.quantidade, p.unidade, p.codigo_interno
+    `SELECT ts.team_id, ts.product_id, ts.nome, ts.quantidade, p.unidade, p.codigo_interno
        FROM public.team_stock ts
        LEFT JOIN public.omie_products p ON p.id = ts.product_id
       WHERE ts.quantidade <> 0 AND (${onde})`
@@ -2060,8 +2060,46 @@ async function bolsaAssist(env, u, times) {
     unidade: r.unidade || "UN",
     saldo: Number(r.quantidade),
     reservado: 0,
-    reservado_os: []
+    reservado_os: [],
+    fonte: "bolsa",
+    local_id: Number(r.team_id)
   }));
+}
+let tabelaTransfEstoque = false;
+async function garantirTransfEstoque(env) {
+  if (tabelaTransfEstoque) return;
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS estoque_transferencias (
+      id text primary key,
+      num text,
+      produto_id integer not null,
+      descricao text,
+      codigo text,
+      unidade text,
+      qtd numeric not null,
+      fonte text not null,
+      de_id integer not null,
+      para_id integer not null,
+      de_nome text,
+      para_nome text,
+      status text not null,
+      criado_em bigint,
+      criado_por text,
+      fechado_em bigint
+    )`
+  ).run();
+  tabelaTransfEstoque = true;
+}
+function diaFiltro(v) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || "").trim());
+  if (!m) return 0;
+  const t = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+  return Number.isFinite(t) ? t : 0;
+}
+async function transfProxNum(env) {
+  const r = await env.DB.prepare("SELECT num FROM estoque_transferencias WHERE num LIKE 'TRF-%' ORDER BY num DESC LIMIT 1").first();
+  const n = r ? (parseInt(String(r.num).split("-")[1], 10) || 0) + 1 : 1;
+  return "TRF-" + String(n).padStart(4, "0");
 }
 async function fecharSaidaSeCompleta(env, u, saida) {
   const resumo = await env.DB.prepare(
@@ -2157,6 +2195,198 @@ async function estoqueTecnico(request, env, url, u) {
     if (b.acao === "divergencia") return json({ erro: "Para esta saída, peça ao estoque para cancelar e enviar de novo." }, 400);
     return json({ erro: "Confirme cada produto separadamente." }, 400);
   }
+  if (c === "/api/tecnico/estoque/colegas" && m === "GET") {
+    const fonte = url.searchParams.get("fonte") === "bolsa" ? "bolsa" : "eq";
+    if (fonte === "bolsa") {
+      const meus = times.map((t) => Number(t.id)).filter((id) => id > 0);
+      const { results } = await env.DB.prepare(
+        `SELECT t.id, t.name AS nome
+           FROM public.assist_teams t
+          WHERE COALESCE(t.active, true) = true
+          ORDER BY t.name`
+      ).all();
+      return json({ itens: (results || []).filter((t) => !meus.includes(Number(t.id))).map((t) => ({ id: Number(t.id), nome: t.nome, fonte: "bolsa" })) });
+    }
+    const meu = eq ? Number(eq.id) : 0;
+    const { results } = await env.DB.prepare(
+      `SELECT e.id, e.nome, u.nome AS principal
+         FROM equipes_tecnicas e
+         LEFT JOIN usuarios u ON u.id = e.principal_id
+        WHERE e.ativo = 1 AND e.id <> ?
+        ORDER BY e.nome`
+    ).bind(meu).all();
+    return json({
+      itens: (results || []).map((e) => ({
+        id: Number(e.id),
+        nome: e.principal ? e.principal + " · " + e.nome : e.nome,
+        fonte: "eq"
+      }))
+    });
+  }
+  if (c === "/api/tecnico/estoque/transferir" && m === "POST") {
+    let b = {};
+    try { b = await request.json(); } catch { return json({ erro: "Dados inválidos" }, 400); }
+    await garantirTransfEstoque(env);
+    const pid = parseInt(b.productId, 10);
+    const qtd = estQ(String(b.qtd ?? "").replace(",", "."));
+    const para = parseInt(b.paraId ?? b.paraTeamId, 10);
+    const de = parseInt(b.deId, 10);
+    const fonte = b.fonte === "bolsa" ? "bolsa" : "eq";
+    if (!(pid > 0) || !(qtd > 0) || !(para > 0) || !(de > 0)) return json({ erro: "Informe o produto, a quantidade e o técnico." }, 400);
+    if (de === para) return json({ erro: "Escolha outro técnico." }, 400);
+    const quem = String(u.nome || u.login || "Técnico");
+    let descricao = "", codigo = "", unidade = "UN", deNome = "", paraNome = "";
+    if (fonte === "eq") {
+      if (!eq || Number(eq.id) !== de) return json({ erro: "Esse estoque não é da sua equipe." }, 403);
+      const dest = await env.DB.prepare(
+        "SELECT e.id, e.nome, u.nome AS principal FROM equipes_tecnicas e LEFT JOIN usuarios u ON u.id = e.principal_id WHERE e.id = ? AND e.ativo = 1"
+      ).bind(para).first();
+      if (!dest) return json({ erro: "Técnico de destino não encontrado." }, 404);
+      const saldo = await estSaldoLocal(env, "eq:" + de);
+      if (estQ(saldo[pid]) + 1e-6 < qtd) return json({ erro: "Saldo insuficiente no seu estoque." }, 400);
+      const prod = await env.DB.prepare("SELECT codigo, descricao, unidade FROM produtos WHERE id = ?").bind(pid).first();
+      if (!prod) return json({ erro: "Produto não encontrado." }, 404);
+      descricao = prod.descricao;
+      codigo = prod.codigo || "";
+      unidade = prod.unidade || "UN";
+      deNome = eq.nome;
+      paraNome = dest.principal || dest.nome;
+    } else {
+      const meus = times.map((t) => Number(t.id)).filter((id) => id > 0);
+      if (!meus.includes(de)) return json({ erro: "Essa bolsa não é sua." }, 403);
+      const dest = await env.DB.prepare("SELECT id, name FROM public.assist_teams WHERE id = ? AND COALESCE(active, true) = true").bind(para).first();
+      if (!dest) return json({ erro: "Equipe de destino não encontrada." }, 404);
+      const origem = await env.DB.prepare(
+        "SELECT nome, quantidade FROM public.team_stock WHERE team_id = ? AND product_id = ? AND quantidade >= ?"
+      ).bind(de, pid, qtd).first();
+      if (!origem) return json({ erro: "Saldo insuficiente na sua bolsa." }, 400);
+      const baixa = await env.DB.prepare(
+        "UPDATE public.team_stock SET quantidade = quantidade - ?, updated_at = now() WHERE team_id = ? AND product_id = ? AND quantidade >= ?"
+      ).bind(qtd, de, pid, qtd).run();
+      if (!baixa.meta.changes) return json({ erro: "O saldo mudou. Atualize e tente de novo." }, 409);
+      const saldoOrigem = await env.DB.prepare("SELECT quantidade FROM public.team_stock WHERE team_id = ? AND product_id = ?").bind(de, pid).first();
+      await env.DB.prepare(
+        `INSERT INTO public.team_stock_moves (team_id, product_id, tipo, quantidade, saldo_apos, tecnico_nome, motivo, user_name)
+         VALUES (?,?,?,?,?,?,?,?)`
+      ).bind(de, pid, "transferencia_saida", qtd, Number(saldoOrigem && saldoOrigem.quantidade || 0), quem, "Aguardando " + dest.name, quem).run();
+      descricao = origem.nome;
+      deNome = quem;
+      paraNome = dest.name;
+    }
+    let doc = null;
+    for (let t = 0; t < 3 && !doc; t++) {
+      const num = await transfProxNum(env);
+      const id = "tr-" + aleatorio(8);
+      try {
+        await env.DB.prepare(
+          `INSERT INTO estoque_transferencias (id, num, produto_id, descricao, codigo, unidade, qtd, fonte, de_id, para_id, de_nome, para_nome, status, criado_em, criado_por)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+        ).bind(id, num, pid, descricao, codigo, unidade, qtd, fonte, de, para, deNome, paraNome, "aguardando", Date.now(), quem).run();
+        doc = { id, num };
+      } catch (e) { if (!/UNIQUE/i.test(String(e && e.message))) throw e; }
+    }
+    if (!doc) return json({ erro: "Não foi possível registrar a transferência." }, 500);
+    if (fonte === "eq") {
+      await env.DB.prepare(
+        "INSERT INTO estoque_mov (quando, produto_id, qtd, de, para, tipo, os_id, os_num, doc_id, por, obs) VALUES (?,?,?,?,?,?,?,?,?,?,?)"
+      ).bind(Date.now(), pid, qtd, "eq:" + de, "tr:" + doc.id, "transferencia", null, null, doc.id, quem, doc.num + " · para " + paraNome).run();
+    }
+    return json({ ok: true, num: doc.num, aguardando: paraNome });
+  }
+  if (c === "/api/tecnico/estoque/transferir/responder" && m === "POST") {
+    let b = {};
+    try { b = await request.json(); } catch { return json({ erro: "Dados inválidos" }, 400); }
+    await garantirTransfEstoque(env);
+    const id = String(b.id || "");
+    const aceitar = b.acao !== "recusar";
+    const row = await env.DB.prepare("SELECT * FROM estoque_transferencias WHERE id = ?").bind(id).first();
+    if (!row) return json({ erro: "Transferência não encontrada." }, 404);
+    if (row.status !== "aguardando") return json({ erro: "Esta transferência já foi " + row.status + "." }, 409);
+    const souDestino = row.fonte === "eq"
+      ? !!(eq && Number(eq.id) === Number(row.para_id))
+      : times.some((t) => Number(t.id) === Number(row.para_id));
+    if (!souDestino) return json({ erro: "Só quem recebe pode aprovar." }, 403);
+    const marca = await env.DB.prepare(
+      "UPDATE estoque_transferencias SET status = ?, fechado_em = ? WHERE id = ? AND status = 'aguardando'"
+    ).bind(aceitar ? "aceita" : "recusada", Date.now(), row.id).run();
+    if (!marca.meta.changes) return json({ erro: "Esta transferência acabou de ser alterada." }, 409);
+    const qtd = estQ(row.qtd);
+    const quem = String(u.nome || u.login || "Técnico");
+    if (row.fonte === "eq") {
+      const para = aceitar ? "eq:" + row.para_id : "eq:" + row.de_id;
+      await env.DB.prepare(
+        "INSERT INTO estoque_mov (quando, produto_id, qtd, de, para, tipo, os_id, os_num, doc_id, por, obs) VALUES (?,?,?,?,?,?,?,?,?,?,?)"
+      ).bind(Date.now(), row.produto_id, qtd, "tr:" + row.id, para, "transferencia", null, null, row.id, quem, row.num + (aceitar ? " · aceita" : " · recusada")).run();
+    } else if (aceitar) {
+      await env.DB.prepare(
+        `INSERT INTO public.team_stock (team_id, product_id, nome, quantidade, updated_at)
+         VALUES (?, ?, ?, 0, now())
+         ON CONFLICT (team_id, product_id) DO UPDATE SET nome = EXCLUDED.nome`
+      ).bind(row.para_id, row.produto_id, row.descricao).run();
+      await env.DB.prepare(
+        "UPDATE public.team_stock SET quantidade = quantidade + ?, updated_at = now() WHERE team_id = ? AND product_id = ?"
+      ).bind(qtd, row.para_id, row.produto_id).run();
+      const saldo = await env.DB.prepare("SELECT quantidade FROM public.team_stock WHERE team_id = ? AND product_id = ?").bind(row.para_id, row.produto_id).first();
+      await env.DB.prepare(
+        `INSERT INTO public.team_stock_moves (team_id, product_id, tipo, quantidade, saldo_apos, tecnico_nome, motivo, user_name)
+         VALUES (?,?,?,?,?,?,?,?)`
+      ).bind(row.para_id, row.produto_id, "transferencia_entrada", qtd, Number(saldo && saldo.quantidade || 0), quem, "Aceito de " + (row.de_nome || ""), quem).run();
+    } else {
+      await env.DB.prepare(
+        `INSERT INTO public.team_stock (team_id, product_id, nome, quantidade, updated_at)
+         VALUES (?, ?, ?, 0, now())
+         ON CONFLICT (team_id, product_id) DO UPDATE SET nome = EXCLUDED.nome`
+      ).bind(row.de_id, row.produto_id, row.descricao).run();
+      await env.DB.prepare(
+        "UPDATE public.team_stock SET quantidade = quantidade + ?, updated_at = now() WHERE team_id = ? AND product_id = ?"
+      ).bind(qtd, row.de_id, row.produto_id).run();
+      const saldo = await env.DB.prepare("SELECT quantidade FROM public.team_stock WHERE team_id = ? AND product_id = ?").bind(row.de_id, row.produto_id).first();
+      await env.DB.prepare(
+        `INSERT INTO public.team_stock_moves (team_id, product_id, tipo, quantidade, saldo_apos, tecnico_nome, motivo, user_name)
+         VALUES (?,?,?,?,?,?,?,?)`
+      ).bind(row.de_id, row.produto_id, "transferencia_entrada", qtd, Number(saldo && saldo.quantidade || 0), row.de_nome || "", "Recusado por " + quem, quem).run();
+    }
+    return json({ ok: true, status: aceitar ? "aceita" : "recusada" });
+  }
+  if (c === "/api/tecnico/estoque/transferencias" && m === "GET") {
+    await garantirTransfEstoque(env);
+    const equipe = parseInt(url.searchParams.get("equipe") || "0", 10) || 0;
+    const ini = diaFiltro(url.searchParams.get("de"));
+    const fim = diaFiltro(url.searchParams.get("ate"));
+    let q = "SELECT * FROM estoque_transferencias WHERE 1 = 1";
+    const args = [];
+    if (equipe > 0) {
+      q += " AND fonte = 'eq' AND (de_id = ? OR para_id = ?)";
+      args.push(equipe, equipe);
+    }
+    if (ini) { q += " AND criado_em >= ?"; args.push(ini); }
+    if (fim) { q += " AND criado_em < ?"; args.push(fim + 86400000); }
+    q += " ORDER BY criado_em DESC LIMIT 200";
+    const { results } = await env.DB.prepare(q).bind(...args).all();
+    const { results: eqs } = await env.DB.prepare(
+      `SELECT e.id, e.nome, u.nome AS principal
+         FROM equipes_tecnicas e
+         LEFT JOIN usuarios u ON u.id = e.principal_id
+        WHERE e.ativo = 1
+        ORDER BY e.nome`
+    ).all();
+    return json({
+      equipes: (eqs || []).map((e) => ({ id: Number(e.id), nome: e.principal ? e.principal + " · " + e.nome : e.nome })),
+      itens: (results || []).map((r) => ({
+        id: r.id,
+        num: r.num,
+        qtd: Number(r.qtd),
+        descricao: r.descricao || "",
+        unidade: r.unidade || "UN",
+        de_nome: r.de_nome || "",
+        para_nome: r.para_nome || "",
+        status: r.status || "",
+        quando: Number(r.criado_em) || 0,
+        fechado_em: Number(r.fechado_em) || null,
+        criado_por: r.criado_por || ""
+      }))
+    });
+  }
   if (c === "/api/tecnico/estoque" && m === "GET") {
     let itens = [];
     let docs = [];
@@ -2165,24 +2395,55 @@ async function estoqueTecnico(request, env, url, u) {
       const ids = [...new Set([...Object.keys(saldo), ...Object.keys(res)].map(Number))].filter((id) => (saldo[id] || 0) !== 0 || res[id]);
       let prods = [];
       if (ids.length) ({ results: prods } = await env.DB.prepare("SELECT id, codigo, descricao, unidade, preco_venda FROM produtos WHERE id IN (" + ids.map(() => "?").join(",") + ")").bind(...ids).all());
-      itens = prods.map((p) => ({ produto_id: p.id, codigo: p.codigo, descricao: p.descricao, unidade: p.unidade, saldo: saldo[p.id] || 0, reservado: res[p.id] ? res[p.id].qtd : 0, reservado_os: res[p.id] ? res[p.id].os : [] }));
+      itens = prods.map((p) => ({ produto_id: p.id, codigo: p.codigo, descricao: p.descricao, unidade: p.unidade, saldo: saldo[p.id] || 0, reservado: res[p.id] ? res[p.id].qtd : 0, reservado_os: res[p.id] ? res[p.id].os : [], fonte: "eq", local_id: eq.id }));
       const nomes = { ["eq:" + eq.id]: eq.nome };
       const { results: antigos } = await env.DB.prepare("SELECT * FROM estoque_docs WHERE equipe_id = ? AND (status IN ('aguardando','divergencia') OR fechado_em > ?) ORDER BY criado_em DESC LIMIT 30").bind(eq.id, Date.now() - 7 * 864e5).all();
       docs = (antigos || []).map((r) => estDocSaida(r, nomes));
     }
     const pendentes = await saidasParaTecnico(env, u, times);
     const bolsa = await bolsaAssist(env, u, times);
-    const porId = new Map(itens.map((i) => [Number(i.produto_id), i]));
-    for (const item of bolsa) {
-      const ja = porId.get(Number(item.produto_id));
-      if (ja) ja.saldo = estQ(Number(ja.saldo) + Number(item.saldo));
-      else itens.push(item);
-    }
+    itens = itens.concat(bolsa);
     itens.sort((a, b) => String(a.descricao).localeCompare(String(b.descricao), "pt-BR"));
+    let transferencias = [];
+    try {
+      await garantirTransfEstoque(env);
+      const meusEq = eq ? [Number(eq.id)] : [];
+      const meusTimes = times.map((t) => Number(t.id)).filter((id) => id > 0);
+      const partes = [];
+      const args = [];
+      if (meusEq.length) {
+        partes.push("(fonte = 'eq' AND (de_id = ? OR para_id = ?))");
+        args.push(meusEq[0], meusEq[0]);
+      }
+      if (meusTimes.length) {
+        const marks = meusTimes.map(() => "?").join(",");
+        partes.push("(fonte = 'bolsa' AND (de_id IN (" + marks + ") OR para_id IN (" + marks + ")))");
+        args.push(...meusTimes, ...meusTimes);
+      }
+      if (partes.length) {
+        const { results } = await env.DB.prepare(
+          "SELECT * FROM estoque_transferencias WHERE status = 'aguardando' AND (" + partes.join(" OR ") + ") ORDER BY criado_em DESC"
+        ).bind(...args).all();
+        transferencias = (results || []).map((r) => {
+          const recebo = r.fonte === "eq" ? meusEq.includes(Number(r.para_id)) : meusTimes.includes(Number(r.para_id));
+          return {
+            id: r.id,
+            num: r.num,
+            qtd: Number(r.qtd),
+            descricao: r.descricao,
+            unidade: r.unidade || "UN",
+            de_nome: r.de_nome || "",
+            para_nome: r.para_nome || "",
+            lado: recebo ? "receber" : "enviada"
+          };
+        });
+      }
+    } catch { transferencias = []; }
     return json({
       equipe: { id: eq ? eq.id : (times[0] ? times[0].id : ""), nome: (eq && eq.nome) || (times[0] && times[0].nome) || "Meu estoque" },
       itens,
       docs: pendentes.concat(docs),
+      transferencias,
       agora: Date.now()
     });
   }
@@ -2491,7 +2752,41 @@ async function tecnicoFrota(request, env, url, u) {
         historico = hist.results || [];
       } catch { historico = []; }
     }
-    return json({ ok: true, veiculos: results || [], historico });
+    const abertos = {};
+    const medias = {};
+    if (ids.length) {
+      const marks = ids.map(() => "?").join(",");
+      try {
+        const ab = await env.DB.prepare(
+          `SELECT DISTINCT ON (vehicle_id) id, vehicle_id, odometer_open, opened_at::text AS opened_at
+             FROM fleet_readings
+            WHERE vehicle_id IN (${marks}) AND closed_at IS NULL AND odometer_close IS NULL AND odometer_open IS NOT NULL
+            ORDER BY vehicle_id, id DESC`
+        ).bind(...ids).all();
+        for (const r of ab.results || []) abertos[r.vehicle_id] = { id: r.id, odometer_open: Number(r.odometer_open), opened_at: r.opened_at };
+      } catch {}
+      try {
+        const abast = await env.DB.prepare(
+          `SELECT vehicle_id, odometer, liters, full_tank
+             FROM fleet_refuelings
+            WHERE vehicle_id IN (${marks}) AND full_tank = true
+            ORDER BY vehicle_id, odometer`
+        ).bind(...ids).all();
+        const porV = {};
+        for (const r of abast.results || []) (porV[r.vehicle_id] || (porV[r.vehicle_id] = [])).push(r);
+        for (const [vid, rows] of Object.entries(porV)) {
+          const amostras = [];
+          for (let i = 1; i < rows.length; i++) {
+            const km = Number(rows[i].odometer) - Number(rows[i - 1].odometer);
+            const litros = Number(rows[i].liters);
+            if (km > 0 && litros > 0) amostras.push(km / litros);
+          }
+          if (amostras.length) medias[vid] = Math.round((amostras.reduce((a, b) => a + b, 0) / amostras.length) * 10) / 10;
+        }
+      } catch {}
+    }
+    const veiculos = (results || []).map((v) => Object.assign({}, v, { aberto: abertos[v.id] || null, mediaKmL: medias[v.id] ?? null }));
+    return json({ ok: true, veiculos, historico });
   }
   if (c === "/api/tecnico/frota/km" && m === "POST") {
     let b = {};
@@ -2499,6 +2794,7 @@ async function tecnicoFrota(request, env, url, u) {
     const vehicleId = parseInt(b.vehicleId, 10);
     const odometer = Number(String(b.odometer ?? "").replace(",", "."));
     const reason = txt(b.reason || b.usageReason || "Uso assistência", 200);
+    const acao = String(b.acao || "fechar");
     if (!(vehicleId > 0) || !(odometer >= 0)) return json({ erro: "Informe o veículo e o KM." }, 400);
     const dono = await env.DB.prepare("SELECT 1 AS ok FROM usuario_veiculos WHERE usuario_id = ? AND vehicle_id = ?").bind(u.id, vehicleId).first();
     if (!dono) return json({ erro: "Este veículo não está vinculado a você." }, 403);
@@ -2506,13 +2802,55 @@ async function tecnicoFrota(request, env, url, u) {
     if (!atual) return json({ erro: "Veículo não encontrado." }, 404);
     const prev = Number(atual.current_odometer || 0);
     if (odometer + 0.05 < prev) return json({ erro: "O KM não pode ser menor que o atual do veículo (" + prev + ")." }, 400);
+    const aberto = await env.DB.prepare(
+      "SELECT id, odometer_open FROM fleet_readings WHERE vehicle_id = ? AND closed_at IS NULL AND odometer_close IS NULL AND odometer_open IS NOT NULL ORDER BY id DESC LIMIT 1"
+    ).bind(vehicleId).first();
     const agora = new Date().toISOString();
+    if (acao === "abrir") {
+      if (aberto) return json({ erro: "Este veículo já está com o KM aberto. Feche antes de abrir de novo." }, 409);
+      await env.DB.prepare(
+        `INSERT INTO fleet_readings (vehicle_id, occurred_at, odometer, previous_odometer, kind, reason, profile, opened_at, odometer_open, usage_reason, notes)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?)`
+      ).bind(vehicleId, agora, odometer, prev, "uso", reason, "assistencia", agora, odometer, reason, txt(b.notes, 300) || null).run();
+      await env.DB.prepare("UPDATE fleet_vehicles SET current_odometer = ? WHERE id = ?").bind(odometer, vehicleId).run();
+      return json({ ok: true, aberto: true, odometer });
+    }
+    if (!aberto) return json({ erro: "Abra o KM antes de fechar." }, 409);
+    const ini = Number(aberto.odometer_open || 0);
+    if (odometer + 0.05 < ini) return json({ erro: "O KM de fechamento não pode ser menor que o de abertura (" + ini + ")." }, 400);
     await env.DB.prepare(
-      `INSERT INTO fleet_readings (vehicle_id, occurred_at, odometer, previous_odometer, kind, reason, profile, opened_at, odometer_open, usage_reason, notes)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?)`
-    ).bind(vehicleId, agora, odometer, prev, "daily_km", reason, "assistencia", agora, odometer, reason, txt(b.notes, 300) || null).run();
+      "UPDATE fleet_readings SET closed_at = ?, odometer_close = ?, odometer = ?, occurred_at = ? WHERE id = ?"
+    ).bind(agora, odometer, odometer, agora, aberto.id).run();
     await env.DB.prepare("UPDATE fleet_vehicles SET current_odometer = ? WHERE id = ?").bind(odometer, vehicleId).run();
-    return json({ ok: true });
+    return json({ ok: true, fechado: true, rodado: Math.round((odometer - ini) * 10) / 10 });
+  }
+  if (c === "/api/tecnico/frota/abastecimento" && m === "POST") {
+    let b = {};
+    try { b = await lerJson(request, 8e3); } catch { return json({ erro: "Dados inválidos" }, 400); }
+    const vehicleId = parseInt(b.vehicleId, 10);
+    const odometer = Number(String(b.odometer ?? "").replace(",", "."));
+    const liters = Number(String(b.liters ?? "").replace(",", "."));
+    const bruto = b.totalAmount ?? b.valor ?? 0;
+    const total = typeof bruto === "number" ? bruto : Number(String(bruto).includes(",") ? String(bruto).replace(/\./g, "").replace(",", ".") : String(bruto));
+    const fuel = txt(b.fuelType || "Gasolina", 80);
+    if (!(vehicleId > 0) || !(odometer >= 0)) return json({ erro: "Informe o veículo e o KM." }, 400);
+    if (!(liters > 0)) return json({ erro: "Informe os litros." }, 400);
+    if (!(total >= 0)) return json({ erro: "Informe o valor." }, 400);
+    const dono = await env.DB.prepare("SELECT 1 AS ok FROM usuario_veiculos WHERE usuario_id = ? AND vehicle_id = ?").bind(u.id, vehicleId).first();
+    if (!dono) return json({ erro: "Este veículo não está vinculado a você." }, 403);
+    const atual = await env.DB.prepare("SELECT current_odometer FROM fleet_vehicles WHERE id = ?").bind(vehicleId).first();
+    if (!atual) return json({ erro: "Veículo não encontrado." }, 404);
+    const prev = Number(atual.current_odometer || 0);
+    if (odometer + 0.05 < prev) return json({ erro: "O KM não pode ser menor que o atual do veículo (" + prev + ")." }, 400);
+    const preco = liters > 0 ? Math.round((total / liters) * 10000) / 10000 : 0;
+    const agora = new Date().toISOString();
+    const cheio = b.fullTank !== false;
+    await env.DB.prepare(
+      `INSERT INTO fleet_refuelings (vehicle_id, occurred_at, odometer, fuel_type, price_per_liter, total_amount, liters, full_tank, station, notes)
+       VALUES (?,?,?,?,?,?,?, CASE WHEN ? = 1 THEN true ELSE false END, ?, ?)`
+    ).bind(vehicleId, agora, odometer, fuel, preco, total, liters, cheio ? 1 : 0, txt(b.station, 160) || null, txt(b.notes, 300) || null).run();
+    if (odometer > prev) await env.DB.prepare("UPDATE fleet_vehicles SET current_odometer = ? WHERE id = ?").bind(odometer, vehicleId).run();
+    return json({ ok: true, pricePerLiter: preco });
   }
   if (c === "/api/tecnico/frota/servico" && m === "POST") {
     let b = {};
@@ -2782,6 +3120,50 @@ async function avisarTecnicoPush(env, usuarioId, os) {
 async function rotaTecnico(request, env, url, u) {
   const caminho = url.pathname;
   if (u.perfil !== "tecnico") return json({ erro: "Dispon\xEDvel s\xF3 para o perfil T\xE9cnico." }, 403);
+  if (caminho === "/api/tecnico/historico-cliente/os" && request.method === "GET") {
+    const id = String(url.searchParams.get("id") || "");
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) return json({ erro: "Identificador inválido" }, 400);
+    const row = await env.DB.prepare("SELECT id, num, stage, dados, atualizado_em FROM ordens_servico WHERE id = ?").bind(id).first();
+    if (!row) return json({ erro: "OS não encontrada." }, 404);
+    let d = {};
+    try { d = JSON.parse(row.dados || "{}"); } catch { d = {}; }
+    const os = detalheHistorico(d, row);
+    os.stage = Number(row.stage) || 0;
+    os.ci = Number(d.ci) || null;
+    os.co = Number(d.co) || null;
+    return json({ os });
+  }
+  if (caminho === "/api/tecnico/historico-cliente" && request.method === "GET") {
+    const nome = String(url.searchParams.get("nome") || "").trim();
+    const atualId = String(url.searchParams.get("os") || "");
+    if (nome.length < 3) return json({ itens: [] });
+    const chave = nome.toLowerCase().replace(/\s+/g, " ");
+    const like = chave.slice(0, 80).replace(/[%_\\]/g, "");
+    const { results } = await env.DB.prepare(
+      "SELECT id, num, stage, atualizado_em, dados FROM ordens_servico WHERE lower(dados) LIKE ? ORDER BY atualizado_em DESC LIMIT 60"
+    ).bind("%" + like + "%").all();
+    const itens = [];
+    for (const r of results || []) {
+      if (String(r.id) === atualId) continue;
+      let d;
+      try { d = JSON.parse(r.dados); } catch { continue; }
+      const cli = String(d.cliente || "").trim().toLowerCase().replace(/\s+/g, " ");
+      if (cli !== chave && !cli.includes(chave) && !chave.includes(cli)) continue;
+      const rel = d.rel && (d.rel.texto || d.resolucao) ? (d.rel.texto || d.resolucao) : (d.resolucao || "");
+      itens.push({
+        id: r.id,
+        num: r.num || d.num || "",
+        tipo: d.tipo || "",
+        sub: d.sub || null,
+        servico: d.servico || "",
+        stage: r.stage,
+        quando: d.co ? new Date(d.co).toISOString() : (r.atualizado_em ? new Date(Number(r.atualizado_em)).toISOString() : null),
+        resolucao: String(rel || "").slice(0, 500),
+      });
+      if (itens.length >= 20) break;
+    }
+    return json({ itens });
+  }
   if (caminho === "/api/tecnico/local" && request.method === "POST") {
     let b = {};
     try { b = await lerJson(request, 2e3); } catch { return json({ erro: "Dados inválidos" }, 400); }
