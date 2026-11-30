@@ -183,6 +183,31 @@ function papeisOsDoUsuario(u) {
   return [...set];
 }
 var OS_STAGE_MOVER = ["Assistência", "Estoque", "Compras", "Assistência", "Assistência", "Assistência", "Assistência", "Assistência"];
+/** Setores do usuário (multi-setor + fallback ao primário). */
+function setoresDoUsuario(u) {
+  if (!u) return [];
+  const lista = u.setores && u.setores.length ? u.setores : u.setor_id ? [u.setor_id] : [];
+  return lista.map((s) => String(s)).filter(Boolean);
+}
+/** Admin ou interseção entre setores do usuário e do ticket. */
+function podeAgirNoTicket(u, setoresTicket) {
+  if (ehAdmin(u)) return true;
+  const meus = setoresDoUsuario(u);
+  const tk = Array.isArray(setoresTicket) ? setoresTicket.map((s) => String(s)) : [];
+  return meus.some((s) => tk.includes(s));
+}
+function parseSetoresTicket(raw) {
+  if (Array.isArray(raw)) return raw.map((s) => String(s)).filter(Boolean);
+  if (typeof raw === "string" && raw.trim()) {
+    try {
+      const p = JSON.parse(raw);
+      return Array.isArray(p) ? p.map((s) => String(s)).filter(Boolean) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
 /** Regra A: setor (papel) + matriz opcional. Estoque também confere (6→7). */
 function podeMoverOsStage(u, de, para, papelAtivo) {
   if (ehAdmin(u)) return true;
@@ -701,6 +726,8 @@ async function salvarDoc(env, request, col, id, email, usuario) {
   const atual = await env.DB.prepare(
     col === "os"
       ? `SELECT versao, num, stage FROM ${c.tabela} WHERE id = ?`
+      : col === "tickets"
+      ? `SELECT versao, num, status, setores FROM ${c.tabela} WHERE id = ?`
       : `SELECT versao, num FROM ${c.tabela} WHERE id = ?`,
   ).bind(id).first();
   if (col === "os" && usuario && atual && Number.isInteger(Number(dados.stage)) && Number(dados.stage) !== Number(atual.stage)) {
@@ -709,6 +736,21 @@ async function salvarDoc(env, request, col, id, email, usuario) {
     const papelAtivo = papeis.includes(papel) ? papel : papeis[0];
     if (!podeMoverOsStage(usuario, atual.stage, dados.stage, papelAtivo)) {
       return json({ erro: "Voc\xEA n\xE3o pode mover esta OS de " + (Number(atual.stage) + 1) + " para " + (Number(dados.stage) + 1) + " com o seu setor/libera\xE7\xE3o." }, 403);
+    }
+  }
+  if (col === "tickets" && usuario && atual && !ehAdmin(usuario)) {
+    const setoresAnt = parseSetoresTicket(atual.setores);
+    const setoresTk = Array.isArray(dados.setores) && dados.setores.length ? dados.setores.map((s) => String(s)) : setoresAnt;
+    const statusAnt = String(atual.status || "");
+    const statusNovo = String(dados.status || "");
+    const fechando = statusNovo === "resolvido" && statusAnt !== "resolvido" && statusAnt !== "os";
+    const reabrindo = (statusAnt === "resolvido" || statusAnt === "os") && statusNovo !== "resolvido" && statusNovo !== "os" && STATUS_TK.includes(statusNovo);
+    if ((fechando || reabrindo) && !podeAgirNoTicket(usuario, setoresTk)) {
+      return json({
+        erro: fechando
+          ? "S\xF3 o setor respons\xE1vel pode resolver este ticket."
+          : "S\xF3 o setor respons\xE1vel pode reabrir este ticket.",
+      }, 403);
     }
   }
   const ultimo = (lista) => Array.isArray(lista) && lista.length ? lista[lista.length - 1] : null;
