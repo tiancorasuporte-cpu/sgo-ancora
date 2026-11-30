@@ -291,10 +291,21 @@ export async function atenderMoniFicha(request: Request): Promise<Response | nul
       return json({ erro: e instanceof Error ? e.message : "Falha ao buscar contas." }, 500);
     }
   }
+  // Ficha de uma conta: Admin, mon-contas, ou técnico no app de campo (setores / usuários / providências na OS).
+  if (request.method === "GET" && rota === "/conta") {
+    if (!ehAdminSgo(eu as never) && !eu.permissoes.includes("mon-contas") && eu.perfil !== "tecnico") {
+      return json({ erro: "Sem permissão para Contas monitoradas." }, 403);
+    }
+    try {
+      return json(await fichaConta(Number(url.searchParams.get("codigo"))));
+    } catch (e) {
+      console.error("[sgo] moni-ficha conta", e);
+      return json({ erro: e instanceof Error ? e.message : "Falha ao ler o Moni." }, 500);
+    }
+  }
   if (!ehAdminSgo(eu as never) && !eu.permissoes.includes("mon-contas")) return json({ erro: "Sem permissão para Contas monitoradas." }, 403);
   try {
     if (request.method === "GET" && rota === "/") return json(await listarContasMoni());
-    if (request.method === "GET" && rota === "/conta") return json(await fichaConta(Number(url.searchParams.get("codigo"))));
     if (request.method === "POST" && rota === "/sincronizar") {
       if (request.headers.get("x-sgo") !== "1") return json({ erro: "Requisição recusada." }, 403);
       const { sincronizarMoni } = await import("./moni-contas");
