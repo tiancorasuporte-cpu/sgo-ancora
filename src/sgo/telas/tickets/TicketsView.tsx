@@ -135,11 +135,19 @@ export function TicketsView({ v }: { v: any }) {
               {arr(v["list"]).map((_t6: any, _i6: number) => (
                 <Fragment key={chave(_t6, _i6)}>
                     <button className={a((_t6?.["cls"] || "") + " tk-row")} onClick={fn(_t6?.["pick"])} aria-label={a(("Ticket " + s(_t6?.["num"]) + ": " + s(_t6?.["catNome"]) + ", " + s(_t6?.["cliente"])))}>
-                      <span className={"tk-row-id"}>
-                        {t(_t6?.["num"])}
-                      </span>
-                      <span className={a(_t6?.["statusCls"])}>
-                        {t(_t6?.["statusNome"])}
+                      <span className={"tk-row-top"}>
+                        <span className={"tk-row-id"}>
+                          {t(_t6?.["num"])}
+                        </span>
+                        <span className={a(_t6?.["statusCls"])}>
+                          {t(_t6?.["statusNome"])}
+                        </span>
+                        <span className={a((_t6?.["prioCls"] || "") + " tk-row-prio")}>
+                          {t(_t6?.["prio"])}
+                        </span>
+                        <span className={"tk-row-age"}>
+                          {t(_t6?.["idade"])}
+                        </span>
                       </span>
                       <span className={"tk-row-main"}>
                         <span className={"tk-row-cat"}>
@@ -148,12 +156,6 @@ export function TicketsView({ v }: { v: any }) {
                         <span className={"tk-row-cli"}>
                           {t(_t6?.["cliente"])}
                         </span>
-                      </span>
-                      <span className={a((_t6?.["prioCls"] || "") + " tk-row-prio")}>
-                        {t(_t6?.["prio"])}
-                      </span>
-                      <span className={"tk-row-age"}>
-                        {t(_t6?.["idade"])}
                       </span>
                     </button>
                 </Fragment>
