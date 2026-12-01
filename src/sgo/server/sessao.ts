@@ -47,7 +47,7 @@ type UsuarioSgo = {
   comprador?: boolean | number;
   veiculos_ids?: number[];
   permissoes: string[];
-  permissoes_nivel?: Record<string, "ver" | "usar">;
+  permissoes_nivel?: Record<string, "ver" | "usar" | "proprio">;
   setores?: string[];
   os_transicoes?: { de: number; para: number }[];
 };

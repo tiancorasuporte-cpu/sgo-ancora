@@ -454,9 +454,9 @@ var LIBS={pdf:"https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.
 function lib(u){return new Promise(function(ok,no){var s=document.createElement("script");s.src=u;s.onload=ok;s.onerror=function(){no(new Error("não foi possível carregar o gerador de PDF (verifique a internet)"))};document.head.appendChild(s)})}
 function libsPDF(){if(window.jspdf&&window.jspdf.jsPDF&&window.jspdf.jsPDF.API.autoTable)return Promise.resolve();return lib(LIBS.pdf).then(function(){return lib(LIBS.at)})}
 function T(s){return String(s==null?"":s).replace(/[\u00a0\u202f]/g," ").replace(/[–—]/g,"-").replace(/−/g,"-")}
-function baixarPDF(D,bt){
-  bt.disabled=true;
-  libsPDF().then(function(){
+function baixarPDF(D,bt,paraAnexo){
+  if(bt)bt.disabled=true;
+  return libsPDF().then(function(){
     var emp=D.emp||empDoc(),J=new window.jspdf.jsPDF({unit:"mm",format:"a4"}),W=210,M=14,P=[20,20,20],Y=[255,210,0],G=[90,90,90];
     try{if(LOGO)J.addImage(LOGO,"JPEG",M,9,18,17.7)}catch(e){}
     var xNome=M+22,largDir=58,largNome=W-M-largDir-xNome-4;
@@ -509,8 +509,9 @@ function baixarPDF(D,bt){
     if(D.obs){if(y>255){J.addPage();y=20}J.setFont("helvetica","bold");J.setFontSize(8.5);J.setTextColor(122,93,0);J.text("OBSERVAÇÕES",M,y);y+=4.5;J.setFont("helvetica","normal");J.setFontSize(8.8);J.setTextColor.apply(J,P);var ls=J.splitTextToSize(T(D.obs),W-2*M);ls.forEach(function(l){if(y>280){J.addPage();y=20}J.text(l,M,y);y+=4.2})}
     var n=J.getNumberOfPages();for(var p=1;p<=n;p++){J.setPage(p);J.setDrawColor(210,210,205);J.line(M,285,W-M,285);J.setFont("helvetica","normal");J.setFontSize(7.2);J.setTextColor.apply(J,G);J.text(T(emp.nome+(emp.cnpj?" · CNPJ "+emp.cnpj:"")+(D.resp?" · Resp.: "+D.resp:"")),M,289.5);J.text(T(emp.email+" · pág. "+p+"/"+n),W-M,289.5,{align:"right"})}
     var nome=(D.num+" - "+(D.c.fantasia||D.c.razao||"cliente")).replace(/[\\/:*?"<>|]/g,"").slice(0,120)+".pdf";
+    if(paraAnexo)return paraAnexo(J.output("blob"),nome);
     J.save(nome);toast("PDF gerado: "+nome)
-  }).catch(function(e){toast("Não foi possível gerar o PDF: "+e.message,6000)}).then(function(){bt.disabled=false})}
+  }).catch(function(e){if(paraAnexo)throw e;toast("Não foi possível gerar o PDF: "+e.message,6000)}).then(function(){if(bt)bt.disabled=false})}
 
 /* ===================== INÍCIO ===================== */
 $("#bt-novo").onclick=function(){S.E=novoE();S.E.base=snap(S.E);desenhar()};
@@ -531,9 +532,21 @@ function pedidoDoEndereco(){
 window.addEventListener("beforeunload",function(e){if(sujo()){e.preventDefault();e.returnValue=""}});
 var VER=location.pathname.match(/^\/orcamento\/ver\/([A-Za-z0-9_-]{3,40})$/);
 if(VER){
+  var ANEXO=new URLSearchParams(location.search).get("anexo");
+  if(ANEXO){
+    /* Pedido do CRM: gera o PDF do orçamento (o mesmo do "Baixar PDF") e devolve o arquivo, sem mostrar nada */
+    var avisa=function(det){det.pedido=ANEXO;window.dispatchEvent(new CustomEvent("sgo:pdf-orcamento-pronto",{detail:det}))};
+    var esperaLogo=function(){return new Promise(function(ok){var t0=Date.now();(function v(){if(LOGO||Date.now()-t0>3000)return ok();setTimeout(v,100)})()})};
+    api("GET","/api/orcamento-ver/"+VER[1]).then(function(d){var E=edDe(d.item);
+      if(E.comodato&&E.comodato.ativo)E.empresaDoc="angela";else if(!E.empresaDoc)E.empresaDoc="ancora";
+      E.ocultarItens=true;E.ocultarTotal=false; /* PDF que vai para o cliente: só o valor total, sem valor item por item */
+      return esperaLogo().then(function(){return baixarPDF(docDados(E),null,function(blob,nome){avisa({blob:blob,nome:nome})})})})
+    .catch(function(e){avisa({erro:e.message||"falha ao gerar o PDF"})});
+  }else{
   document.title="Orçamento · SGO Âncora";$(".topo").hidden=true;$("#pag").innerHTML='<div class="vazio">Carregando o orçamento…</div>';
   api("GET","/api/orcamento-ver/"+VER[1]).then(function(d){var E=edDe(d.item);document.title=E.num+" · "+((E.cli&&(E.cli.fantasia||E.cli.razao))||"")+" · Orçamento";$("#pag").innerHTML="";documento(E,true,true)})
   .catch(function(e){$("#pag").innerHTML='<div class="card vazio erro">Não foi possível abrir o orçamento: '+esc(e.message)+"</div>"});
+  }
 }else carregar().then(pedidoDoEndereco);
 })();
 

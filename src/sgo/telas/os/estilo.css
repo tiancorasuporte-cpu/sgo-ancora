@@ -99,3 +99,27 @@
 .tela-os .z16::-webkit-scrollbar{height:12px}
 .tela-os .z16::-webkit-scrollbar-track{background:#E4E4DE;border-radius:8px}
 .tela-os .z16::-webkit-scrollbar-thumb{background:#141414;border-radius:8px}
+
+/* Filtro "Só monitorados" ao lado do tipo de OS */
+.tela-os .so-moni{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 12px;border:1px solid #D6D6CF;border-radius:8px;background:#fff;font-size:13px;font-weight:600;color:#141414;cursor:pointer;user-select:none}
+.tela-os .so-moni input{width:16px;height:16px;margin:0;accent-color:#141414;cursor:pointer}
+.tela-os .so-moni-on{background:#141414;border-color:#141414;color:#FFD400}
+.tela-os .so-moni-on input{accent-color:#FFD400}
+.tela-os .so-moni:focus-within{outline:2px solid #141414;outline-offset:2px}
+
+/* Checklists · itens com tipo (v27) */
+.tela-os .ck-item-ed{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid #E0E0DA;border-radius:10px;background:#FAFAF7}
+.tela-os .ck-item-ed .ck-rot{flex:1 1 220px;min-width:0}
+.tela-os .ck-item-ed .ck-tipo{flex:0 1 210px}
+.tela-os .ck-opcoes{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:flex-end}
+.tela-os .ck-opcoes>label.os-mute{display:flex;flex-direction:column;gap:2px;flex:1 1 150px;font-size:12px}
+.tela-os .ck-opcoes>label.ck-largo{flex-basis:100%}
+.tela-os .ck-opcoes .chk{font-size:12.5px}
+/* Respostas do checklist vindas do app (OS) */
+.tela-os .os-ck-val{font:600 13px Inter,sans-serif;color:#141414}
+.tela-os .os-ck-fotos{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.tela-os .os-ck-fotos a{display:block;width:64px;height:64px;border-radius:8px;overflow:hidden;border:1px solid #E0E0DA;background:#F2F2EE}
+.tela-os .os-ck-fotos img{width:100%;height:100%;object-fit:cover;display:block}
+.tela-os .os-ck-falta{color:#B3261E;font-weight:600}
+.tela-os .os-on-na{background:#5A5A5A!important;color:#fff!important;border-color:#5A5A5A!important}
+.tela-os .os-ck-sec{margin:10px 0 2px;font:800 11px Inter,sans-serif;letter-spacing:.05em;text-transform:uppercase}

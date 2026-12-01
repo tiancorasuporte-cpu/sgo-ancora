@@ -18,6 +18,7 @@ import {
 
 import { api, avisar, esc, nivelPerm, type EntradaMenu, type GrupoMenu, type ItemMenu, type SgoEu } from "@/sgo/lib/api";
 import { ICONES, PERMISSAO_DA_ROTA, ROTAS } from "@/sgo/lib/rotas";
+import { GeradorPdfOrcamento } from "@/sgo/components/GeradorPdfOrcamento";
 import { BUSCA_POR_ROTA, ROTA_DO_ITEM_BASE } from "@/sgo/lib/telas";
 import moduloUsuarios from "@/sgo/telas/usuarios/modulo.js?raw";
 import moduloVoip from "@/sgo/telas/voip/modulo.js?raw";
@@ -281,6 +282,7 @@ export function SgoShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     const r = ROTAS[caminho];
     if (r) setTitulo({ t: r.titulo, s: r.sub });
+    else if (caminho.startsWith("/orcamento/ver/")) setTitulo({ t: "Orçamento", s: "Comercial · visualizar e imprimir" });
     else if (caminho.startsWith("/em-breve/")) {
       const it = titulos[decodeURIComponent(caminho.slice(10))];
       setTitulo({ t: it ? it.titulo : "Em breve", s: it?.grupo ? it.grupo.split(" › ")[0]! : "SGO Âncora" });
@@ -644,6 +646,7 @@ export function SgoShell({ children }: { children: ReactNode }) {
           }}
         />
       ) : null}
+      {eu ? <GeradorPdfOrcamento /> : null}
       </SgoBuscaCtx.Provider>
     </SgoCtx.Provider>
   );

@@ -67,6 +67,7 @@ import { Route as ApiMobileSyncRouteImport } from './routes/api/mobile/sync'
 import { Route as ApiWahaWebhookRouteImport } from './routes/api/waha/webhook'
 import { Route as OperacoesEstoqueMovimentacoesRouteImport } from './routes/operacoes.estoque_.movimentacoes'
 import { Route as OperacoesEstoqueTecnicosRouteImport } from './routes/operacoes.estoque_.tecnicos'
+import { Route as OrcamentoVerIdRouteImport } from './routes/orcamento.ver.$id'
 import { Route as ApiMobileEstoqueIndexRouteImport } from './routes/api/mobile/estoque/index'
 import { Route as ApiMobileEstoqueConfirmarRouteImport } from './routes/api/mobile/estoque/confirmar'
 import { Route as ApiMobileFrotaAbastecimentoRouteImport } from './routes/api/mobile/frota/abastecimento'
@@ -380,6 +381,11 @@ const OperacoesEstoqueTecnicosRoute =
     path: '/operacoes/estoque/tecnicos',
     getParentRoute: () => rootRouteImport,
   } as any)
+const OrcamentoVerIdRoute = OrcamentoVerIdRouteImport.update({
+  id: '/orcamento/ver/$id',
+  path: '/orcamento/ver/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiMobileEstoqueIndexRoute = ApiMobileEstoqueIndexRouteImport.update({
   id: '/api/mobile/estoque/',
   path: '/api/mobile/estoque/',
@@ -539,6 +545,7 @@ export interface FileRoutesByFullPath {
   '/api/waha/webhook': typeof ApiWahaWebhookRoute
   '/operacoes/estoque/movimentacoes': typeof OperacoesEstoqueMovimentacoesRoute
   '/operacoes/estoque/tecnicos': typeof OperacoesEstoqueTecnicosRoute
+  '/orcamento/ver/$id': typeof OrcamentoVerIdRoute
   '/api/mobile/estoque/confirmar': typeof ApiMobileEstoqueConfirmarRoute
   '/api/mobile/frota/abastecimento': typeof ApiMobileFrotaAbastecimentoRoute
   '/api/mobile/frota/km': typeof ApiMobileFrotaKmRoute
@@ -618,6 +625,7 @@ export interface FileRoutesByTo {
   '/api/waha/webhook': typeof ApiWahaWebhookRoute
   '/operacoes/estoque/movimentacoes': typeof OperacoesEstoqueMovimentacoesRoute
   '/operacoes/estoque/tecnicos': typeof OperacoesEstoqueTecnicosRoute
+  '/orcamento/ver/$id': typeof OrcamentoVerIdRoute
   '/api/mobile/estoque/confirmar': typeof ApiMobileEstoqueConfirmarRoute
   '/api/mobile/frota/abastecimento': typeof ApiMobileFrotaAbastecimentoRoute
   '/api/mobile/frota/km': typeof ApiMobileFrotaKmRoute
@@ -698,6 +706,7 @@ export interface FileRoutesById {
   '/api/waha/webhook': typeof ApiWahaWebhookRoute
   '/operacoes/estoque_/movimentacoes': typeof OperacoesEstoqueMovimentacoesRoute
   '/operacoes/estoque_/tecnicos': typeof OperacoesEstoqueTecnicosRoute
+  '/orcamento/ver/$id': typeof OrcamentoVerIdRoute
   '/api/mobile/estoque/confirmar': typeof ApiMobileEstoqueConfirmarRoute
   '/api/mobile/frota/abastecimento': typeof ApiMobileFrotaAbastecimentoRoute
   '/api/mobile/frota/km': typeof ApiMobileFrotaKmRoute
@@ -779,6 +788,7 @@ export interface FileRouteTypes {
     | '/api/waha/webhook'
     | '/operacoes/estoque/movimentacoes'
     | '/operacoes/estoque/tecnicos'
+    | '/orcamento/ver/$id'
     | '/api/mobile/estoque/confirmar'
     | '/api/mobile/frota/abastecimento'
     | '/api/mobile/frota/km'
@@ -858,6 +868,7 @@ export interface FileRouteTypes {
     | '/api/waha/webhook'
     | '/operacoes/estoque/movimentacoes'
     | '/operacoes/estoque/tecnicos'
+    | '/orcamento/ver/$id'
     | '/api/mobile/estoque/confirmar'
     | '/api/mobile/frota/abastecimento'
     | '/api/mobile/frota/km'
@@ -937,6 +948,7 @@ export interface FileRouteTypes {
     | '/api/waha/webhook'
     | '/operacoes/estoque_/movimentacoes'
     | '/operacoes/estoque_/tecnicos'
+    | '/orcamento/ver/$id'
     | '/api/mobile/estoque/confirmar'
     | '/api/mobile/frota/abastecimento'
     | '/api/mobile/frota/km'
@@ -1017,6 +1029,7 @@ export interface RootRouteChildren {
   ApiWahaWebhookRoute: typeof ApiWahaWebhookRoute
   OperacoesEstoqueMovimentacoesRoute: typeof OperacoesEstoqueMovimentacoesRoute
   OperacoesEstoqueTecnicosRoute: typeof OperacoesEstoqueTecnicosRoute
+  OrcamentoVerIdRoute: typeof OrcamentoVerIdRoute
   ApiMobileEstoqueConfirmarRoute: typeof ApiMobileEstoqueConfirmarRoute
   ApiMobileFrotaAbastecimentoRoute: typeof ApiMobileFrotaAbastecimentoRoute
   ApiMobileFrotaKmRoute: typeof ApiMobileFrotaKmRoute
@@ -1446,6 +1459,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OperacoesEstoqueTecnicosRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/orcamento/ver/$id': {
+      id: '/orcamento/ver/$id'
+      path: '/orcamento/ver/$id'
+      fullPath: '/orcamento/ver/$id'
+      preLoaderRoute: typeof OrcamentoVerIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/mobile/estoque/': {
       id: '/api/mobile/estoque/'
       path: '/api/mobile/estoque'
@@ -1641,6 +1661,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiWahaWebhookRoute: ApiWahaWebhookRoute,
   OperacoesEstoqueMovimentacoesRoute: OperacoesEstoqueMovimentacoesRoute,
   OperacoesEstoqueTecnicosRoute: OperacoesEstoqueTecnicosRoute,
+  OrcamentoVerIdRoute: OrcamentoVerIdRoute,
   ApiMobileEstoqueConfirmarRoute: ApiMobileEstoqueConfirmarRoute,
   ApiMobileFrotaAbastecimentoRoute: ApiMobileFrotaAbastecimentoRoute,
   ApiMobileFrotaKmRoute: ApiMobileFrotaKmRoute,

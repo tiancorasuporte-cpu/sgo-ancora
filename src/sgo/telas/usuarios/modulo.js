@@ -8,6 +8,16 @@
         j = w.eu,
         f = null,
         m = { q: "", setor: "", situacao: "ativos", pagina: 1, porPagina: 20 };
+      /* "Só o dele": só em Comissões e Relatórios comerciais (o vendedor vê apenas o que é dele) */
+      var PERM_PROPRIO = ["com-comissoes", "com-crm-rel"];
+      function nivelUe(id, n) {
+        if (n === "ver") return "ver";
+        if (n === "proprio") return PERM_PROPRIO.indexOf(id) >= 0 ? "proprio" : "ver";
+        return "usar";
+      }
+      function opProprio(id) {
+        return PERM_PROPRIO.indexOf(id) >= 0 ? '<option value="proprio">Só o dele</option>' : "";
+      }
       function C(e) {
         if (!e) return "Nunca entrou";
         var i = new Date(e),
@@ -464,7 +474,7 @@
         ).forEach(function (t) {
           var id = typeof t === "string" ? t : t.id;
           d[id] = !0;
-          dN[id] = t && t.nivel === "ver" ? "ver" : "usar";
+          dN[id] = nivelUe(id, t && t.nivel);
         });
         var a = f.usuarios.filter(function (t) {
             return (!e || t.id !== e.id) && t.perfil === "usuario";
@@ -634,7 +644,7 @@
                     o(p.item.titulo) +
                     '</label><select class="field ue-nivel" data-nivel-item="' +
                     o(p.item.id) +
-                    '" title="N\xedvel de acesso"><option value="usar">Usar</option><option value="ver">Ver</option></select></div>'),
+                    '" title="N\xedvel de acesso"><option value="usar">Usar</option><option value="ver">Ver</option>' + opProprio(p.item.id) + "</select></div>"),
                     p.filhos.forEach(function (v) {
                       r +=
                         '<div class="ue-item-row ue-sub-row"><label class="ue-item ue-sub"><input type="checkbox" data-item="' +
@@ -647,7 +657,7 @@
                         o(v.titulo) +
                         '</label><select class="field ue-nivel" data-nivel-item="' +
                         o(v.id) +
-                        '" title="N\xedvel de acesso"><option value="usar">Usar</option><option value="ver">Ver</option></select></div>';
+                        '" title="N\xedvel de acesso"><option value="usar">Usar</option><option value="ver">Ver</option>' + opProprio(v.id) + "</select></div>";
                     }));
                 }),
                 r + "</div>"
@@ -736,7 +746,7 @@
             }
             q();
           } else if (r.hasAttribute("data-nivel-item")) {
-            dN[r.getAttribute("data-nivel-item")] = r.value === "ver" ? "ver" : "usar";
+            dN[r.getAttribute("data-nivel-item")] = nivelUe(r.getAttribute("data-nivel-item"), r.value);
           } else if (r.hasAttribute("data-grupo"))
             (k().forEach(function (c) {
               c.getAttribute("data-g") === r.getAttribute("data-grupo") &&
@@ -758,7 +768,7 @@
             ).forEach(function (c) {
               var id = typeof c === "string" ? c : c.id;
               d[id] = !0;
-              dN[id] = c && c.nivel === "ver" ? "ver" : "usar";
+              dN[id] = nivelUe(id, c && c.nivel);
             });
             q();
           }

@@ -2,11 +2,106 @@ import { useEffect, useState } from "react";
 
 import { apiDc } from "@/sgo/lib/dc";
 
-type Item = { id: string; rotulo: string; obrigatorio?: boolean; resultado?: string | null; obs?: string };
-type Check = { id: string; checklistId?: string; nome: string; status?: string; obs?: string; itens?: Item[] };
-type Modelo = { id: string; nome: string; ativo?: boolean; subproblemaIds?: string[]; itens: Item[] };
+type Item = {
+  id: string;
+  rotulo: string;
+  obrigatorio?: boolean;
+  resultado?: string | null;
+  obs?: string;
+  tipo?: "check" | "foto" | "numero" | "texto" | "escolha";
+  secao?: string;
+  so?: "monitorado";
+  fotoSeNao?: boolean;
+  fotoMin?: number;
+  min?: number;
+  max?: number;
+  unidade?: string;
+  valor?: string | null;
+  fotos?: string[];
+};
+
+/** Mesma regra do servidor (worker.js · ckItemOk) e do app do técnico (regras.js). */
+function ckAplica(it: Item, os: { moni?: { conta?: string } | null; tipo?: string }) {
+  return !(it.so === "monitorado" && !((os.moni && os.moni.conta) || os.tipo === "monit"));
+}
+function foraDaFaixa(it: Item) {
+  const n = parseFloat(String(it.valor ?? "").replace(",", "."));
+  return (
+    isFinite(n) &&
+    ((typeof it.min === "number" && n < it.min) || (typeof it.max === "number" && n > it.max))
+  );
+}
+
+/** Resposta de um item que o técnico preenche no app (foto, número, texto ou escolha). */
+function RespostaApp({ it, osId }: { it: Item; osId: string }) {
+  const fotos = Array.isArray(it.fotos) ? it.fotos : [];
+  const tipo = it.tipo || "check";
+  const valor = String(it.valor ?? "").trim();
+  return (
+    <div className="os-ck-resp">
+      {tipo === "numero" || tipo === "texto" || tipo === "escolha" ? (
+        valor ? (
+          <span className="os-ck-val">
+            {valor}
+            {it.unidade ? " " + it.unidade : ""}
+            {tipo === "numero" && foraDaFaixa(it) ? (
+              <em className="os-ck-falta"> · fora do esperado</em>
+            ) : null}
+          </span>
+        ) : (
+          <span className="os-mute">Preenchido pelo técnico no aplicativo.</span>
+        )
+      ) : null}
+      {tipo === "foto" && fotos.length < Math.max(1, Number(it.fotoMin) || 1) ? (
+        <span className="os-mute">
+          {fotos.length} de {Math.max(1, Number(it.fotoMin) || 1)} foto(s) · o técnico tira pelo
+          aplicativo.
+        </span>
+      ) : null}
+      {fotos.length ? (
+        <div className="os-ck-fotos">
+          {fotos.map((f) => {
+            const url =
+              "/api/fotos/" + encodeURIComponent(osId) + "/" + encodeURIComponent(f) + ".jpg";
+            return (
+              <a
+                key={f}
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={"Abrir foto: " + it.rotulo}
+              >
+                <img src={url} alt={"Foto: " + it.rotulo} loading="lazy" />
+              </a>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+type Check = {
+  id: string;
+  checklistId?: string;
+  nome: string;
+  status?: string;
+  obs?: string;
+  itens?: Item[];
+};
+type Modelo = {
+  id: string;
+  nome: string;
+  ativo?: boolean;
+  subproblemaIds?: string[];
+  itens: Item[];
+};
 type Sub = { id: string; nome: string; ativo?: boolean; problema: string };
-type Problema = { id: string; nome: string; ativo?: boolean; subs?: Array<{ id: string; nome: string; ativo?: boolean }> };
+type Problema = {
+  id: string;
+  nome: string;
+  ativo?: boolean;
+  subs?: Array<{ id: string; nome: string; ativo?: boolean }>;
+};
 
 type Os = {
   id?: string;
@@ -15,6 +110,8 @@ type Os = {
   co?: number | null;
   pausa?: { motivo?: string; por?: string } | null;
   subproblema?: { id?: string; nome?: string; problema?: string } | null;
+  tipo?: string;
+  moni?: { conta?: string } | null;
   checks?: Check[];
   pausarCom?: (motivo: string) => void;
   retomar?: () => void;
@@ -23,7 +120,7 @@ type Os = {
   anexarCheck?: (cat: Modelo) => void;
   obsDoCheck?: (id: string, obs: string) => void;
   tirarCheck?: (id: string) => void;
-  marcarCheck?: (ck: string, item: string, res: "ok" | "nok", obs?: string) => void;
+  marcarCheck?: (ck: string, item: string, res: "ok" | "nok" | "na", obs?: string) => void;
 };
 
 function chamado<T>(v: unknown): T | null {
@@ -90,19 +187,32 @@ export function OsCampo({ os }: { os: Os | null | undefined }) {
   const definir = chamado<(sub: Sub, cats: Modelo[]) => void>(os.definirSub);
   const anexar = chamado<(cat: Modelo) => void>(os.anexarCheck);
   const ativos = problemas.filter((p) => p.ativo !== false);
-  const problema = ativos.find((p) => p.id === problemaId) || ativos.find((p) => (p.subs || []).some((s) => s.id === os.subproblema?.id));
-  const subs = (problema?.subs || []).filter((s) => s.ativo !== false).map((s) => ({ id: s.id, nome: s.nome, problema: problema?.nome || "" }));
-  const ligados = modelos.filter((m) => m.ativo !== false && os.subproblema?.id && (m.subproblemaIds || []).includes(os.subproblema.id));
+  const problema =
+    ativos.find((p) => p.id === problemaId) ||
+    ativos.find((p) => (p.subs || []).some((s) => s.id === os.subproblema?.id));
+  const subs = (problema?.subs || [])
+    .filter((s) => s.ativo !== false)
+    .map((s) => ({ id: s.id, nome: s.nome, problema: problema?.nome || "" }));
+  const ligados = modelos.filter(
+    (m) =>
+      m.ativo !== false &&
+      os.subproblema?.id &&
+      (m.subproblemaIds || []).includes(os.subproblema.id),
+  );
   const jaTem = (id: string) => checks.some((ch) => ch.checklistId === id);
 
   function aplicarSub(sub: Sub) {
     if (!definir) return;
-    const cats = modelos.filter((m) => m.ativo !== false && (m.subproblemaIds || []).includes(sub.id));
+    const cats = modelos.filter(
+      (m) => m.ativo !== false && (m.subproblemaIds || []).includes(sub.id),
+    );
     definir(sub, cats.length === 1 ? cats : []);
   }
   const obsCheck = chamado<(id: string, obs: string) => void>(os.obsDoCheck);
   const tirar = chamado<(id: string) => void>(os.tirarCheck);
-  const marcar = chamado<(ck: string, item: string, res: "ok" | "nok", obs?: string) => void>(os.marcarCheck);
+  const marcar = chamado<
+    (ck: string, item: string, res: "ok" | "nok" | "na", obs?: string) => void
+  >(os.marcarCheck);
 
   return (
     <div className="os-extra">
@@ -120,8 +230,15 @@ export function OsCampo({ os }: { os: Os | null | undefined }) {
       ) : emCampo && pausar ? (
         <div className="os-pausa">
           <strong>Pausar OS</strong>
-          <span className="os-mute">O técnico não faz check-in nem check-out enquanto a OS estiver pausada.</span>
-          <input className="field" value={motivo} placeholder="Motivo da pausa" onChange={(e) => setMotivo(e.target.value)} />
+          <span className="os-mute">
+            O técnico não faz check-in nem check-out enquanto a OS estiver pausada.
+          </span>
+          <input
+            className="field"
+            value={motivo}
+            placeholder="Motivo da pausa"
+            onChange={(e) => setMotivo(e.target.value)}
+          />
           <button
             type="button"
             className="btn-dark"
@@ -144,7 +261,8 @@ export function OsCampo({ os }: { os: Os | null | undefined }) {
             </a>
           </div>
           <p className="os-mute">
-            Escolha o problema e o subproblema. Se houver um checklist vinculado, ele entra sozinho. Se houver mais de um, escolha qual vai na OS.
+            Escolha o problema e o subproblema. Se houver um checklist vinculado, ele entra sozinho.
+            Se houver mais de um, escolha qual vai na OS.
           </p>
           {erro ? <div className="os-erro">{erro}</div> : null}
           {definir ? (
@@ -158,7 +276,9 @@ export function OsCampo({ os }: { os: Os | null | undefined }) {
                     setProblemaId(e.target.value);
                   }}
                 >
-                  <option value="">{ativos.length ? "Escolher problema…" : "Nenhum problema cadastrado"}</option>
+                  <option value="">
+                    {ativos.length ? "Escolher problema…" : "Nenhum problema cadastrado"}
+                  </option>
                   {ativos.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.nome}
@@ -170,13 +290,17 @@ export function OsCampo({ os }: { os: Os | null | undefined }) {
                 Subproblema
                 <select
                   className="field"
-                  value={subs.some((s) => s.id === os.subproblema?.id) ? os.subproblema?.id || "" : ""}
+                  value={
+                    subs.some((s) => s.id === os.subproblema?.id) ? os.subproblema?.id || "" : ""
+                  }
                   onChange={(e) => {
                     const sub = subs.find((s) => s.id === e.target.value);
                     if (sub) aplicarSub(sub);
                   }}
                 >
-                  <option value="">{problema ? "Escolher subproblema…" : "Escolha o problema antes"}</option>
+                  <option value="">
+                    {problema ? "Escolher subproblema…" : "Escolha o problema antes"}
+                  </option>
                   {subs.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.nome}
@@ -223,7 +347,10 @@ export function OsCampo({ os }: { os: Os | null | undefined }) {
             </button>
           ) : null}
           {os.subproblema?.nome && !ligados.length ? (
-            <div className="os-mute">Esse subproblema não tem checklist vinculado. Escolha um abaixo ou cadastre em Configurar.</div>
+            <div className="os-mute">
+              Esse subproblema não tem checklist vinculado. Escolha um abaixo ou cadastre em
+              Configurar.
+            </div>
           ) : null}
           {anexar ? (
             <label className="os-mute">
@@ -271,46 +398,81 @@ export function OsCampo({ os }: { os: Os | null | undefined }) {
                   onBlur={(e) => obsCheck?.(ch.id, e.target.value)}
                 />
               </label>
-              {(ch.itens || []).map((it) => (
-                <div key={it.id} className="os-item">
-                  <div className="os-head">
-                    <span>
-                      {it.rotulo}
-                      {it.obrigatorio === false ? <em className="os-mute"> · opcional</em> : null}
-                    </span>
-                    <span className="os-row">
-                      <button
-                        type="button"
-                        className={it.resultado === "ok" ? "os-pill os-on-ok" : "os-pill"}
-                        onClick={() => marcar?.(ch.id, it.id, "ok", it.obs || "")}
-                      >
-                        OK
-                      </button>
-                      <button
-                        type="button"
-                        className={it.resultado === "nok" ? "os-pill os-on-nok" : "os-pill"}
-                        onClick={() => marcar?.(ch.id, it.id, "nok", it.obs || "")}
-                      >
-                        NOK
-                      </button>
-                    </span>
-                  </div>
-                  <input
-                    className="field"
-                    key={it.id + ":" + (it.obs || "")}
-                    defaultValue={it.obs || ""}
-                    placeholder="Observação do item"
-                    onBlur={(e) => {
-                      if (it.resultado === "ok" || it.resultado === "nok") marcar?.(ch.id, it.id, it.resultado, e.target.value);
-                    }}
-                  />
-                </div>
-              ))}
+              {(ch.itens || [])
+                .filter((it) => ckAplica(it, os))
+                .map((it, n, lista) => {
+                  const ehCheck = (it.tipo || "check") === "check";
+                  const res = it.resultado;
+                  const novaSecao = it.secao && it.secao !== lista[n - 1]?.secao;
+                  return (
+                    <div key={it.id}>
+                      {novaSecao ? <div className="os-mute os-ck-sec">{it.secao}</div> : null}
+                      <div className="os-item">
+                        <div className="os-head">
+                          <span>
+                            {it.rotulo}
+                            {it.obrigatorio === false ? (
+                              <em className="os-mute"> · opcional</em>
+                            ) : null}
+                          </span>
+                          {ehCheck ? (
+                            <span className="os-row">
+                              <button
+                                type="button"
+                                className={res === "ok" ? "os-pill os-on-ok" : "os-pill"}
+                                onClick={() => marcar?.(ch.id, it.id, "ok", it.obs || "")}
+                              >
+                                OK
+                              </button>
+                              <button
+                                type="button"
+                                className={res === "nok" ? "os-pill os-on-nok" : "os-pill"}
+                                onClick={() => marcar?.(ch.id, it.id, "nok", it.obs || "")}
+                              >
+                                NOK
+                              </button>
+                              <button
+                                type="button"
+                                className={res === "na" ? "os-pill os-on-na" : "os-pill"}
+                                onClick={() => marcar?.(ch.id, it.id, "na", it.obs || "")}
+                              >
+                                N/A
+                              </button>
+                            </span>
+                          ) : null}
+                        </div>
+                        {ehCheck ? (
+                          <>
+                            <input
+                              className="field"
+                              key={it.id + ":" + (it.obs || "")}
+                              defaultValue={it.obs || ""}
+                              placeholder={
+                                res === "na" ? "Por que não se aplica? *" : "Observação do item"
+                              }
+                              onBlur={(e) => {
+                                if (res === "ok" || res === "nok" || res === "na")
+                                  marcar?.(ch.id, it.id, res, e.target.value);
+                              }}
+                            />
+                            {(it.fotos || []).length ? (
+                              <RespostaApp it={it} osId={String(os.id)} />
+                            ) : null}
+                          </>
+                        ) : (
+                          <>
+                            <RespostaApp it={it} osId={String(os.id)} />
+                            {it.obs ? <span className="os-mute">Obs.: {it.obs}</span> : null}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
             </div>
           ))}
         </div>
       ) : null}
-
     </div>
   );
 }

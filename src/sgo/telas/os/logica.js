@@ -57,6 +57,31 @@ export function montar(__EU) {
       "Outros",
     ],
     MON_SUB = ["Conectar monitoramento", "Desconectar monitoramento"];
+  /* Checklist · v27: mesma regra do servidor (worker.js · ckItemOk) e do app do técnico (regras.js) */
+  function ckItemDaOs(it) {
+    return Object.assign({}, it, { resultado: null, obs: "", valor: null, fotos: [] });
+  }
+  function ckAplica(it, c) {
+    return !(it && it.so === "monitorado" && !(c && ((c.moni && c.moni.conta) || c.tipo === "monit")));
+  }
+  function ckItemOk(it, c) {
+    if (!it || it.obrigatorio === false || !ckAplica(it, c)) return true;
+    var tipo = it.tipo || "check",
+      obs = String(it.obs || "").trim(),
+      nf = Array.isArray(it.fotos) ? it.fotos.length : 0;
+    if (tipo === "foto") return nf >= Math.max(1, Number(it.fotoMin) || 1);
+    if (tipo === "texto" || tipo === "escolha") return String(it.valor == null ? "" : it.valor).trim() !== "";
+    if (tipo === "numero") {
+      var n = parseFloat(String(it.valor == null ? "" : it.valor).replace(",", "."));
+      if (!isFinite(n)) return false;
+      var fora = (typeof it.min === "number" && n < it.min) || (typeof it.max === "number" && n > it.max);
+      return !fora || !!obs;
+    }
+    if (it.resultado === "ok") return true;
+    if (it.resultado === "na") return !!obs;
+    if (it.resultado === "nok") return !it.fotoSeNao || (!!obs && nf > 0);
+    return false;
+  }
   function tipoLabel(u) {
     if (u.tipo === "prev") return "Manuten\xE7\xE3o preventiva" + (u.sub ? " \xB7 " + u.sub : "");
     return u.tipo === "manut"
@@ -260,7 +285,47 @@ export function montar(__EU) {
       return +t.de === de && +t.para === para;
     });
   }
+  /* Acesso só "Ver": Quadro de OS segue at-os; a aba Agenda segue at-agenda. Administrador sempre usa. */
+  function soConsultaOs(tab) {
+    if (EU_ADMIN || !EU || !EU.permissoes_nivel) return false;
+    var n = EU.permissoes_nivel[tab === "agenda" ? "at-agenda" : "at-os"];
+    return n === "ver" || (!n && tab === "agenda" && EU.permissoes_nivel["at-os"] === "ver");
+  }
   class Component extends DCLogic {
+    soConsulta() {
+      return soConsultaOs(this.state && this.state.tab);
+    }
+    avisoConsulta() {
+      var e = this;
+      if (this.__avisouConsulta && Date.now() - this.__avisouConsulta < 3000) return;
+      this.__avisouConsulta = Date.now();
+      setTimeout(function () {
+        e.showToast("err", "Seu acesso aqui é só para ver. Peça ao administrador a liberação de uso.");
+      }, 0);
+    }
+    // Com acesso só "Ver", nenhuma alteração de OS passa (arrastar, botões, checklist…)
+    setState(p, cb) {
+      if (p && this.soConsulta()) {
+        var e = this;
+        if (typeof p === "function") {
+          var f = p;
+          p = function (s, pr) {
+            var r = f(s, pr);
+            if (r && r.cards && r.cards !== s.cards) {
+              e.avisoConsulta();
+              r = Object.assign({}, r);
+              delete r.cards;
+            }
+            return r;
+          };
+        } else if (p.cards && p.cards !== this.state.cards) {
+          this.avisoConsulta();
+          p = Object.assign({}, p);
+          delete p.cards;
+        }
+      }
+      return super.setState(p, cb);
+    }
     constructor(e) {
       (super(e),
         (this.state = {
@@ -1737,7 +1802,7 @@ export function montar(__EU) {
           isPending: I,
           pendingTo: I ? STAGES[e.pending.to].name : "",
           adminPending: I && r,
-          drag: I ? "false" : "true",
+          drag: I || a.soConsulta() ? "false" : "true",
           cls:
             "card" +
             (e.stage === LAST ? " card-done" : "") +
@@ -1796,6 +1861,11 @@ export function montar(__EU) {
             a.setState({ openId: e.id });
           },
           onDragStart: function (S) {
+            if (a.soConsulta()) {
+              S.preventDefault();
+              a.avisoConsulta();
+              return;
+            }
             a.dragId = e.id;
             try {
               ((S.dataTransfer.effectAllowed = "move"), S.dataTransfer.setData("text/plain", e.id));
@@ -1832,15 +1902,7 @@ export function montar(__EU) {
             return c && c.id && !ja[c.id];
           })
           .map(function (cat) {
-            var itens = (cat.itens || []).map(function (it) {
-              return {
-                id: it.id,
-                rotulo: it.rotulo,
-                obrigatorio: it.obrigatorio !== false,
-                resultado: null,
-                obs: "",
-              };
-            });
+            var itens = (cat.itens || []).map(ckItemDaOs);
             return {
               id: "ck" + Math.random().toString(36).slice(2, 10),
               checklistId: cat.id,
@@ -1879,7 +1941,7 @@ export function montar(__EU) {
           var feito =
             (ch.itens || []).length > 0 &&
             (ch.itens || []).every(function (it) {
-              return it.obrigatorio === false || it.resultado === "ok" || it.resultado === "nok";
+              return ckItemOk(it, r);
             }) &&
             texto.trim();
           return Object.assign({}, ch, { obs: texto, status: feito ? "feito" : "pendente" });
@@ -1981,15 +2043,7 @@ export function montar(__EU) {
         return;
       }
       var itens = (cat.itens || [])
-        .map(function (it) {
-          return {
-            id: it.id,
-            rotulo: it.rotulo,
-            obrigatorio: it.obrigatorio !== false,
-            resultado: null,
-            obs: "",
-          };
-        })
+        .map(ckItemDaOs)
         .filter(function (it) {
           return it.rotulo;
         });
@@ -2035,7 +2089,7 @@ export function montar(__EU) {
       });
     }
     marcarCheck(id, ckId, itemId, resultado, obs) {
-      if (resultado !== "ok" && resultado !== "nok") return;
+      if (resultado !== "ok" && resultado !== "nok" && resultado !== "na") return;
       var quem = (EU && EU.nome) || "Assistência";
       this.patch(id, function (r) {
         var nome = "",
@@ -2054,7 +2108,7 @@ export function montar(__EU) {
           var feito =
             itens.length > 0 &&
             itens.every(function (it) {
-              return it.obrigatorio === false || it.resultado === "ok" || it.resultado === "nok";
+              return ckItemOk(it, r);
             }) &&
             String(ch.obs || "").trim();
           virou = feito && ch.status !== "feito";
@@ -2076,8 +2130,9 @@ export function montar(__EU) {
         o = this.isAdmin(),
         r = (this.state.q || "").trim().toLowerCase(),
         s = this.state.tipoF,
+        soMoni = !!this.state.soMoni,
         d = this.state.cards.filter(function (t) {
-          return s !== "all" && t.tipo !== s
+          return (s !== "all" && t.tipo !== s) || (soMoni && !(t.moni && t.moni.conta))
             ? !1
             : r
               ? (t.num + " " + t.cliente + " " + t.cidade + " " + t.servico + " " + tipoLabel(t))
@@ -3473,6 +3528,10 @@ export function montar(__EU) {
           e.setState({ vdone: null });
         },
         tipoFilters: Ue,
+        soMoni: !!e.state.soMoni,
+        toggleSoMoni: function () {
+          e.setState({ soMoni: !e.state.soMoni });
+        },
         closeAddx: function () {
           e.setState({ addx: null });
         },
@@ -3487,6 +3546,6 @@ export function montar(__EU) {
   }
   return {
     Component: Component,
-    cfg: { colecao: "os", chave: "cards", local: ["role", "eqFilter", "tipoF"] },
+    cfg: { colecao: "os", chave: "cards", local: ["role", "eqFilter", "tipoF", "soMoni"] },
   };
 }

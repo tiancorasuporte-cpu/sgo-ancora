@@ -2,18 +2,152 @@ import { useEffect, useMemo, useState } from "react";
 
 import { apiDc } from "@/sgo/lib/dc";
 
-type Item = { id: string; rotulo: string; obrigatorio: boolean };
+type TipoItem = "check" | "foto" | "numero" | "texto" | "escolha";
+type Item = {
+  id: string;
+  rotulo: string;
+  obrigatorio: boolean;
+  tipo?: TipoItem;
+  secao?: string;
+  dica?: string;
+  so?: "monitorado";
+  fotoSeNao?: boolean;
+  fotoMin?: number;
+  min?: number | string;
+  max?: number | string;
+  unidade?: string;
+  opcoes?: string[] | string;
+};
 type Sub = { id: string; nome: string; ativo: boolean };
 type Problema = { id: string; nome: string; ativo: boolean; subs: Sub[] };
 type Modelo = { id: string; nome: string; ativo: boolean; subproblemaIds: string[]; itens: Item[] };
+
+const TIPOS: { v: TipoItem; label: string }[] = [
+  { v: "check", label: "Sim / Não / Não se aplica" },
+  { v: "foto", label: "Foto obrigatória" },
+  { v: "numero", label: "Número (com faixa)" },
+  { v: "texto", label: "Texto curto" },
+  { v: "escolha", label: "Escolha de uma lista" },
+];
+
+const novoItem = (secao?: string): Item => ({
+  id: "i" + Math.random().toString(36).slice(2, 8),
+  rotulo: "",
+  obrigatorio: true,
+  tipo: "check",
+  secao: secao || "",
+});
 
 const vazio = (): Modelo => ({
   id: "",
   nome: "",
   ativo: true,
   subproblemaIds: [],
-  itens: [{ id: "i" + Math.random().toString(36).slice(2, 8), rotulo: "", obrigatorio: true }],
+  itens: [novoItem()],
 });
+
+/** Opções de cada tipo de item (seção, dica, foto mínima, faixa, lista, condição). */
+function OpcoesItem({ it, mudar }: { it: Item; mudar: (p: Partial<Item>) => void }) {
+  const tipo = it.tipo || "check";
+  const opcoesTexto = Array.isArray(it.opcoes) ? it.opcoes.join(", ") : it.opcoes || "";
+  return (
+    <div className="ck-opcoes">
+      <label className="os-mute">
+        Seção
+        <input
+          className="field"
+          value={it.secao || ""}
+          placeholder="Ex.: Chegada, Instalação, Testes, Saída"
+          onChange={(e) => mudar({ secao: e.target.value })}
+        />
+      </label>
+      <label className="os-mute">
+        Dica para o técnico
+        <input
+          className="field"
+          value={it.dica || ""}
+          placeholder="Opcional"
+          onChange={(e) => mudar({ dica: e.target.value })}
+        />
+      </label>
+      {tipo === "foto" ? (
+        <label className="os-mute">
+          Fotos no mínimo
+          <input
+            className="field"
+            type="number"
+            min={1}
+            max={20}
+            value={it.fotoMin || 1}
+            onChange={(e) => mudar({ fotoMin: Math.max(1, parseInt(e.target.value, 10) || 1) })}
+          />
+        </label>
+      ) : null}
+      {tipo === "numero" ? (
+        <>
+          <label className="os-mute">
+            Mínimo
+            <input
+              className="field"
+              inputMode="decimal"
+              value={it.min ?? ""}
+              placeholder="Sem mínimo"
+              onChange={(e) => mudar({ min: e.target.value })}
+            />
+          </label>
+          <label className="os-mute">
+            Máximo
+            <input
+              className="field"
+              inputMode="decimal"
+              value={it.max ?? ""}
+              placeholder="Sem máximo"
+              onChange={(e) => mudar({ max: e.target.value })}
+            />
+          </label>
+          <label className="os-mute">
+            Unidade
+            <input
+              className="field"
+              value={it.unidade || ""}
+              placeholder="V, kV, dias…"
+              onChange={(e) => mudar({ unidade: e.target.value })}
+            />
+          </label>
+        </>
+      ) : null}
+      {tipo === "escolha" ? (
+        <label className="os-mute ck-largo">
+          Opções (separadas por vírgula)
+          <input
+            className="field"
+            value={opcoesTexto}
+            placeholder="Ex.: Equipamento com defeito, Cabo, Energia, Configuração"
+            onChange={(e) => mudar({ opcoes: e.target.value })}
+          />
+        </label>
+      ) : null}
+      {tipo === "check" ? (
+        <label className="chk">
+          <input
+            type="checkbox"
+            checked={!!it.fotoSeNao}
+            onChange={(e) => mudar({ fotoSeNao: e.target.checked })}
+          />
+          Se marcar “Não”, exige foto e motivo
+        </label>
+      ) : null}
+      <label className="chk">
+        <input
+          type="checkbox"
+          checked={it.so === "monitorado"}
+          onChange={(e) => mudar({ so: e.target.checked ? "monitorado" : undefined })}
+        />
+        Só aparece se o cliente for monitorado
+      </label>
+    </div>
+  );
+}
 
 export function ChecklistConfig() {
   const [problemas, setProblemas] = useState<Problema[]>([]);
@@ -44,7 +178,11 @@ export function ChecklistConfig() {
   }, []);
 
   const atual = problemas.find((p) => p.id === problemaId) || problemas[0];
-  const subs = useMemo(() => problemas.flatMap((p) => p.subs.map((s) => ({ ...s, problema: p.nome, problemaId: p.id }))), [problemas]);
+  const subs = useMemo(
+    () =>
+      problemas.flatMap((p) => p.subs.map((s) => ({ ...s, problema: p.nome, problemaId: p.id }))),
+    [problemas],
+  );
   const achados = subs.filter((s) => {
     const q = busca.trim().toLowerCase();
     if (!q) return true;
@@ -78,7 +216,10 @@ export function ChecklistConfig() {
         <div>
           <div className="ck-kicker">Assistência técnica</div>
           <h1>Checklists</h1>
-          <p>Crie o problema, os subproblemas e o checklist vinculado. Na OS, cada checklist pede uma observação.</p>
+          <p>
+            Crie o problema, os subproblemas e o checklist vinculado. Na OS, cada checklist pede uma
+            observação.
+          </p>
         </div>
         <a className="btn-ghost" href="/assistencia/os">
           Voltar ao quadro
@@ -104,11 +245,13 @@ export function ChecklistConfig() {
               onClick={() => {
                 const nome = nomeProblema.trim();
                 if (!nome) return;
-                void enviar({ acao: "problema", id: editProblema || undefined, nome }).then((ok) => {
-                  if (!ok) return;
-                  setNomeProblema("");
-                  setEditProblema(null);
-                });
+                void enviar({ acao: "problema", id: editProblema || undefined, nome }).then(
+                  (ok) => {
+                    if (!ok) return;
+                    setNomeProblema("");
+                    setEditProblema(null);
+                  },
+                );
               }}
             >
               {editProblema ? "Salvar" : "Adicionar"}
@@ -118,7 +261,9 @@ export function ChecklistConfig() {
             <div key={p.id} className={atual?.id === p.id ? "ck-item ck-item-on" : "ck-item"}>
               <button type="button" className="ck-nome" onClick={() => setProblemaId(p.id)}>
                 <strong>{p.nome}</strong>
-                <span className="os-mute">{p.ativo ? "Ativo" : "Inativo"} · {p.subs.length} subproblema(s)</span>
+                <span className="os-mute">
+                  {p.ativo ? "Ativo" : "Inativo"} · {p.subs.length} subproblema(s)
+                </span>
               </button>
               <button
                 type="button"
@@ -130,7 +275,14 @@ export function ChecklistConfig() {
               >
                 Editar
               </button>
-              <button type="button" className="btn-ghost os-mini" disabled={ocupado} onClick={() => void enviar({ acao: "ativo", tipo: "problema", id: p.id, ativo: !p.ativo })}>
+              <button
+                type="button"
+                className="btn-ghost os-mini"
+                disabled={ocupado}
+                onClick={() =>
+                  void enviar({ acao: "ativo", tipo: "problema", id: p.id, ativo: !p.ativo })
+                }
+              >
                 {p.ativo ? "Desativar" : "Ativar"}
               </button>
             </div>
@@ -139,7 +291,12 @@ export function ChecklistConfig() {
             <div className="ck-subs">
               <h3>Subproblemas de {atual.nome}</h3>
               <div className="ck-linha">
-                <input className="field" value={nomeSub} placeholder="Ex.: manutenção de cerca" onChange={(e) => setNomeSub(e.target.value)} />
+                <input
+                  className="field"
+                  value={nomeSub}
+                  placeholder="Ex.: manutenção de cerca"
+                  onChange={(e) => setNomeSub(e.target.value)}
+                />
                 <button
                   type="button"
                   className="btn-dark"
@@ -147,7 +304,12 @@ export function ChecklistConfig() {
                   onClick={() => {
                     const nome = nomeSub.trim();
                     if (!nome) return;
-                    void enviar({ acao: "subproblema", id: editSub || undefined, problemaId: atual.id, nome }).then((ok) => {
+                    void enviar({
+                      acao: "subproblema",
+                      id: editSub || undefined,
+                      problemaId: atual.id,
+                      nome,
+                    }).then((ok) => {
                       if (!ok) return;
                       setNomeSub("");
                       setEditSub(null);
@@ -157,7 +319,9 @@ export function ChecklistConfig() {
                   {editSub ? "Salvar" : "Adicionar"}
                 </button>
               </div>
-              {atual.subs.length === 0 ? <p className="os-mute">Nenhum subproblema ainda.</p> : null}
+              {atual.subs.length === 0 ? (
+                <p className="os-mute">Nenhum subproblema ainda.</p>
+              ) : null}
               {atual.subs.map((s) => (
                 <div key={s.id} className="ck-item">
                   <div className="ck-nome">
@@ -175,7 +339,14 @@ export function ChecklistConfig() {
                   >
                     Editar
                   </button>
-                  <button type="button" className="btn-ghost os-mini" disabled={ocupado} onClick={() => void enviar({ acao: "ativo", tipo: "problema", id: s.id, ativo: !s.ativo })}>
+                  <button
+                    type="button"
+                    className="btn-ghost os-mini"
+                    disabled={ocupado}
+                    onClick={() =>
+                      void enviar({ acao: "ativo", tipo: "problema", id: s.id, ativo: !s.ativo })
+                    }
+                  >
                     {s.ativo ? "Desativar" : "Ativar"}
                   </button>
                 </div>
@@ -191,64 +362,150 @@ export function ChecklistConfig() {
               Novo
             </button>
           </div>
-          <p className="os-mute">Itens com OK / Não OK. A observação é preenchida na OS e no aplicativo, em cada checklist.</p>
+          <p className="os-mute">
+            Cada item pode ser Sim/Não, foto obrigatória, número com faixa, texto ou escolha. O
+            técnico preenche no aplicativo e só faz o check-out com os obrigatórios prontos. A
+            observação geral é preenchida em cada checklist.
+          </p>
           <label className="os-mute">
             Nome do checklist
-            <input className="field" value={form.nome} placeholder="Nome do checklist" onChange={(e) => setForm({ ...form, nome: e.target.value })} />
+            <input
+              className="field"
+              value={form.nome}
+              placeholder="Nome do checklist"
+              onChange={(e) => setForm({ ...form, nome: e.target.value })}
+            />
           </label>
           <label className="os-mute">
             Subproblemas vinculados
-            <input className="field" value={busca} placeholder="Buscar subproblema para vincular…" onChange={(e) => setBusca(e.target.value)} />
+            <input
+              className="field"
+              value={busca}
+              placeholder="Buscar subproblema para vincular…"
+              onChange={(e) => setBusca(e.target.value)}
+            />
           </label>
           <div className="ck-vinc">
             {form.subproblemaIds.map((id) => {
               const s = subs.find((x) => x.id === id);
               return (
-                <button key={id} type="button" className="chip chip-ok" onClick={() => setForm({ ...form, subproblemaIds: form.subproblemaIds.filter((x) => x !== id) })}>
+                <button
+                  key={id}
+                  type="button"
+                  className="chip chip-ok"
+                  onClick={() =>
+                    setForm({
+                      ...form,
+                      subproblemaIds: form.subproblemaIds.filter((x) => x !== id),
+                    })
+                  }
+                >
                   {(s ? s.problema + " · " + s.nome : id) + " ×"}
                 </button>
               );
             })}
           </div>
           <div className="ck-busca">
-            {achados.filter((s) => !form.subproblemaIds.includes(s.id)).slice(0, 8).map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                className="btn-ghost"
-                onClick={() => setForm({ ...form, subproblemaIds: [...form.subproblemaIds, s.id] })}
-              >
-                {s.problema} · {s.nome}
-              </button>
-            ))}
+            {achados
+              .filter((s) => !form.subproblemaIds.includes(s.id))
+              .slice(0, 8)
+              .map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() =>
+                    setForm({ ...form, subproblemaIds: [...form.subproblemaIds, s.id] })
+                  }
+                >
+                  {s.problema} · {s.nome}
+                </button>
+              ))}
           </div>
           <div className="os-mute">Itens</div>
-          {form.itens.map((it, i) => (
-            <div key={it.id} className="ck-linha">
-              <input
-                className="field"
-                value={it.rotulo}
-                placeholder={"Item " + (i + 1)}
-                onChange={(e) => setForm({ ...form, itens: form.itens.map((x, n) => (n === i ? { ...x, rotulo: e.target.value } : x)) })}
-              />
-              <label className="chk">
-                <input
-                  type="checkbox"
-                  checked={it.obrigatorio}
-                  onChange={(e) => setForm({ ...form, itens: form.itens.map((x, n) => (n === i ? { ...x, obrigatorio: e.target.checked } : x)) })}
-                />
-                Obrigatório
-              </label>
-              <button type="button" className="btn-ghost os-mini" onClick={() => setForm({ ...form, itens: form.itens.filter((_, n) => n !== i) })}>
-                ×
-              </button>
-            </div>
-          ))}
+          {form.itens.map((it, i) => {
+            const mudar = (p: Partial<Item>) =>
+              setForm({ ...form, itens: form.itens.map((x, n) => (n === i ? { ...x, ...p } : x)) });
+            const mover = (d: number) => {
+              const j = i + d;
+              if (j < 0 || j >= form.itens.length) return;
+              const lista = form.itens.slice();
+              [lista[i], lista[j]] = [lista[j]!, lista[i]!];
+              setForm({ ...form, itens: lista });
+            };
+            return (
+              <div key={it.id} className="ck-item-ed">
+                <div className="ck-linha">
+                  <input
+                    className="field ck-rot"
+                    value={it.rotulo}
+                    placeholder={"Item " + (i + 1)}
+                    aria-label={"Texto do item " + (i + 1)}
+                    onChange={(e) => mudar({ rotulo: e.target.value })}
+                  />
+                  <select
+                    className="field ck-tipo"
+                    value={it.tipo || "check"}
+                    aria-label={"Tipo do item " + (i + 1)}
+                    onChange={(e) => mudar({ tipo: e.target.value as TipoItem })}
+                  >
+                    {TIPOS.map((t) => (
+                      <option key={t.v} value={t.v}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                  <label className="chk">
+                    <input
+                      type="checkbox"
+                      checked={it.obrigatorio}
+                      onChange={(e) => mudar({ obrigatorio: e.target.checked })}
+                    />
+                    Obrigatório
+                  </label>
+                  <button
+                    type="button"
+                    className="btn-ghost os-mini"
+                    aria-label="Subir item"
+                    disabled={i === 0}
+                    onClick={() => mover(-1)}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost os-mini"
+                    aria-label="Descer item"
+                    disabled={i === form.itens.length - 1}
+                    onClick={() => mover(1)}
+                  >
+                    ↓
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost os-mini"
+                    aria-label="Remover item"
+                    onClick={() =>
+                      setForm({ ...form, itens: form.itens.filter((_, n) => n !== i) })
+                    }
+                  >
+                    ×
+                  </button>
+                </div>
+                <OpcoesItem it={it} mudar={mudar} />
+              </div>
+            );
+          })}
           <div className="ck-linha">
             <button
               type="button"
               className="btn-ghost"
-              onClick={() => setForm({ ...form, itens: [...form.itens, { id: "i" + Math.random().toString(36).slice(2, 8), rotulo: "", obrigatorio: true }] })}
+              onClick={() =>
+                setForm({
+                  ...form,
+                  itens: [...form.itens, novoItem(form.itens[form.itens.length - 1]?.secao)],
+                })
+              }
             >
               + Item
             </button>
@@ -273,11 +530,17 @@ export function ChecklistConfig() {
           </div>
           <div className="ck-lista">
             {checklists.map((c) => (
-              <button key={c.id} type="button" className="ck-item" onClick={() => setForm({ ...c, itens: c.itens.map((it) => ({ ...it })) })}>
+              <button
+                key={c.id}
+                type="button"
+                className="ck-item"
+                onClick={() => setForm({ ...c, itens: c.itens.map((it) => ({ ...it })) })}
+              >
                 <div className="ck-nome">
                   <strong>{c.nome}</strong>
                   <span className="os-mute">
-                    {c.ativo ? "Ativo" : "Inativo"} · {c.itens.length} item(ns) · {c.subproblemaIds.length} vínculo(s)
+                    {c.ativo ? "Ativo" : "Inativo"} · {c.itens.length} item(ns) ·{" "}
+                    {c.subproblemaIds.length} vínculo(s)
                   </span>
                 </div>
               </button>

@@ -145,14 +145,26 @@ async function carregarPermissoesUsuario(env, u) {
   for (const r of results) {
     const id = r.item_id;
     if (!id || id === "usuarios") continue;
-    const n = r.nivel === "ver" ? "ver" : "usar";
+    const n = nivelLimpo(id, r.nivel);
     if (nivel[id] === "usar") continue;
     nivel[id] = n;
   }
   if (u.vendedor) ["com-crm", "com-leads", "com-orc"].forEach((x) => { nivel[x] = "usar"; });
   if (u.comprador) nivel["op-compras"] = "usar";
+  // Checklists: a página e a API já valem para quem tem o Quadro de OS; o menu segue a mesma regra
+  if (nivel["at-os"] && !nivel["at-check"]) nivel["at-check"] = nivel["at-os"];
   const ids = Object.keys(nivel);
   return { ids, nivel, detalhe: ids.map((id) => ({ id, nivel: nivel[id] })) };
+}
+/* Nível de acesso: "usar", "ver" ou "proprio" (só o dele · Comissões e Relatórios comerciais) */
+var PERM_PROPRIO = ["com-comissoes", "com-crm-rel"];
+function nivelLimpo(item, n) {
+  if (n === "ver") return "ver";
+  if (n === "proprio") return PERM_PROPRIO.includes(String(item)) ? "proprio" : "ver";
+  return "usar";
+}
+function soProprio(u, item) {
+  return !!u && !ehAdmin(u) && (u.permissoes_nivel || {})[item] === "proprio";
 }
 function podeVer(u, item) {
   if (!u) return false;
@@ -322,7 +334,7 @@ async function carregar(env) {
   const perm = /* @__PURE__ */ new Map();
   for (const p of psRows) {
     if (!perm.has(p.usuario_id)) perm.set(p.usuario_id, []);
-    perm.get(p.usuario_id).push({ id: p.item_id, nivel: p.nivel === "ver" ? "ver" : "usar" });
+    perm.get(p.usuario_id).push({ id: p.item_id, nivel: nivelLimpo(p.item_id, p.nivel) });
   }
   let veiculos = [];
   let links = [];
@@ -414,7 +426,7 @@ function limparPermissoesEntrada(raw) {
     }
     const id = String(item.id || item.item_id || "").trim();
     if (!id) continue;
-    const n = item.nivel === "ver" ? "ver" : "usar";
+    const n = nivelLimpo(id, item.nivel);
     if (out.get(id) === "usar") continue;
     out.set(id, n);
   }
@@ -539,7 +551,7 @@ async function gravarPermissoes(env, id, detalhe) {
   const visto = new Set();
   for (const p of detalhe || []) {
     const item = typeof p === "string" ? p : p.id;
-    const nivel = typeof p === "string" ? "usar" : p.nivel === "ver" ? "ver" : "usar";
+    const nivel = typeof p === "string" ? "usar" : nivelLimpo(item, p.nivel);
     if (!validos.has(item) || item === "usuarios" || visto.has(item)) continue;
     visto.add(item);
     ops.push(env.DB.prepare("INSERT INTO usuario_permissoes (usuario_id, item_id, nivel) VALUES (?, ?, ?)").bind(id, item, nivel));
@@ -842,8 +854,10 @@ function detalheHistorico(d, row) {
       obs: txt(ch.obs, 2000),
       itens: (Array.isArray(ch.itens) ? ch.itens : []).slice(0, 40).map((it) => ({
         rotulo: txt(it.rotulo, 200),
-        resultado: it.resultado === "ok" || it.resultado === "nok" ? it.resultado : "",
-        obs: txt(it.obs, 500)
+        resultado: it.resultado === "ok" || it.resultado === "nok" || it.resultado === "na" ? it.resultado : "",
+        obs: txt(it.obs, 500),
+        valor: it.valor == null ? "" : txt(String(it.valor) + (it.unidade ? " " + it.unidade : ""), 220),
+        fotos: (Array.isArray(it.fotos) ? it.fotos : []).map(String).filter((f) => /^[a-z0-9-]{8,40}$/i.test(f)).slice(0, 30).map((f) => "/api/fotos/" + encodeURIComponent(String(row.id || d.id || "")) + "/" + f + ".jpg")
       }))
     })),
     hist: (Array.isArray(d.hist) ? d.hist : []).slice(-40).map((h) => ({ quando: txt(h.quando, 40), quem: txt(h.quem, 80), acao: txt(h.acao, 300) }))
@@ -945,14 +959,89 @@ function idCurto(v, prefixo) {
   const s = String(v || "");
   return /^[A-Za-z0-9_-]{2,40}$/.test(s) ? s : (prefixo + Math.random().toString(36).slice(2, 10));
 }
+/* Item de modelo de checklist · v27
+ * tipo: "check" (Sim / Não / Não se aplica), "foto" (fotoMin), "numero" (min, max, unidade),
+ * "texto" ou "escolha" (opcoes). Extras: secao, dica, so: "monitorado", fotoSeNao (no "check").
+ * Itens antigos (sem tipo) continuam como "check". */
+var CK_TIPOS = ["check", "foto", "numero", "texto", "escolha"];
+function limpaItemModelo(it, id) {
+  it = it || {};
+  const tipo = CK_TIPOS.includes(it.tipo) ? it.tipo : "check";
+  const o = { id, rotulo: txt(it.rotulo, 200), obrigatorio: it.obrigatorio !== false, tipo };
+  const secao = txt(it.secao, 60);
+  if (secao) o.secao = secao;
+  const dica = txt(it.dica, 200);
+  if (dica) o.dica = dica;
+  if (it.so === "monitorado") o.so = "monitorado";
+  if (tipo === "check" && it.fotoSeNao) o.fotoSeNao = true;
+  if (tipo === "foto") o.fotoMin = Math.min(20, Math.max(1, parseInt(it.fotoMin, 10) || 1));
+  if (tipo === "numero") {
+    const n = (v) => (v === null || v === undefined || String(v).trim() === "" ? null : Number(String(v).replace(",", ".")));
+    const mn = n(it.min), mx = n(it.max);
+    if (mn !== null && isFinite(mn)) o.min = mn;
+    if (mx !== null && isFinite(mx)) o.max = mx;
+    const un = txt(it.unidade, 12);
+    if (un) o.unidade = un;
+  }
+  if (tipo === "escolha") {
+    const ops = (Array.isArray(it.opcoes) ? it.opcoes : String(it.opcoes || "").split(/[;,\n]/)).map((x) => txt(x, 60)).filter(Boolean).slice(0, 12);
+    if (ops.length >= 2) o.opcoes = ops;
+    else o.tipo = "texto";
+  }
+  return o;
+}
+/* Modelo piloto "Instalação de CFTV" · criado uma vez só (marca na auditoria).
+ * Se alguém apagar ou mudar o modelo depois, ele não volta sozinho. */
+var CK_PILOTO_OK = false;
+var CK_PILOTO_MARCA = "Modelo piloto criado: Instalação de CFTV";
+async function criarPilotoCftv(env, agora) {
+  const feito = await env.DB.prepare("SELECT 1 AS x FROM auditoria WHERE colecao = 'os' AND doc_id = 'checklists' AND acao = ? LIMIT 1").bind(CK_PILOTO_MARCA).first();
+  if (feito) return;
+  // subproblema "Instalação de CFTV" dentro de "Instalação" (se esse problema existir)
+  const pai = await env.DB.prepare("SELECT id FROM sgo_problemas WHERE pai_id IS NULL AND (id = 'pb-instalacao' OR lower(nome) = 'instalação') ORDER BY (id = 'pb-instalacao') DESC LIMIT 1").first();
+  let subs = [];
+  if (pai) {
+    const sub = await env.DB.prepare("SELECT id FROM sgo_problemas WHERE pai_id = ? AND lower(nome) = 'instalação de cftv' LIMIT 1").bind(pai.id).first();
+    if (sub) subs = [sub.id];
+    else {
+      const n = await env.DB.prepare("SELECT COUNT(*)::int AS n FROM sgo_problemas WHERE pai_id = ?").bind(pai.id).first();
+      await env.DB.prepare("INSERT INTO sgo_problemas (id, nome, pai_id, ativo, ordem, atualizado_em) VALUES (?,?,?,1,?,?)").bind("sp-inst-cftv", "Instalação de CFTV", pai.id, Number(n && n.n) + 1, agora).run();
+      subs = ["sp-inst-cftv"];
+    }
+  }
+  const F = (id, secao, rotulo, extra) => Object.assign({ id, secao, rotulo, obrigatorio: true, tipo: "foto", fotoMin: 1 }, extra || {});
+  const C = (id, secao, rotulo, extra) => Object.assign({ id, secao, rotulo, obrigatorio: true, tipo: "check" }, extra || {});
+  const itens = [
+    F("c01", "Chegada", "Fachada ou entrada do local", { dica: "Mostra que a equipe esteve no endereço." }),
+    F("c02", "Instalação", "DVR/NVR instalado e organizado"),
+    F("c03", "Instalação", "Etiqueta do DVR/NVR (modelo e nº de série)"),
+    { id: "c04", secao: "Instalação", rotulo: "Nº de série do DVR/NVR", obrigatorio: true, tipo: "texto" },
+    F("c05", "Instalação", "Câmeras instaladas", { dica: "Tire uma foto de cada câmera." }),
+    F("c06", "Instalação", "Fonte ou nobreak"),
+    F("c07", "Instalação", "Caixa de passagem com os conectores protegidos"),
+    C("c08", "Instalação", "Cabos etiquetados", { fotoSeNao: true }),
+    F("c09", "Testes", "Tela com todas as câmeras ao vivo"),
+    F("c10", "Testes", "Gravação reproduzindo com data e hora certas"),
+    { id: "c11", secao: "Testes", rotulo: "Dias de gravação estimados", obrigatorio: true, tipo: "numero", min: 7, unidade: "dias", dica: "Abaixo de 7 dias, explique na observação." },
+    C("c12", "Testes", "Senha padrão do equipamento trocada", { dica: "Não escreva a senha aqui." }),
+    C("c13", "Testes", "Acesso pelo celular configurado com o cliente"),
+    C("c14", "Saída", "Funcionamento mostrado ao cliente"),
+    C("c15", "Saída", "Local limpo e organizado"),
+    F("c16", "Saída", "Serviço pronto")
+  ].map((it) => limpaItemModelo(it, it.id));
+  const ja = await env.DB.prepare("SELECT id FROM sgo_checklists WHERE id = ?").bind("ck-cftv-inst").first();
+  if (!ja) {
+    const n = await env.DB.prepare("SELECT COUNT(*)::int AS n FROM sgo_checklists").first();
+    await env.DB.prepare("INSERT INTO sgo_checklists (id, nome, ativo, ordem, itens, subproblema_ids, atualizado_em) VALUES (?,?,1,?,?,?,?)").bind("ck-cftv-inst", "Instalação de CFTV", Number(n && n.n) + 1, JSON.stringify(itens), JSON.stringify(subs), agora).run();
+  }
+  await env.DB.prepare("INSERT INTO auditoria (quando, email, colecao, doc_id, num, acao) VALUES (?,?,?,?,?,?)").bind(agora, "sistema", "os", "checklists", null, CK_PILOTO_MARCA).run();
+}
+/* Item do modelo -> item da OS (com as respostas vazias) */
+function ckItemDaOs(it) {
+  return Object.assign(limpaItemModelo(it, txt(it && it.id, 40) || ("i" + Math.random().toString(36).slice(2, 8))), { resultado: null, obs: "", valor: null, fotos: [] });
+}
 function instanciaChecklist(cat) {
-  const itens = (Array.isArray(cat.itens) ? cat.itens : []).slice(0, 40).map((it) => ({
-    id: txt(it.id, 40) || ("i" + Math.random().toString(36).slice(2, 8)),
-    rotulo: txt(it.rotulo, 200),
-    obrigatorio: it.obrigatorio !== false,
-    resultado: null,
-    obs: ""
-  })).filter((it) => it.rotulo);
+  const itens = (Array.isArray(cat.itens) ? cat.itens : []).slice(0, 40).map(ckItemDaOs).filter((it) => it.rotulo);
   const nome = txt(cat.nome, 120);
   if (!nome || !itens.length) return null;
   return { id: "ck" + Math.random().toString(36).slice(2, 10), checklistId: String(cat.id), nome, status: "pendente", obs: "", itens };
@@ -1004,6 +1093,9 @@ async function garantirChecklists(env) {
     await env.DB.prepare("INSERT INTO sgo_problemas (id, nome, pai_id, ativo, ordem, atualizado_em) VALUES (?,?,?,1,?,?)").bind("sp-cerca", "Manutenção de cerca", "pb-manutencao", 1, agora).run();
     await env.DB.prepare("UPDATE sgo_checklists SET subproblema_ids = ? WHERE id = ? AND (subproblema_ids IS NULL OR subproblema_ids = '' OR subproblema_ids = '[]')").bind(JSON.stringify(["sp-cerca"]), "ck-manutencao").run();
   }
+  if (!CK_PILOTO_OK) {
+    try { await criarPilotoCftv(env, agora); CK_PILOTO_OK = true; } catch { /* tenta de novo na próxima carga */ }
+  }
   try {
     const ja = await env.DB.prepare("SELECT id FROM menu_itens WHERE id = ?").bind("at-check").first();
     if (!ja) {
@@ -1026,11 +1118,7 @@ function modeloChecklist(r) {
     ativo: Number(r.ativo) !== 0,
     ordem: Number(r.ordem) || 0,
     subproblemaIds: (Array.isArray(subs) ? subs : []).map((id) => String(id)),
-    itens: (Array.isArray(itens) ? itens : []).map((it) => ({
-      id: String(it.id || ""),
-      rotulo: String(it.rotulo || ""),
-      obrigatorio: it.obrigatorio !== false
-    })).filter((it) => it.rotulo)
+    itens: (Array.isArray(itens) ? itens : []).map((it) => limpaItemModelo(it, String(it && it.id || ""))).filter((it) => it.rotulo)
   };
 }
 async function listarModelosChecklist(env, soAtivos) {
@@ -1075,11 +1163,7 @@ async function rotaChecklists(request, env, u) {
   for (const c of lista) {
     const nome = txt(c && c.nome, 120);
     if (!nome) return json({ erro: "Todo checklist precisa de um nome." }, 400);
-    const itens = (Array.isArray(c.itens) ? c.itens : []).slice(0, 40).map((it) => ({
-      id: /^[A-Za-z0-9_-]{1,40}$/.test(String(it && it.id || "")) ? String(it.id) : ("i" + Math.random().toString(36).slice(2, 10)),
-      rotulo: txt(it && it.rotulo, 200),
-      obrigatorio: !(it && it.obrigatorio === false)
-    })).filter((it) => it.rotulo);
+    const itens = (Array.isArray(c.itens) ? c.itens : []).slice(0, 40).map((it) => limpaItemModelo(it, /^[A-Za-z0-9_-]{1,40}$/.test(String(it && it.id || "")) ? String(it.id) : ("i" + Math.random().toString(36).slice(2, 10)))).filter((it) => it.rotulo);
     if (!itens.length) return json({ erro: "O checklist “" + nome + "” precisa de ao menos um item." }, 400);
     const id = /^[A-Za-z0-9_-]{2,40}$/.test(String(c.id || "")) ? String(c.id) : ("ck" + Math.random().toString(36).slice(2, 10));
     const subproblemaIds = (Array.isArray(c.subproblemaIds) ? c.subproblemaIds : []).map((id) => String(id)).filter((id) => /^[A-Za-z0-9_-]{2,40}$/.test(id)).slice(0, 40);
@@ -1125,11 +1209,7 @@ async function salvarChecklistConfig(request, env, u) {
   } else if (acao === "checklist") {
     const nome = txt(d.nome, 120);
     if (!nome) return json({ erro: "Todo checklist precisa de um nome." }, 400);
-    const itens = (Array.isArray(d.itens) ? d.itens : []).slice(0, 40).map((it) => ({
-      id: idCurto(it && it.id, "i").slice(0, 40),
-      rotulo: txt(it && it.rotulo, 200),
-      obrigatorio: !(it && it.obrigatorio === false)
-    })).filter((it) => it.rotulo);
+    const itens = (Array.isArray(d.itens) ? d.itens : []).slice(0, 40).map((it) => limpaItemModelo(it, idCurto(it && it.id, "i").slice(0, 40))).filter((it) => it.rotulo);
     if (!itens.length) return json({ erro: "O checklist precisa de ao menos um item." }, 400);
     const subproblemaIds = (Array.isArray(d.subproblemaIds) ? d.subproblemaIds : []).map((id) => String(id)).filter((id) => /^[A-Za-z0-9_-]{2,40}$/.test(id)).slice(0, 40);
     if (!subproblemaIds.length) return json({ erro: "Vincule o checklist a um subproblema." }, 400);
@@ -1200,14 +1280,38 @@ function mover(card, to, quando, quem, acao, extra, opts) {
   upd.hist = hist.concat([h(quando, quem, acao)]);
   return upd;
 }
+/* Regra única do checklist (igual em sgo/app-tecnico/tecnico/regras.js e src/sgo/telas/os/logica.js) */
+function ckAplica(it, c) {
+  return !(it && it.so === "monitorado" && !(c && ((c.moni && c.moni.conta) || c.tipo === "monit")));
+}
+function ckNum(v) {
+  const n = parseFloat(String(v == null ? "" : v).replace(",", "."));
+  return isFinite(n) ? n : null;
+}
+function ckItemOk(it, c) {
+  if (!it || it.obrigatorio === false || !ckAplica(it, c)) return true;
+  const tipo = it.tipo || "check", obs = String(it.obs || "").trim(), nf = Array.isArray(it.fotos) ? it.fotos.length : 0;
+  if (tipo === "foto") return nf >= Math.max(1, Number(it.fotoMin) || 1);
+  if (tipo === "texto" || tipo === "escolha") return String(it.valor == null ? "" : it.valor).trim() !== "";
+  if (tipo === "numero") {
+    const n = ckNum(it.valor);
+    if (n === null) return false;
+    const fora = (typeof it.min === "number" && n < it.min) || (typeof it.max === "number" && n > it.max);
+    return !fora || !!obs;
+  }
+  if (it.resultado === "ok") return true;
+  if (it.resultado === "na") return !!obs;
+  if (it.resultado === "nok") return !it.fotoSeNao || (!!obs && nf > 0);
+  return false;
+}
 function checksAbertos(c) {
   const lista = c && Array.isArray(c.checks) ? c.checks : [];
   const nomes = [];
   for (const ch of lista) {
     const itens = Array.isArray(ch.itens) ? ch.itens : [];
-    const falta = itens.some((i) => i && i.obrigatorio !== false && i.resultado !== "ok" && i.resultado !== "nok");
+    const falta = itens.some((i) => !ckItemOk(i, c));
     const semObs = !String(ch.obs || "").trim();
-    if (falta || semObs) nomes.push(String(ch.nome || "checklist") + (semObs ? " (observação)" : ""));
+    if (falta || semObs) nomes.push(String(ch.nome || "checklist") + (falta ? "" : " (observação)"));
   }
   return nomes;
 }
@@ -1261,13 +1365,7 @@ var ACOES = {
         nome: txt(cat.nome, 120),
         status: "pendente",
         obs: "",
-        itens: (Array.isArray(cat.itens) ? cat.itens : []).slice(0, 40).map((it) => ({
-          id: txt(it.id, 40) || ("i" + Math.random().toString(36).slice(2, 8)),
-          rotulo: txt(it.rotulo, 200),
-          obrigatorio: it.obrigatorio !== false,
-          resultado: null,
-          obs: ""
-        })).filter((it) => it.rotulo)
+        itens: (Array.isArray(cat.itens) ? cat.itens : []).slice(0, 40).map(ckItemDaOs).filter((it) => it.rotulo)
       };
       if (!inst.nome || !inst.itens.length) return { erro: "Checklist sem itens." };
       return { card: Object.assign({}, c, { checks: (c.checks || []).concat([inst]), hist: (c.hist || []).concat([h(q, quem, "Checklist vinculado: " + inst.nome)]) }) };
@@ -1283,12 +1381,14 @@ var ACOES = {
       const itens = (ch.itens || []).map((it) => {
         const r = byId.get(String(it.id));
         if (!r) return it;
-        const resultado = r.resultado === "ok" || r.resultado === "nok" ? r.resultado : it.resultado || null;
+        const resultado = r.resultado === "ok" || r.resultado === "nok" || r.resultado === "na" ? r.resultado : it.resultado || null;
         const obs = r.obs != null ? txt(r.obs, 500) : (it.obs || "");
-        return Object.assign({}, it, { resultado, obs });
+        const valor = r.valor != null ? txt(r.valor, 200) : (it.valor == null ? null : it.valor);
+        const fotos = Array.isArray(r.fotos) ? r.fotos.map(String).filter((f) => /^[a-z0-9-]{8,40}$/i.test(f)).slice(0, 30) : (Array.isArray(it.fotos) ? it.fotos : []);
+        return Object.assign({}, it, { resultado, obs, valor, fotos });
       });
       const obsCheck = a.dados.obs != null ? txt(a.dados.obs, 2000) : (ch.obs || "");
-      const itensOk = itens.length > 0 && itens.every((it) => it.obrigatorio === false || it.resultado === "ok" || it.resultado === "nok");
+      const itensOk = itens.length > 0 && itens.every((it) => ckItemOk(it, c));
       const feito = itensOk && !!String(obsCheck || "").trim();
       virou = feito && ch.status !== "feito";
       return Object.assign({}, ch, { itens, obs: obsCheck, status: feito ? "feito" : "pendente", por: feito ? quem : null, em: feito ? Date.now() : null });
@@ -3650,7 +3750,7 @@ async function crmSalvar(request, env, id, u) {
   }
   if (entrada.versao !== atual.versao) return json({ erro: "conflito", atual: { versao: atual.versao, dados: JSON.parse(atual.dados) } }, 409);
   const antes = JSON.parse(atual.dados);
-  if (!(ehAdmin(u) || crmPode(u, "com") || crmPodeVer(antes, u))) return json({ erro: "Esta oportunidade está com o vendedor " + antes.vendedor + "." }, 403);
+  if (!(ehAdmin(u) || (crmPode(u, "com") && !soProprio(u, "com-comissoes")) || crmPodeVer(antes, u))) return json({ erro: "Esta oportunidade está com o vendedor " + antes.vendedor + "." }, 403);
   dados.cod = atual.cod; dados.osId = antes.osId || dados.osId || null;
   if (antes.osInstalacao) dados.osInstalacao = antes.osInstalacao;      // a OS já criada nunca se perde
   if (antes.comRegras) dados.comRegras = antes.comRegras;                // regras de comissão do dia do fechamento não mudam
@@ -3683,9 +3783,15 @@ async function crmRotas(request, env, url, u) {
   const p = url.pathname, m = request.method;
   const pode = { crm: crmPode(u, "crm"), rel: crmPode(u, "rel"), com: crmPode(u, "com") };
   if (!pode.crm && !pode.rel && !pode.com) return json({ erro: "Sem permissão para esta área." }, 403);
+  // "Só o dele": Comissões / Relatórios comerciais só com as oportunidades em que a pessoa está na equipe
+  pode.comProprio = soProprio(u, "com-comissoes");
+  pode.relProprio = soProprio(u, "com-crm-rel");
+  pode.tudoCom = ehAdmin(u) || (pode.com && !pode.comProprio);
+  pode.tudoRel = ehAdmin(u) || (pode.rel && !pode.relProprio);
+  pode.tudoBoard = pode.tudoCom; // o quadro do CRM segue a regra de antes (tudo só com Comissões completa)
   if (p === "/api/crm/ops" && m === "GET") {
     const { results } = await env.DB.prepare("SELECT versao, dados FROM crm_oportunidades ORDER BY criado_em").all();
-    const verTudo = ehAdmin(u) || pode.com;
+    const verTudo = pode.tudoCom || pode.tudoRel;
     return json({ docs: results.map((r) => ({ versao: r.versao, dados: JSON.parse(r.dados) })).filter((x) => verTudo || crmPodeVer(x.dados, u)), verTudo, pessoas: await crmPessoas(env), pode, eu: { id: u.id, nome: u.nome, login: u.login }, regras: await crmRegras(env), agora: Date.now(), vinc: await crmVinculos(env).catch(() => ({})) });
   }
   const mo = p.match(/^\/api\/crm\/ops\/([^/]+)$/);
@@ -3695,7 +3801,7 @@ async function crmRotas(request, env, url, u) {
   }
   if (p === "/api/crm/regras") {
     if (m === "GET") return json({ regras: await crmRegras(env) });
-    if (!pode.com) return json({ erro: "Sem permissão para alterar as regras de comissão." }, 403);
+    if (!pode.com || pode.comProprio) return json({ erro: "Sem permissão para alterar as regras de comissão." }, 403);
     if (m === "PUT") {
       let d; try { d = await lerJson(request, 5e3); } catch { return json({ erro: "Dados inválidos" }, 400); }
       const n = (v) => Math.max(0, Math.min(100, +v || 0));
@@ -4830,7 +4936,7 @@ var leadTelNorm = (t) => {
   if (d.length > 11 && d.startsWith("55")) d = d.slice(2);
   return d.length >= 8 ? d.slice(-11) : "";
 };
-var leadVerTudo = (u) => ehAdmin(u) || u.permissoes.includes("com-comissoes");
+var leadVerTudo = (u) => ehAdmin(u) || (u.permissoes.includes("com-comissoes") && !soProprio(u, "com-comissoes"));
 function leadPodeVer(d, u) {
   return leadVerTudo(u) || !d.vendedor || d.vendedor === (u.nome || "");
 }

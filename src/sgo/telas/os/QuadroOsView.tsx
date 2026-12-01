@@ -201,6 +201,10 @@ export function QuadroOsView({ v }: { v: any }) {
                       </Fragment>
                     ))}
                   </div>
+                  <label className={"so-moni" + (E(v["soMoni"]) ? " so-moni-on" : "")} title={"Mostrar só OS de cliente monitorado"}>
+                    <input type={"checkbox"} checked={E(v["soMoni"])} onChange={fn(v["toggleSoMoni"])} />
+                    {"Só monitorados"}
+                  </label>
                 </div>
                 <div style={css("display:flex;gap:8px;flex-wrap:wrap;align-items:center")}>
                   <button className={"btn-ghost"} disabled={E(v["syncingOmie"])} onClick={fn(v["onSyncCli"])}>

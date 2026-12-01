@@ -16,13 +16,27 @@ type Resumo = {
 };
 
 type Item = { qtd: string; nome: string; st: string };
-type CheckItem = { rotulo: string; resultado: string; obs: string };
+type CheckItem = {
+  rotulo: string;
+  resultado: string;
+  obs: string;
+  valor?: string;
+  fotos?: string[];
+};
+const RES: Record<string, string> = { ok: "OK", nok: "NÃO", na: "N/A" };
 type Check = { nome: string; status: string; obs: string; itens: CheckItem[] };
 type Hist = { quando: string; quem: string; acao: string };
 type Detalhe = Resumo & {
   obs: string;
   subproblema: { nome: string; problema: string } | null;
-  rel: { texto: string; fotos: string[]; assinatura: string; assinNome: string; por: string; quando: string };
+  rel: {
+    texto: string;
+    fotos: string[];
+    assinatura: string;
+    assinNome: string;
+    por: string;
+    quando: string;
+  };
   itens: Item[];
   checks: Check[];
   hist: Hist[];
@@ -64,7 +78,10 @@ export function HistoricoOs() {
     if (inicio) params.set("de", inicio);
     if (fim) params.set("ate", fim);
     try {
-      const r = await apiDc("GET", "/api/os/historico" + (params.toString() ? "?" + params.toString() : ""));
+      const r = await apiDc(
+        "GET",
+        "/api/os/historico" + (params.toString() ? "?" + params.toString() : ""),
+      );
       if (r.__status !== 200) {
         setErro(String(r.erro || "Não foi possível buscar o histórico."));
         return;
@@ -156,34 +173,72 @@ export function HistoricoOs() {
           void buscar();
         }}
       >
-        <input className="field hist-q" value={q} placeholder="OS, cliente, cidade, técnico ou serviço" onChange={(e) => setQ(e.target.value)} />
+        <input
+          className="field hist-q"
+          value={q}
+          placeholder="OS, cliente, cidade, técnico ou serviço"
+          onChange={(e) => setQ(e.target.value)}
+        />
         <div className="hist-periodo">
           <span>De</span>
-          <input className="field" type="date" value={de} aria-label="Data inicial" onChange={(e) => setDe(e.target.value)} />
+          <input
+            className="field"
+            type="date"
+            value={de}
+            aria-label="Data inicial"
+            onChange={(e) => setDe(e.target.value)}
+          />
           <span>Até</span>
-          <input className="field" type="date" value={ate} aria-label="Data final" onChange={(e) => setAte(e.target.value)} />
+          <input
+            className="field"
+            type="date"
+            value={ate}
+            aria-label="Data final"
+            onChange={(e) => setAte(e.target.value)}
+          />
         </div>
         <button type="submit" className="btn-dark" disabled={ocupado}>
           {ocupado ? "Buscando…" : "Buscar"}
         </button>
         <div className="hist-atalhos">
-          <button type="button" onClick={() => periodo(7)}>7 dias</button>
-          <button type="button" onClick={() => periodo(30)}>30 dias</button>
-          <button type="button" onClick={() => periodo("mes")}>Este mês</button>
-          <button type="button" onClick={() => periodo("tudo")}>Tudo</button>
+          <button type="button" onClick={() => periodo(7)}>
+            7 dias
+          </button>
+          <button type="button" onClick={() => periodo(30)}>
+            30 dias
+          </button>
+          <button type="button" onClick={() => periodo("mes")}>
+            Este mês
+          </button>
+          <button type="button" onClick={() => periodo("tudo")}>
+            Tudo
+          </button>
         </div>
       </form>
 
       {erro ? <div className="os-erro">{erro}</div> : null}
 
       <section className="ck-card">
-        <h2>{itens.length === 0 ? "Nenhuma OS finalizada" : itens.length === 1 ? "1 OS finalizada" : itens.length + " OS finalizadas"}</h2>
+        <h2>
+          {itens.length === 0
+            ? "Nenhuma OS finalizada"
+            : itens.length === 1
+              ? "1 OS finalizada"
+              : itens.length + " OS finalizadas"}
+        </h2>
         <div className="hist-lista">
           {itens.map((item) => (
-            <button key={item.id} type="button" className={aberta === item.id ? "hist-linha hist-linha-on" : "hist-linha"} onClick={() => void abrir(item.id)}>
+            <button
+              key={item.id}
+              type="button"
+              className={aberta === item.id ? "hist-linha hist-linha-on" : "hist-linha"}
+              onClick={() => void abrir(item.id)}
+            >
               <strong>OS {item.num}</strong>
               <span>{item.cliente}</span>
-              <span className="os-mute">{[item.cidade, TIPOS[item.tipo] || item.tipo].filter(Boolean).join(" · ")}</span>
+              <span className="os-mute">
+                {[item.cidade, TIPOS[item.tipo] || item.tipo].filter(Boolean).join(" · ")}
+              </span>
               <span className="os-mute">{item.tecnico || "—"}</span>
               <span className="os-mute">{quando(item.quando)}</span>
             </button>
@@ -193,14 +248,29 @@ export function HistoricoOs() {
 
       {aberta ? (
         <div className="hist-modal" role="presentation" onClick={fechar}>
-          <div className="hist-janela" role="dialog" aria-modal="true" aria-label={os ? "OS " + os.num : "OS"} onClick={(e) => e.stopPropagation()}>
+          <div
+            className="hist-janela"
+            role="dialog"
+            aria-modal="true"
+            aria-label={os ? "OS " + os.num : "OS"}
+            onClick={(e) => e.stopPropagation()}
+          >
             <header className="hist-topo">
               <div>
                 <h2>{os ? "OS " + os.num : "Abrindo OS"}</h2>
                 <p>{os ? os.cliente : "Carregando o atendimento…"}</p>
               </div>
               <button type="button" className="x-btn" onClick={fechar} aria-label="Fechar">
-                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <svg
+                  aria-hidden="true"
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                >
                   <path d="M6 6l12 12M18 6L6 18" />
                 </svg>
               </button>
@@ -209,7 +279,9 @@ export function HistoricoOs() {
               {!os ? <p className="os-mute">Carregando…</p> : null}
               {os ? (
                 <>
-                  <p className="os-mute">{[os.cidade, tipo, os.sub, os.servico].filter(Boolean).join(" · ")}</p>
+                  <p className="os-mute">
+                    {[os.cidade, tipo, os.sub, os.servico].filter(Boolean).join(" · ")}
+                  </p>
                   <div className="hist-fatos">
                     <span>Técnico: {os.tecnico || "—"}</span>
                     <span>Agenda: {os.agenda || "—"}</span>
@@ -271,17 +343,43 @@ export function HistoricoOs() {
                         <div key={ch.nome + i} className="os-bloco">
                           <div className="os-head">
                             <strong>{ch.nome}</strong>
-                            <span className={ch.status === "feito" ? "chip chip-ok" : "chip chip-warn"}>
+                            <span
+                              className={ch.status === "feito" ? "chip chip-ok" : "chip chip-warn"}
+                            >
                               {ch.status === "feito" ? "Preenchido" : "Pendente"}
                             </span>
                           </div>
-                          {ch.obs ? <p className="z3m">{ch.obs}</p> : <p className="os-mute">Sem observação.</p>}
+                          {ch.obs ? (
+                            <p className="z3m">{ch.obs}</p>
+                          ) : (
+                            <p className="os-mute">Sem observação.</p>
+                          )}
                           {ch.itens.map((it, j) => (
-                            <p key={it.rotulo + j} className="os-mute">
-                              {it.resultado ? it.resultado.toUpperCase() + " · " : ""}
-                              {it.rotulo}
-                              {it.obs ? " — " + it.obs : ""}
-                            </p>
+                            <div key={it.rotulo + j}>
+                              <p className="os-mute">
+                                {it.resultado
+                                  ? (RES[it.resultado] || it.resultado.toUpperCase()) + " · "
+                                  : ""}
+                                {it.rotulo}
+                                {it.valor ? ": " + it.valor : ""}
+                                {it.obs ? " — " + it.obs : ""}
+                              </p>
+                              {it.fotos && it.fotos.length ? (
+                                <div className="os-ck-fotos">
+                                  {it.fotos.map((f) => (
+                                    <a
+                                      key={f}
+                                      href={f}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      aria-label={"Abrir foto: " + it.rotulo}
+                                    >
+                                      <img src={f} alt={"Foto: " + it.rotulo} loading="lazy" />
+                                    </a>
+                                  ))}
+                                </div>
+                              ) : null}
+                            </div>
                           ))}
                         </div>
                       ))}
@@ -293,7 +391,9 @@ export function HistoricoOs() {
                       <ul className="hist-ul">
                         {os.hist.map((h, i) => (
                           <li key={h.quando + i}>
-                            <span className="os-mute">{[h.quando, h.quem].filter(Boolean).join(" · ")}</span>
+                            <span className="os-mute">
+                              {[h.quando, h.quem].filter(Boolean).join(" · ")}
+                            </span>
                             <div>{h.acao}</div>
                           </li>
                         ))}

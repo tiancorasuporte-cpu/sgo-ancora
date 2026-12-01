@@ -2,7 +2,8 @@
  * SGO Âncora — acesso à API do SGO a partir das telas (mesmo contrato da casca original).
  * Toda escrita leva o cabeçalho `x-sgo: 1` (o servidor recusa sem ele).
  */
-export type SgoPermNivel = "ver" | "usar";
+/** "proprio" = só o dele (Comissões e Relatórios comerciais). */
+export type SgoPermNivel = "ver" | "usar" | "proprio";
 
 export type SgoEu = {
   id: number;
@@ -40,7 +41,7 @@ export function nivelPerm(eu: SgoEu | null | undefined, itemId: string | null | 
   if (!eu || !itemId) return null;
   if (eu.admin) return "usar";
   const n = eu.permissoes_nivel?.[itemId];
-  if (n === "ver" || n === "usar") return n;
+  if (n === "ver" || n === "usar" || n === "proprio") return n;
   if (eu.permissoes?.includes(itemId)) return "usar";
   return null;
 }
