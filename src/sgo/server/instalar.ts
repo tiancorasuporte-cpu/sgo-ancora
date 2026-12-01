@@ -268,6 +268,36 @@ async function garantirExtrasUsuarios(sql: ReturnType<typeof sgoSql>) {
       end if;
     end $$;
   `);
+  // Compras: "Autoriza solicitação de compra" no usuário e status pendente/recusado na solicitação
+  await sql.unsafe(`alter table sgo.usuarios add column if not exists autoriza_sc bigint not null default 0;`);
+  // Só olha as travas da tabela sgo.compras_solicitacoes (existe outra de mesmo nome em public).
+  // Roda quantas vezes for preciso sem erro; se algo falhar, só avisa no log e o sistema segue.
+  try {
+    await sql.unsafe(`
+      do $$
+      declare c record;
+      begin
+        if to_regclass('sgo.compras_solicitacoes') is null then return; end if;
+        for c in
+          select conname from pg_constraint
+          where conrelid = 'sgo.compras_solicitacoes'::regclass and contype = 'c'
+            and pg_get_constraintdef(oid) like '%status%' and pg_get_constraintdef(oid) not like '%pendente%'
+        loop
+          execute format('alter table sgo.compras_solicitacoes drop constraint %I', c.conname);
+        end loop;
+        if not exists (
+          select 1 from pg_constraint
+          where conrelid = 'sgo.compras_solicitacoes'::regclass and contype = 'c'
+            and pg_get_constraintdef(oid) like '%pendente%'
+        ) then
+          alter table sgo.compras_solicitacoes add constraint compras_solicitacoes_status_sc
+            check (status in ('pendente','aberto','cotacao','comprado','recebido','cancelado','recusado'));
+        end if;
+      end $$;
+    `);
+  } catch (e) {
+    console.error("[sgo] status das solicitações de compra:", e instanceof Error ? e.message : e);
+  }
   await sql.unsafe(`
     create table if not exists sgo.usuario_veiculos (
       usuario_id bigint not null references sgo.usuarios(id) on delete cascade,

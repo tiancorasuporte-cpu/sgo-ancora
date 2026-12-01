@@ -182,6 +182,9 @@
                       (a.comprador
                         ? ' <span class="pf" style="background:#c8e6c9;color:#1b5e20">Comprador</span>'
                         : "") +
+                      (a.autoriza_sc
+                        ? ' <span class="pf" style="background:#E3ECFF;color:#1A3E8C">Autoriza compras</span>'
+                        : "") +
                       "</td><td>" +
                       o(U(a)) +
                       '</td><td><span class="st ' +
@@ -351,6 +354,7 @@
                   ativo: !u.ativo,
                   vendedor: !!u.vendedor,
                   comprador: !!u.comprador,
+                  autoriza_sc: !!u.autoriza_sc,
                   permissoes: u.permissoes || [],
                   veiculos_ids: u.veiculos_ids || [],
                 })
@@ -563,7 +567,9 @@
           (e && e.vendedor ? " checked" : "") +
           '> <b>Vendedor</b>&nbsp;— aparece no CRM e nos relatórios comerciais (vale para qualquer perfil)</label><label class="ue-ativo"><input type="checkbox" id="ue-comp"' +
           (e && e.comprador ? " checked" : "") +
-          '> <b>Comprador</b>&nbsp;— libera Compras e cotações (vale para qualquer perfil)</label><h3 class="ue-sec">' +
+          '> <b>Comprador</b>&nbsp;— libera Compras e cotações (vale para qualquer perfil)</label><label class="ue-ativo"><input type="checkbox" id="ue-autsc"' +
+          (e && e.autoriza_sc ? " checked" : "") +
+          '> <b>Autoriza solicitação de compra</b>&nbsp;— aprova ou recusa as solicitações pendentes em Compras</label><h3 class="ue-sec">' +
           (i ? "Senha inicial" : "Redefinir senha") +
           "</h3>" +
           (i
@@ -828,6 +834,7 @@
                 desbloquear: !!(c && c.checked),
                 vendedor: !!(u.querySelector("#ue-vend") && u.querySelector("#ue-vend").checked),
                 comprador: !!(u.querySelector("#ue-comp") && u.querySelector("#ue-comp").checked),
+                autoriza_sc: !!(u.querySelector("#ue-autsc") && u.querySelector("#ue-autsc").checked),
                 veiculos_ids: Array.prototype.slice
                   .call(u.querySelectorAll("[data-veic]:checked"))
                   .map(function (b) {

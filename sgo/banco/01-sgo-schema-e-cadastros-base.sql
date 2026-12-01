@@ -71,7 +71,7 @@ CREATE TABLE compras_pedidos (
 CREATE TABLE compras_solicitacoes (
   id TEXT PRIMARY KEY,
   num TEXT NOT NULL UNIQUE,
-  status TEXT NOT NULL CHECK (status IN ('aberto','cotacao','comprado','recebido','cancelado')),
+  status TEXT NOT NULL CHECK (status IN ('pendente','aberto','cotacao','comprado','recebido','cancelado','recusado')),
   cot_id TEXT,
   dados TEXT NOT NULL,
   prev TEXT,
