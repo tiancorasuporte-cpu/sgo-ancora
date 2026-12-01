@@ -34,8 +34,23 @@ function soConta(c: ContaMoni): ContaMoni {
 }
 const mesma = (a: ContaMoni | null | undefined, b: ContaMoni) => !!a && a.empresa === b.empresa && a.codigo === b.codigo;
 
-export function ContaMoniTicket({ cli, moni, onMoni }: { cli?: string; moni?: Valor; onMoni?: (v: Valor) => void }) {
-  const [on, setOn] = useState(!!moni);
+export function ContaMoniTicket({
+  cli,
+  moni,
+  onMoni,
+  radioName = "nt-moni-conta",
+  variante = "ticket",
+}: {
+  cli?: string;
+  moni?: Valor;
+  onMoni?: (v: Valor) => void;
+  /** Nome do grupo de radios (evitar conflito se houver mais de um bloco na tela). */
+  radioName?: string;
+  /** Na OS: busca já aberta, sem depender do checkbox. */
+  variante?: "ticket" | "os";
+}) {
+  const modoOs = variante === "os";
+  const [on, setOn] = useState(modoOs ? true : !!moni);
   const [contas, setContas] = useState<ContaMoni[]>([]);
   const [carregando, setCarregando] = useState(false);
   const [q, setQ] = useState("");
@@ -43,6 +58,32 @@ export function ContaMoniTicket({ cli, moni, onMoni }: { cli?: string; moni?: Va
   const desligadoPara = useRef<string>("");
   const ultimaBusca = useRef<string>("");
   const escolhida = moni && !("pendente" in moni) ? (moni as ContaMoni) : null;
+
+  useEffect(() => {
+    if (modoOs) setOn(true);
+    else setOn(!!moni);
+  }, [moni, modoOs]);
+
+  // Na OS: ao abrir, já procura contas pelo nome do cliente (só lista; não salva sozinho).
+  useEffect(() => {
+    if (!modoOs) return;
+    const nome = String(cli || "").trim();
+    if (nome.length < 3) return;
+    let vivo = true;
+    setCarregando(true);
+    buscar(`/api/moni-ficha/do-cliente?nome=${encodeURIComponent(nome)}`)
+      .then((l) => {
+        if (!vivo) return;
+        ultimaBusca.current = nome.toUpperCase();
+        setContas(l);
+      })
+      .finally(() => {
+        if (vivo) setCarregando(false);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [modoOs, cli]);
 
   function aplicar(lista: ContaMoni[], ligar: boolean) {
     setContas(lista);
@@ -112,7 +153,13 @@ export function ContaMoniTicket({ cli, moni, onMoni }: { cli?: string; moni?: Va
     else onMoni?.({ pendente: true });
   }
 
-  const lista = [...contas, ...achadas.filter((a) => !contas.some((c) => mesma(c, a)))];
+  const lista = [
+    ...(escolhida && !contas.some((c) => mesma(c, escolhida)) && !achadas.some((c) => mesma(c, escolhida))
+      ? [escolhida]
+      : []),
+    ...contas,
+    ...achadas.filter((a) => !contas.some((c) => mesma(c, a))),
+  ];
   const cartao = (c: ContaMoni, i: number) => {
     const sel = mesma(escolhida, c);
     return (
@@ -131,7 +178,7 @@ export function ContaMoniTicket({ cli, moni, onMoni }: { cli?: string; moni?: Va
       >
         <input
           type="radio"
-          name="nt-moni-conta"
+          name={radioName}
           checked={sel}
           onChange={() => onMoni?.(soConta(c))}
           style={{ width: 18, height: 18, marginTop: 2, accentColor: "#141414", flex: "none" }}
@@ -151,33 +198,59 @@ export function ContaMoniTicket({ cli, moni, onMoni }: { cli?: string; moni?: Va
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <label style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", fontWeight: 600, fontSize: 14 }}>
-        <input type="checkbox" id="nt-monit" checked={on} onChange={(e) => alternar(e.target.checked)} style={{ width: 20, height: 20, accentColor: "#141414" }} />
-        Cliente monitorado
-        {carregando ? <span style={{ fontWeight: 400, fontSize: 12.5, color: "#5A5A5A" }}>procurando contas…</span> : null}
-      </label>
+    <div style={{ display: "flex", flexDirection: "column", gap: 8, color: "#141414" }}>
+      {modoOs ? (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+          <span style={{ fontWeight: 700, fontSize: 14 }}>
+            {escolhida ? `Vinculada: ${escolhida.conta}${escolhida.particao && escolhida.particao !== "01" ? ` / ${escolhida.particao}` : ""} · ${escolhida.nome}` : "Nenhuma conta vinculada"}
+          </span>
+          {escolhida ? (
+            <button
+              type="button"
+              className="btn-ghost sm"
+              onClick={() => {
+                desligadoPara.current = String(cli || "").trim().toUpperCase();
+                onMoni?.(null);
+              }}
+            >
+              Desvincular
+            </button>
+          ) : null}
+        </div>
+      ) : (
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", fontWeight: 600, fontSize: 14 }}>
+          <input type="checkbox" id="nt-monit" checked={on} onChange={(e) => alternar(e.target.checked)} style={{ width: 20, height: 20, accentColor: "#141414" }} />
+          Cliente monitorado
+          {carregando ? <span style={{ fontWeight: 400, fontSize: 12.5, color: "#5A5A5A" }}>procurando contas…</span> : null}
+        </label>
+      )}
       {on ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 12, borderRadius: 12, background: "#F6F6F2" }}>
-          <span className="flabel">
-            {contas.length > 1
-              ? `Este cliente tem ${contas.length} contas no Moni. Para qual conta é o ticket?`
-              : contas.length === 1
-                ? "Conta do Moni"
-                : "Nenhuma conta ligada a este cliente. Busque a conta no Moni:"}
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: modoOs ? 0 : 12, borderRadius: 12, background: modoOs ? "transparent" : "#F6F6F2" }}>
+          <span className="flabel" style={{ color: "#5A5A5A" }}>
+            {carregando
+              ? "Procurando contas no Moni…"
+              : contas.length > 1
+                ? `Este cliente tem ${contas.length} contas no Moni. Escolha a conta:`
+                : contas.length === 1
+                  ? "Conta do Moni"
+                  : "Busque a conta pelo código ou nome no Moni:"}
           </span>
           <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 260, overflow: "auto" }}>{lista.map(cartao)}</div>
           <input
             className="field"
             type="search"
-            placeholder="Buscar outra conta pelo código ou nome no Moni"
+            placeholder="Buscar conta pelo código ou nome no Moni"
             aria-label="Buscar conta no Moni"
             value={q}
             onChange={(e) => setQ(e.target.value)}
+            style={{ background: "#fff", color: "#141414" }}
           />
-          {escolhida ? null : (
+          {!escolhida && !modoOs ? (
             <span style={{ fontSize: 12.5, color: "#8E1B1B", fontWeight: 600 }}>Escolha a conta ou desmarque “Cliente monitorado” para abrir um ticket normal.</span>
-          )}
+          ) : null}
+          {!escolhida && modoOs ? (
+            <span style={{ fontSize: 12.5, color: "#5A5A5A" }}>Escolha uma conta na lista ou busque pelo código/nome.</span>
+          ) : null}
         </div>
       ) : null}
     </div>

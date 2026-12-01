@@ -90,25 +90,35 @@ function pickValidPhone(...values: string[]) {
   return null;
 }
 
-function phoneCandidates(client: ClienteResumo) {
-  return [
-    `${client.telefone2_ddd}${client.telefone2_numero}`,
-    client.telefone2_numero,
-    client.celular,
-    `${client.telefone1_ddd}${client.telefone1_numero}`,
-    client.telefone1_numero,
-  ];
+export type ClienteTelefone = { numero: string; rotulo: string };
+
+function mesmoTelefone(a: string, b: string) {
+  if (a === b) return true;
+  if (a.length >= 10 && b.length >= 10 && (a.endsWith(b) || b.endsWith(a))) return true;
+  return false;
 }
 
-/** Preferência: Telefone 2 do Omie; se vazio, celular / telefone 1 (um único número). */
-export function clientPhones(client: ClienteResumo | undefined) {
-  if (!client) return [] as string[];
+/** Todos os telefones válidos do cadastro Omie (telefone 1, 2 e celular), sem repetir. */
+export function clientPhonesLabeled(client: ClienteResumo | undefined): ClienteTelefone[] {
+  if (!client) return [];
+  const out: ClienteTelefone[] = [];
+  const add = (raw: string, rotulo: string) => {
+    const digits = pickValidPhone(raw);
+    if (!digits) return;
+    if (out.some((x) => mesmoTelefone(x.numero, digits))) return;
+    out.push({ numero: digits, rotulo });
+  };
+  // Celular primeiro (WhatsApp), depois telefone 2 e 1 — ordem de preferência histórica
+  add(client.celular, "Celular");
+  add(`${client.telefone2_ddd}${client.telefone2_numero}`, "Telefone 2");
+  add(client.telefone2_numero, "Telefone 2");
+  add(`${client.telefone1_ddd}${client.telefone1_numero}`, "Telefone 1");
+  add(client.telefone1_numero, "Telefone 1");
+  return out;
+}
 
-  for (const candidate of phoneCandidates(client)) {
-    const digits = pickValidPhone(candidate);
-    if (digits) return [digits];
-  }
-  return [];
+export function clientPhones(client: ClienteResumo | undefined) {
+  return clientPhonesLabeled(client).map((x) => x.numero);
 }
 
 export function clientPhone(client: ClienteResumo | undefined) {

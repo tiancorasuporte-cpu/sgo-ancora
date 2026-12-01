@@ -123,3 +123,32 @@
 .tela-os .os-ck-falta{color:#B3261E;font-weight:600}
 .tela-os .os-on-na{background:#5A5A5A!important;color:#fff!important;border-color:#5A5A5A!important}
 .tela-os .os-ck-sec{margin:10px 0 2px;font:800 11px Inter,sans-serif;letter-spacing:.05em;text-transform:uppercase}
+
+/* Cards compactos no kanban */
+.tela-os article.card-compact{padding:8px 10px!important;gap:5px!important;border-radius:12px!important}
+.tela-os article.card-compact .card-title{gap:2px!important;align-items:flex-start!important}
+.tela-os article.card-compact .z1i{gap:5px!important;row-gap:3px!important}
+.tela-os article.card-compact .z1j{font-size:11px!important}
+.tela-os article.card-compact .tipo{font-size:10px!important;padding:2px 6px!important}
+.tela-os article.card-compact .ct-client{font-size:13px!important;line-height:1.2!important;margin:0!important}
+.tela-os article.card-compact .zq{font-size:11.5px!important;line-height:1.25!important;color:#5A5A5A!important;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.tela-os article.card-compact .z1l{gap:4px!important;margin-top:0!important}
+.tela-os article.card-compact .chip,.tela-os article.card-compact .z1h{font-size:10.5px!important;padding:2px 6px!important;min-height:0!important;line-height:1.2!important;gap:3px!important}
+.tela-os article.card-compact .chip svg,.tela-os article.card-compact .z1h svg{width:11px!important;height:11px!important}
+.tela-os article.card-compact .z1m{margin-top:1px!important;gap:6px!important;align-items:center!important}
+.tela-os article.card-compact .z1n{font-size:11.5px!important}
+.tela-os article.card-compact .btn-adv{min-height:30px!important;height:30px!important;padding:0 10px!important;font-size:12.5px!important;border-radius:8px!important;gap:4px!important}
+.tela-os article.card-compact .btn-adv svg{width:12px!important;height:12px!important}
+.tela-os article.card-compact .btn-ghost,.tela-os article.card-compact .btn-dark{min-height:30px!important;padding:0 10px!important;font-size:12.5px!important}
+.tela-os .card-flags{display:flex;flex-wrap:wrap;gap:4px}
+.tela-os .card-flags:not(:has(*)){display:none}
+.tela-os .card-moni-badge{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:3px;font:800 9.5px Inter,sans-serif;letter-spacing:.35px;text-transform:uppercase;padding:2px 6px;border-radius:999px;background:#141414;color:#FFD200}
+.tela-os .card-obs{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:0;border:0;background:transparent}
+.tela-os .card-obs.open{padding:6px 8px;border-radius:8px;background:#F7F7F3;border:1px solid #E4E4DE}
+.tela-os .card-obs-txt{font:500 12px/1.3 Inter,sans-serif;color:#3A3A36;white-space:pre-wrap;word-break:break-word;max-height:9.5em;overflow:auto}
+.tela-os .card-obs-mais{all:unset;box-sizing:border-box;cursor:pointer;font:700 11.5px Inter,sans-serif;color:#5A5A5A;padding:0}
+.tela-os .card-obs-mais:hover{color:#141414;text-decoration:underline}
+.tela-os .col-filtro-chips{display:flex;flex-wrap:wrap;gap:6px}
+.tela-os .col-chip{all:unset;box-sizing:border-box;cursor:pointer;min-height:28px;padding:0 10px;border-radius:999px;border:1px solid #D6D4CE;background:#fff;font:600 12px Inter,sans-serif;color:#141414}
+.tela-os .col-chip.on{background:#141414;border-color:#141414;color:#FFD200}
+.tela-os .zv{align-items:center;row-gap:8px}

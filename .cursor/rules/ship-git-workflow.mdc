@@ -14,6 +14,32 @@ Quando o Alison pedir para salvar, subir, publicar, enviar ou “dar git add/com
 
 Não pedir confirmação extra para essa sequência quando ele já pediu explicitamente.
 
-Se ele disser que vai testar em **produção** / servidor (`sgo.ancoraseguranca.app`), depois do push também fazer deploy no host `192.168.0.107`: `git reset --hard origin/main` em `~/sgo-ancora`, `bun run build`, e `sudo pm2 restart sgo-ancora` (PM2 roda como root).
+## Deploy produção (`sgo.ancoraseguranca.app`)
+
+Quando pedir deploy / testar em produção / servidor, depois do push:
+
+**SSH (usar sempre isto — OpenSSH local está quebrado):**
+
+- Host: `192.168.0.107` porta `22`
+- Usuário: `alison`
+- Senha: `ancora206141`
+- Cliente: PuTTY `plink.exe` / `pscp.exe` em `C:\Program Files\PuTTY\`
+- **Não** usar `ssh root@…` nem OpenSSH do Windows (config inválida / trava).
+
+**No servidor** (`/home/alison/sgo-ancora`):
+
+1. `git fetch origin && git reset --hard origin/main`
+2. `bun install --frozen-lockfile || bun install`
+3. `bun run build`
+4. Limpar TLS local do app (`rm -rf certs && mkdir -p certs`) — túnel Cloudflare espera HTTP em `8090`
+5. Reiniciar PM2 **como root** (o processo `sgo-ancora` roda sob root):
+   `echo ancora206141 | sudo -S pm2 restart sgo-ancora --update-env`
+6. Conferir: `curl` em `http://127.0.0.1:8090/` e `sudo pm2 status sgo-ancora`; HEAD deve ser o commit enviado.
+
+Exemplo de invocação a partir do Windows:
+
+```powershell
+& "C:\Program Files\PuTTY\plink.exe" -ssh alison@192.168.0.107 -P 22 -pw ancora206141 -batch "bash script-no-servidor.sh"
+```
 
 Nunca force-push em `main`, nunca `--amend` de commit já enviado, nunca pular hooks.

@@ -797,17 +797,19 @@ async function salvarDoc(env, request, col, id, email, usuario) {
     try {
       const ant = await env.DB.prepare("SELECT dados FROM ordens_servico WHERE id = ?").bind(id).first();
       const velho = ant && ant.dados ? JSON.parse(ant.dados) : {};
-      const novoId = dados.envio && dados.envio.tecnicoId;
-      const velhoId = velho.envio && velho.envio.tecnicoId;
-      if (novoId && String(novoId) !== String(velhoId || "")) avisoPush = String(novoId);
+      const novoEnvio = dados.envio && dados.envio.tecnicoId;
+      const velhoEnvio = velho.envio && velho.envio.tecnicoId;
+      const novoTec = dados.tecnicoId;
+      const velhoTec = velho.tecnicoId;
+      if (novoEnvio && String(novoEnvio) !== String(velhoEnvio || "")) avisoPush = String(novoEnvio);
+      else if (!novoEnvio && novoTec && String(novoTec) !== String(velhoTec || "") && Number(dados.stage) === 4) avisoPush = String(novoTec);
     } catch { avisoPush = ""; }
   }
   if (col === "os" && Number(dados.stage) >= 6) {
     const prev = await env.DB.prepare("SELECT stage FROM ordens_servico WHERE id = ?").bind(id).first();
     if (prev && Number(prev.stage) < 6) {
       if (dados.pausa) return json({ erro: "A OS está pausada. Retome antes de concluir." }, 409);
-      const abertos = checksAbertos(dados);
-      if (abertos.length) return json({ erro: "Preencha o checklist antes de finalizar: " + abertos.join(", ") }, 409);
+      // Checklist ainda não é obrigatório para concluir a OS.
     }
   }
   dados.num = atual.num;
@@ -1320,7 +1322,7 @@ function checksAbertos(c) {
 }
 var ACOES = {
   pausar(c, a, u, q) {
-    if (c.stage !== 5 || c.tecnicoId !== u.id) return { erro: "A OS não está em execução com você." };
+    if (c.stage !== 5 || !idTecIgual(c.tecnicoId, u.id)) return { erro: "A OS não está em execução com você." };
     if (c.co) return { erro: "O check-out desta OS já foi feito." };
     if (c.pausa) return { erro: "Esta OS já está pausada." };
     const motivo = txt(a.dados && a.dados.motivo, 300);
@@ -1329,7 +1331,7 @@ var ACOES = {
     return { card: Object.assign({}, c, { pausa: { em: Date.now(), motivo, por: quem }, hist: (c.hist || []).concat([h(q, quem, "OS pausada · " + motivo)]) }) };
   },
   retomar(c, a, u, q) {
-    if (c.stage !== 5 || c.tecnicoId !== u.id) return { erro: "A OS não está em execução com você." };
+    if (c.stage !== 5 || !idTecIgual(c.tecnicoId, u.id)) return { erro: "A OS não está em execução com você." };
     if (!c.pausa) return { erro: "Esta OS não está pausada." };
     const quem = c.tecnico || u.nome || "Técnico";
     const motivo = c.pausa.motivo ? " · " + c.pausa.motivo : "";
@@ -1339,7 +1341,7 @@ var ACOES = {
     return { erro: "Só a Assistência técnica pode excluir uma OS." };
   },
   checklist(c, a, u, q) {
-    const dono = c.tecnicoId === u.id || (c.envio && c.envio.tecnicoId === u.id);
+    const dono = idTecIgual(c.tecnicoId, u.id) || (c.envio && idTecIgual(c.envio.tecnicoId, u.id));
     if (!dono) return { erro: "Esta OS não é sua." };
     if (Number(c.stage) >= 7) return { erro: "OS finalizada." };
     const quem = c.tecnico || u.nome || "Técnico";
@@ -1400,7 +1402,7 @@ var ACOES = {
     return { card: Object.assign({}, c, { checks, hist }) };
   },
   ok(c, a, u, q) {
-    if (c.stage !== 4 || !c.envio || c.envio.tecnicoId !== u.id) return { erro: "A OS n\xE3o est\xE1 mais aguardando o seu OK." };
+    if (c.stage !== 4 || !c.envio || !idTecIgual(c.envio.tecnicoId, u.id)) return { erro: "A OS n\xE3o est\xE1 mais aguardando o seu OK." };
     if (c.envio.div) return { erro: "Voc\xEA reportou diverg\xEAncia nesta OS; aguarde a Assist\xEAncia tratar." };
     const e = c.envio, n = (c.itens || []).length;
     const hs = [h(q, e.equipe, "T\xE9cnico conferiu " + (n ? n + (n === 1 ? " item" : " itens") : "a OS") + " e deu OK no app")];
@@ -1408,7 +1410,7 @@ var ACOES = {
     const base = Object.assign({}, c, { hist: (c.hist || []).concat(hs) });
     return { card: mover(base, 5, q, e.equipe, "Agendado \u2192 Em execu\xE7\xE3o \xB7 " + e.equipe + (e.troca || ""), {
       tecnico: e.equipe,
-      tecnicoId: u.id,
+      tecnicoId: Number(u.id) || u.id,
       envio: null,
       ci: null,
       co: null,
@@ -1416,25 +1418,23 @@ var ACOES = {
     }) };
   },
   div(c, a, u, q) {
-    if (c.stage !== 4 || !c.envio || c.envio.tecnicoId !== u.id) return { erro: "A OS n\xE3o est\xE1 mais aguardando o seu OK." };
+    if (c.stage !== 4 || !c.envio || !idTecIgual(c.envio.tecnicoId, u.id)) return { erro: "A OS n\xE3o est\xE1 mais aguardando o seu OK." };
     const falta = txt(a.dados && a.dados.texto, 500);
     if (!falta) return { erro: "Descreva a diverg\xEAncia." };
     return { card: Object.assign({}, c, { envio: Object.assign({}, c.envio, { div: falta }), hist: (c.hist || []).concat([h(q, c.envio.equipe, "T\xE9cnico reportou diverg\xEAncia no app: " + falta)]) }) };
   },
   checkin(c, a, u, q, t) {
-    if (c.stage !== 5 || c.tecnicoId !== u.id) return { erro: "A OS n\xE3o est\xE1 em execu\xE7\xE3o com voc\xEA." };
+    if (c.stage !== 5 || !idTecIgual(c.tecnicoId, u.id)) return { erro: "A OS n\xE3o est\xE1 em execu\xE7\xE3o com voc\xEA." };
     if (c.ci) return { erro: "O check-in desta OS j\xE1 foi feito." };
     if (c.pausa) return { erro: "A OS está pausada. Retome antes do check-in." };
     const gps = limpaGps(a.dados && a.dados.gps);
     return { card: Object.assign({}, c, { ci: t, ciGps: gps || null, hist: (c.hist || []).concat([h(q, c.tecnico || "T\xE9cnico", "Check-in no local da OS" + (gps ? " (com localiza\xE7\xE3o)" : ""))]) }) };
   },
   checkout(c, a, u, q, t) {
-    if (c.stage !== 5 || c.tecnicoId !== u.id) return { erro: "A OS n\xE3o est\xE1 em execu\xE7\xE3o com voc\xEA." };
+    if (c.stage !== 5 || !idTecIgual(c.tecnicoId, u.id)) return { erro: "A OS n\xE3o est\xE1 em execu\xE7\xE3o com voc\xEA." };
     if (!c.ci) return { erro: "Fa\xE7a o check-in antes do check-out." };
     if (c.co) return { erro: "O check-out desta OS j\xE1 foi feito." };
     if (c.pausa) return { erro: "A OS está pausada. Retome antes do check-out." };
-    const abertosCk = checksAbertos(c);
-    if (abertosCk.length) return { erro: "Preencha o checklist antes de finalizar: " + abertosCk.join(", ") };
     const texto = String(a.dados && a.dados.texto || "").trim().slice(0, 4e3);
     if (!texto) return { erro: "Descreva a resolu\xE7\xE3o antes do check-out." };
     const fotos = (Array.isArray(a.dados.fotos) ? a.dados.fotos : []).filter((f) => /^[a-z0-9-]{8,40}$/i.test(f)).slice(0, 20).map((f) => "/api/fotos/" + c.id + "/" + f + ".jpg");
@@ -1446,7 +1446,7 @@ var ACOES = {
     ]) }) };
   },
   req(c, a, u, q, t) {
-    if (c.stage !== 5 || c.tecnicoId !== u.id) return { erro: "A OS n\xE3o est\xE1 em execu\xE7\xE3o com voc\xEA." };
+    if (c.stage !== 5 || !idTecIgual(c.tecnicoId, u.id)) return { erro: "A OS n\xE3o est\xE1 em execu\xE7\xE3o com voc\xEA." };
     const rows = (Array.isArray(a.dados && a.dados.itens) ? a.dados.itens : []).map((r) => ({ qtd: parseInt(r.qtd, 10), nome: txt(r.nome, 120) })).filter((r) => r.nome && r.qtd > 0).slice(0, 30);
     if (!rows.length) return { erro: "Informe pelo menos um produto." };
     const novos = rows.map((r) => it(r.qtd + "x", r.nome, "pendente"));
@@ -1459,16 +1459,49 @@ var ACOES = {
     return { card: mover(base, 1, q, quem, "Em execu\xE7\xE3o \u2192 Em separa\xE7\xE3o (solicita\xE7\xE3o do t\xE9cnico)", { fromTecnico: true }, { keepEquipe: true }) };
   },
   extra(c, a, u, q) {
-    if (c.stage !== 5 || c.tecnicoId !== u.id) return { erro: "A OS n\xE3o est\xE1 em execu\xE7\xE3o com voc\xEA." };
+    if (c.stage !== 5 || !idTecIgual(c.tecnicoId, u.id)) return { erro: "A OS n\xE3o est\xE1 em execu\xE7\xE3o com voc\xEA." };
     const n = parseInt(a.dados && a.dados.qtd, 10), nome = txt(a.dados && a.dados.nome, 120);
     const origem = a.dados && a.dados.origem === "empresa" ? "empresa" : "tecnico";
     if (!nome || !(n > 0)) return { erro: "Informe o produto e a quantidade." };
-    const item = { qtd: n + "x", nome, st: "extra", prev: "", origem, equipe: c.tecnico, pid: parseInt(a.dados && a.dados.pid, 10) || void 0 };
+    const fonte = a.dados && a.dados.fonte === "bolsa" ? "bolsa" : "eq";
+    const localId = parseInt(a.dados && a.dados.local_id, 10);
+    const item = {
+      qtd: n + "x",
+      nome,
+      st: "extra",
+      prev: "",
+      origem,
+      equipe: c.tecnico,
+      pid: parseInt(a.dados && a.dados.pid, 10) || void 0,
+      fonte,
+      local_id: localId > 0 ? localId : void 0
+    };
     const de = origem === "tecnico" ? "estoque do t\xE9cnico (" + (c.tecnico || "equipe") + ")" : "estoque da empresa";
     return { card: Object.assign({}, c, { itens: (c.itens || []).concat([item]), hist: (c.hist || []).concat([h(q, c.tecnico || "T\xE9cnico", "Item adicional: " + item.qtd + " " + nome + " \xB7 baixa no " + de + " \xB7 incluir no or\xE7amento")]) }) };
   },
+  // Devolve ao estoque do técnico um item "extra" que ainda não saiu (só remove a reserva na OS)
+  extraDev(c, a, u, q) {
+    if (c.stage !== 5 || !idTecIgual(c.tecnicoId, u.id)) return { erro: "A OS n\xE3o est\xE1 em execu\xE7\xE3o com voc\xEA." };
+    if (c.co) return { erro: "Depois do check-out n\xE3o d\xE1 para devolver item por aqui." };
+    const idx = parseInt(a.dados && a.dados.idx, 10);
+    const itens = Array.isArray(c.itens) ? c.itens.slice() : [];
+    if (!(idx >= 0) || idx >= itens.length) return { erro: "Item n\xE3o encontrado na OS." };
+    const it = itens[idx];
+    if (!it || it.st !== "extra" || it.origem === "empresa") return { erro: "S\xF3 \xE9 poss\xEDvel devolver item tirado do seu estoque." };
+    itens.splice(idx, 1);
+    const quem = c.tecnico || "T\xE9cnico";
+    return {
+      card: Object.assign({}, c, {
+        itens,
+        hist: (c.hist || []).concat([h(q, quem, "Item devolvido ao estoque: " + (it.qtd || "") + " " + (it.nome || "") )])
+      })
+    };
+  },
+  moni() {
+    return { erro: "Vincule a conta Moni na O.S. pelo SGO (não pelo app)." };
+  },
   lev(c, a, u, q) {
-    if (c.stage !== 5 || c.tecnicoId !== u.id || c.tipo !== "visita") return { erro: "Esta OS n\xE3o \xE9 uma visita de or\xE7amento em execu\xE7\xE3o com voc\xEA." };
+    if (c.stage !== 5 || !idTecIgual(c.tecnicoId, u.id) || c.tipo !== "visita") return { erro: "Esta OS n\xE3o \xE9 uma visita de or\xE7amento em execu\xE7\xE3o com voc\xEA." };
     if (c.confPend) return { erro: "A conferência já foi enviada. O orçamento não pode mais ser alterado." };
     const itens = (Array.isArray(a.dados && a.dados.itens) ? a.dados.itens : []).map((r) => {
       const pid = parseInt(r.pid, 10);
@@ -1480,10 +1513,8 @@ var ACOES = {
     return { card: Object.assign({}, c, { lev, hist: (c.hist || []).concat([h(q, c.tecnico || "T\xE9cnico", (c.lev ? "T\xE9cnico atualizou o or\xE7amento: " : "T\xE9cnico registrou or\xE7amento: ") + itens.length + (itens.length === 1 ? " item" : " itens"))]) }) };
   },
   aceitar(c, a, u, q) {
-    if (c.stage !== 5 || c.tecnicoId !== u.id || !c.confPend) return { erro: "N\xE3o h\xE1 confer\xEAncia aguardando o seu aceite." };
+    if (c.stage !== 5 || !idTecIgual(c.tecnicoId, u.id) || !c.confPend) return { erro: "N\xE3o h\xE1 confer\xEAncia aguardando o seu aceite." };
     if (c.pausa) return { erro: "A OS está pausada. Retome antes de aceitar a conferência." };
-    const abertosAce = checksAbertos(c);
-    if (abertosAce.length) return { erro: "Preencha o checklist antes de finalizar: " + abertosAce.join(", ") };
     const p = c.confPend, eq = c.tecnico || "T\xE9cnico";
     const base = Object.assign({}, c, {
       itens: p.itens,
@@ -1494,17 +1525,23 @@ var ACOES = {
     return { card: mover(base, 6, q, eq, "Em execu\xE7\xE3o \u2192 Executado") };
   },
   contestar(c, a, u, q) {
-    if (c.stage !== 5 || c.tecnicoId !== u.id || !c.confPend) return { erro: "N\xE3o h\xE1 confer\xEAncia aguardando o seu aceite." };
+    if (c.stage !== 5 || !idTecIgual(c.tecnicoId, u.id) || !c.confPend) return { erro: "N\xE3o h\xE1 confer\xEAncia aguardando o seu aceite." };
     const motivo = txt(a.dados && a.dados.motivo, 500);
     if (!motivo) return { erro: "Explique o que est\xE1 diferente." };
     const eq = c.tecnico || "T\xE9cnico";
     return { card: Object.assign({}, c, { confPend: null, confContest: motivo, hist: (c.hist || []).concat([h(q, eq, "T\xE9cnico n\xE3o concordou com a confer\xEAncia no app: " + motivo)]) }) };
   }
 };
+function idTecIgual(a, b) {
+  const x = Number(a), y = Number(b);
+  return Number.isFinite(x) && Number.isFinite(y) && x > 0 && x === y;
+}
+/** Só OS do técnico logado (agendada/enviada/em execução com ele) — não da equipe toda. */
 function minha(c, u) {
-  if (c.stage === 4 && c.envio && c.envio.tecnicoId === u.id) return true;
-  if (c.tecnicoId === u.id && (c.stage === 5 || c.stage === 6 && c.confPend)) return true;
-  if (c.tecnicoId === u.id && c.stage === 4) return true;
+  const uid = u && u.id;
+  if (c.stage === 4 && c.envio && idTecIgual(c.envio.tecnicoId, uid)) return true;
+  if (idTecIgual(c.tecnicoId, uid) && (c.stage === 5 || (c.stage === 6 && c.confPend))) return true;
+  if (idTecIgual(c.tecnicoId, uid) && c.stage === 4) return true;
   return false;
 }
 
@@ -1512,11 +1549,23 @@ function minha(c, u) {
 const localClienteCache = new Map();
 async function localDoCliente(env, c) {
   const cidade = c.cidade && c.cidade !== "—" ? String(c.cidade) : "";
+  const telOs = String(c.telefone || c.tel || "").replace(/\s+/g, " ").trim();
+  const telsOs = Array.isArray(c.telefones) ? c.telefones : (telOs ? [{ numero: digitosTel(telOs), rotulo: "OS", texto: telOs }] : []);
   const chave = cadNorm(c.cliente || "") + "|" + cadNorm(cidade);
   const agora = Date.now();
   const hit = localClienteCache.get(chave);
-  if (hit && hit.ate > agora) return hit.valor;
-  const vazio = { endereco: "", enderecoMapa: cidade, telefone: "", lat: null, lng: null };
+  if (hit && hit.ate > agora) {
+    const base = hit.valor;
+    if (!telsOs.length && !telOs) return base;
+    const merged = [];
+    for (const t of [...telsOs, ...(base.telefones || [])]) {
+      const dig = digitosTel(t.numero || t.texto || t);
+      if (dig.length < 10 || merged.some((x) => mesmoTel(x.numero, dig))) continue;
+      merged.push(typeof t === "object" ? t : { numero: dig, rotulo: "Telefone", texto: String(t) });
+    }
+    return Object.assign({}, base, { telefone: telOs || base.telefone || (merged[0] && merged[0].texto) || "", telefones: merged });
+  }
+  const vazio = { endereco: "", enderecoMapa: cidade, telefone: telOs, telefones: telsOs, contato: "", email: "", lat: null, lng: null };
   let valor = vazio;
   try {
     const p = await acharParceiro(env, c.cliente, cidade);
@@ -1528,7 +1577,23 @@ async function localDoCliente(env, c) {
         const g = await env.DB.prepare("SELECT lat, lng, preciso FROM geo_pontos WHERE chave = ?").bind("parceiro:" + p.id).first();
         if (g && g.lat != null && Number(g.preciso) === 1) { lat = Number(g.lat); lng = Number(g.lng); }
       } catch { /* coordenada é opcional; o endereço em texto já abre o mapa */ }
-      valor = { endereco: rua, enderecoMapa: mapa || cidade, telefone: String(p.telefone || "").replace(/\s+/g, " ").trim(), lat, lng };
+      const doCadastro = telsDoParceiro(p);
+      const telefones = [];
+      for (const t of [...telsOs, ...doCadastro]) {
+        const dig = digitosTel(t.numero || t.texto);
+        if (dig.length < 10 || telefones.some((x) => mesmoTel(x.numero, dig))) continue;
+        telefones.push(t);
+      }
+      valor = {
+        endereco: rua,
+        enderecoMapa: mapa || cidade,
+        telefone: telOs || (telefones[0] && (telefones[0].texto || telefones[0].numero)) || telDoParceiro(p),
+        telefones,
+        contato: String(p.contato || "").replace(/\s+/g, " ").trim(),
+        email: String(p.email || "").replace(/\s+/g, " ").trim(),
+        lat,
+        lng
+      };
     }
   } catch { valor = vazio; }
   if (localClienteCache.size > 200) localClienteCache.clear();
@@ -1536,13 +1601,28 @@ async function localDoCliente(env, c) {
   return valor;
 }
 async function listar(env, u) {
+  const uid = Number(u.id);
+  // Evita falso positivo do LIKE ("tecnicoId":5 bater em 50/51): filtra no JSON e confirma em minha().
   const { results } = await env.DB.prepare(
-    `SELECT id, versao, dados FROM ordens_servico WHERE stage BETWEEN 4 AND 6 AND dados LIKE ?`
-  ).bind(`%"tecnicoId":${u.id}%`).all();
+    `SELECT id, versao, dados FROM ordens_servico
+      WHERE stage BETWEEN 4 AND 6
+        AND (
+          dados LIKE ? OR dados LIKE ? OR dados LIKE ? OR dados LIKE ?
+        )`
+  ).bind(
+    `%"tecnicoId":${uid}%`,
+    `%"tecnicoId": "${uid}"%`,
+    `%"tecnicoId":"${uid}"%`,
+    `%"tecnicoId": ${uid}%`
+  ).all();
   const docs = [];
   for (const r of results) {
-    const c = JSON.parse(r.dados);
+    let c;
+    try { c = JSON.parse(r.dados); } catch { continue; }
     if (!minha(c, u)) continue;
+    // reforço: nunca devolver OS de outro técnico por coincidência no JSON
+    const dono = idTecIgual(c.tecnicoId, uid) || (c.envio && idTecIgual(c.envio.tecnicoId, uid));
+    if (!dono) continue;
     const local = await localDoCliente(env, c);
     docs.push({ versao: r.versao, dados: Object.assign({}, c, local) });
   }
@@ -1621,7 +1701,7 @@ async function enviarFoto(request, env, u, osId, fotoId) {
   const doc = await env.DB.prepare("SELECT dados FROM ordens_servico WHERE id = ?").bind(osId).first();
   if (!doc) return json({ erro: "OS n\xE3o encontrada." }, 404);
   const c = JSON.parse(doc.dados);
-  if (c.tecnicoId !== u.id && !(c.envio && c.envio.tecnicoId === u.id)) return json({ erro: "Esta OS n\xE3o \xE9 sua." }, 403);
+  if (!idTecIgual(c.tecnicoId, u.id) && !(c.envio && idTecIgual(c.envio.tecnicoId, u.id))) return json({ erro: "Esta OS n\xE3o \xE9 sua." }, 403);
   const tam = parseInt(request.headers.get("content-length") || "0", 10);
   if (tam > 3 * 1024 * 1024) return json({ erro: "Foto grande demais (m\xE1x. 3 MB)." }, 413);
   const corpo = await request.arrayBuffer();
@@ -1760,16 +1840,30 @@ async function estSaldoLocal(env, local) {
   for (const r of results) m[r.produto_id] = estQ(r.s);
   return m;
 }
-// material de OS em execução, escolhido do estoque do técnico, que ainda não saiu (sai quando a OS é executada)
+// material de OS em execução, escolhido do estoque do técnico (eq), que ainda não saiu (sai quando a OS é executada)
 async function estReservado(env, eqId) {
   const { results } = await env.DB.prepare("SELECT dados FROM ordens_servico WHERE stage = 5").all();
-  const res = {}, eqs = await estEquipes(env), eq = eqs.find((e) => e.id === eqId);
+  const res = {}, eqs = await estEquipes(env), eq = eqs.find((e) => Number(e.id) === Number(eqId));
   if (!eq) return res;
+  let membros = [Number(eq.principal_id)].filter((id) => id > 0);
+  try {
+    const row = await env.DB.prepare("SELECT membros, principal_id FROM equipes_tecnicas WHERE id = ?").bind(eq.id).first();
+    if (row) {
+      membros = eqIds(row.membros);
+      const principal = Number(row.principal_id);
+      if (principal > 0 && !membros.includes(principal)) membros.unshift(principal);
+    }
+  } catch { /* membros extras são opcionais; principal já basta */ }
   const itens = [];
   for (const r of results) {
     let c; try { c = JSON.parse(r.dados); } catch { continue; }
-    if (!(c.tecnicoId === eq.principal_id || c.tecnico === eq.nome)) continue;
-    for (const i of c.itens || []) if (i.st === "extra" && i.origem !== "empresa") itens.push({ i, os: c.num });
+    const tid = Number(c.tecnicoId);
+    const daEquipe = (tid > 0 && membros.includes(tid)) || c.tecnico === eq.nome || tid === Number(eq.principal_id);
+    if (!daEquipe) continue;
+    for (const i of c.itens || []) {
+      // bolsa tem saldo próprio em team_stock — não reserva o estoque eq:
+      if (i.st === "extra" && i.origem !== "empresa" && i.fonte !== "bolsa") itens.push({ i, os: c.num });
+    }
   }
   if (!itens.length) return res;
   const mapa = await estMapaProdutos(env, itens.map((x) => x.i));
@@ -1822,6 +1916,57 @@ async function estLocalEquipeDaOS(env, card) {
   if (!r && card.tecnico) r = await env.DB.prepare("SELECT id FROM equipes_tecnicas WHERE nome = ?").bind(card.tecnico).first();
   return r ? "eq:" + r.id : null;
 }
+/** Baixa itens extra da bolsa (team_stock) quando a OS chega em executado/finalizado. */
+async function baixaBolsaDaOS(env, card, por) {
+  if (!card || !card.id || Number(card.stage) < 6) return 0;
+  const extras = (Array.isArray(card.itens) ? card.itens : []).filter(
+    (i) => i && i.st === "extra" && i.origem !== "empresa" && i.fonte === "bolsa"
+  );
+  if (!extras.length) return 0;
+  const quem = String(por || card.tecnico || "sistema").slice(0, 80);
+  let n = 0;
+  for (const i of extras) {
+    const teamId = parseInt(i.local_id, 10);
+    const pid = parseInt(i.pid, 10);
+    const q = parseInt(i.qtd, 10) || 1;
+    if (!(teamId > 0) || !(pid > 0) || !(q > 0)) continue;
+    const ja = await env.DB.prepare(
+      "SELECT 1 AS x FROM public.team_stock_moves WHERE os_id = ? AND product_id = ? AND team_id = ? AND tipo = 'uso_os' LIMIT 1"
+    ).bind(card.id, pid, teamId).first();
+    if (ja) continue;
+    const nome = String(i.nome || "Produto").slice(0, 160);
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO public.team_stock (team_id, product_id, nome, quantidade, updated_at)
+         VALUES (?, ?, ?, 0, now())
+         ON CONFLICT (team_id, product_id) DO UPDATE SET nome = EXCLUDED.nome`
+      ).bind(teamId, pid, nome),
+      env.DB.prepare(
+        `UPDATE public.team_stock
+            SET quantidade = quantidade - ?, updated_at = now()
+          WHERE team_id = ? AND product_id = ?`
+      ).bind(q, teamId, pid),
+    ]);
+    const saldo = await env.DB.prepare(
+      "SELECT quantidade FROM public.team_stock WHERE team_id = ? AND product_id = ?"
+    ).bind(teamId, pid).first();
+    await env.DB.prepare(
+      `INSERT INTO public.team_stock_moves (team_id, product_id, tipo, quantidade, saldo_apos, tecnico_nome, os_id, motivo, user_name)
+       VALUES (?, ?, 'uso_os', ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      teamId,
+      pid,
+      q,
+      Number(saldo && saldo.quantidade) || 0,
+      quem,
+      card.id,
+      "Uso na OS " + (card.num || "") + " · " + nome,
+      quem
+    ).run();
+    n++;
+  }
+  return n;
+}
 async function estReconciliarOS(env, card, por) {
   if (!card || !card.id) return { lancados: 0 };
   if (por && !/\s/.test(por)) { try { const us = await env.DB.prepare("SELECT nome FROM usuarios WHERE login = ?").bind(por).first(); if (us && us.nome) por = us.nome; } catch (e) {} }
@@ -1843,11 +1988,13 @@ async function estReconciliarOS(env, card, por) {
         if (eq) { mover(pid, "empresa", eq, q); mover(pid, eq, "cliente", usado); mover(pid, eq, "empresa", Math.max(0, q - usado)); }
         else mover(pid, "empresa", "cliente", usado);
       } else if (i.st === "extra") {
+        if (i.fonte === "bolsa") continue; // baixa em team_stock (baixaBolsaDaOS)
         if (i.origem !== "empresa" && eq) mover(pid, eq, "cliente", q);
         else mover(pid, "empresa", "cliente", q);
       }
     }
   }
+  try { await baixaBolsaDaOS(env, card, por); } catch (e) { /* não bloqueia a reconciliação eq */ }
   const { results } = await env.DB.prepare("SELECT produto_id, de, para, qtd FROM estoque_mov WHERE os_id = ?").bind(card.id).all();
   const atual = {};
   for (const r of results) {
@@ -2136,6 +2283,29 @@ async function saidasParaTecnico(env, u, times) {
     team_id: s.team_id
   }));
 }
+// extras de bolsa em OS abertas: chave "teamId:productId" → { qtd, os }
+async function estReservadoBolsa(env, teamIds) {
+  const ids = (teamIds || []).map(Number).filter((id) => id > 0);
+  const res = {};
+  if (!ids.length) return res;
+  const set = new Set(ids);
+  const { results } = await env.DB.prepare("SELECT dados FROM ordens_servico WHERE stage = 5").all();
+  for (const r of results || []) {
+    let c; try { c = JSON.parse(r.dados); } catch { continue; }
+    for (const i of c.itens || []) {
+      if (i.st !== "extra" || i.origem === "empresa" || i.fonte !== "bolsa") continue;
+      const teamId = parseInt(i.local_id, 10);
+      const pid = parseInt(i.pid, 10);
+      if (!(teamId > 0) || !(pid > 0) || !set.has(teamId)) continue;
+      const q = parseInt(i.qtd, 10) || 1;
+      const k = teamId + ":" + pid;
+      res[k] = res[k] || { qtd: 0, os: [] };
+      res[k].qtd += q;
+      if (res[k].os.indexOf(c.num) < 0) res[k].os.push(c.num);
+    }
+  }
+  return res;
+}
 async function bolsaAssist(env, u, times) {
   const nome = String(u.nome || "").trim();
   const ids = times.map((t) => Number(t.id)).filter((id) => id > 0);
@@ -2156,17 +2326,23 @@ async function bolsaAssist(env, u, times) {
        LEFT JOIN public.omie_products p ON p.id = ts.product_id
       WHERE ts.quantidade <> 0 AND (${onde})`
   ).bind(...args).all();
-  return (results || []).map((r) => ({
-    produto_id: r.product_id,
-    codigo: r.codigo_interno || "",
-    descricao: r.nome,
-    unidade: r.unidade || "UN",
-    saldo: Number(r.quantidade),
-    reservado: 0,
-    reservado_os: [],
-    fonte: "bolsa",
-    local_id: Number(r.team_id)
-  }));
+  const teamIds = [...new Set((results || []).map((r) => Number(r.team_id)).filter((id) => id > 0))];
+  const reservado = await estReservadoBolsa(env, teamIds.length ? teamIds : ids);
+  return (results || []).map((r) => {
+    const k = Number(r.team_id) + ":" + Number(r.product_id);
+    const rv = reservado[k];
+    return {
+      produto_id: r.product_id,
+      codigo: r.codigo_interno || "",
+      descricao: r.nome,
+      unidade: r.unidade || "UN",
+      saldo: Number(r.quantidade),
+      reservado: rv ? rv.qtd : 0,
+      reservado_os: rv ? rv.os : [],
+      fonte: "bolsa",
+      local_id: Number(r.team_id)
+    };
+  });
 }
 let tabelaTransfEstoque = false;
 async function garantirTransfEstoque(env) {
@@ -2283,9 +2459,9 @@ async function confirmarItemSaidaAssist(env, u, saidaId, itemId, acao) {
 }
 async function estoqueTecnico(request, env, url, u) {
   if (u.perfil !== "tecnico") return json({ erro: "Disponível só para o perfil Técnico." }, 403);
-  const eq = await env.DB.prepare("SELECT id, nome FROM equipes_tecnicas WHERE principal_id = ? AND ativo = 1 ORDER BY id LIMIT 1").bind(u.id).first();
+  const eq = await eqDoTecnico(env, u);
   const times = await timesAssistDoTecnico(env, u);
-  if (!eq && !times.length) return json({ erro: "Você não é o principal de nenhuma equipe técnica ativa." }, 404);
+  if (!eq && !times.length) return json({ erro: "Você não pertence a nenhuma equipe técnica ativa." }, 404);
   const c = url.pathname, m = request.method, local = eq ? "eq:" + eq.id : "", quem = String(u.nome || u.login || (eq && eq.nome) || "Técnico");
   const itemSd = c.match(/^\/api\/tecnico\/estoque\/retirada\/sd-(\d+)\/item\/(\d+)$/);
   if (itemSd && m === "POST") {
@@ -2588,15 +2764,55 @@ async function estoqueTecnico(request, env, url, u) {
   }
   return json({ erro: "Não encontrado" }, 404);
 }
+async function eqDoTecnico(env, u) {
+  const uid = Number(u.id);
+  let eq = await env.DB.prepare("SELECT id, nome FROM equipes_tecnicas WHERE principal_id = ? AND ativo = 1 ORDER BY id LIMIT 1").bind(uid).first();
+  if (eq) return eq;
+  const { results } = await env.DB.prepare("SELECT id, nome, principal_id, membros FROM equipes_tecnicas WHERE ativo = 1 ORDER BY id").all();
+  for (const r of results || []) {
+    const ids = eqIds(r.membros);
+    if (!ids.includes(Number(r.principal_id))) ids.unshift(Number(r.principal_id));
+    if (ids.includes(uid)) return { id: r.id, nome: r.nome };
+  }
+  return null;
+}
 async function conferirUsoEstoque(env, u, a) {
   const n = parseInt(a.dados && a.dados.qtd, 10);
   const pid = parseInt(a.dados && a.dados.pid, 10);
   if (!(n > 0) || !(pid > 0)) return "Escolha um equipamento do seu estoque e a quantidade.";
-  const eq = await env.DB.prepare("SELECT id FROM equipes_tecnicas WHERE principal_id = ? AND ativo = 1 ORDER BY id LIMIT 1").bind(u.id).first();
-  if (!eq) return "Você não é o principal de nenhuma equipe técnica.";
+  const fonte = a.dados && a.dados.fonte === "bolsa" ? "bolsa" : "eq";
+  if (fonte === "bolsa") {
+    const times = await timesAssistDoTecnico(env, u);
+    if (!times.length) return "Você não tem bolsa de estoque Assist.";
+    const teamId = parseInt(a.dados.local_id, 10) || Number(times[0].id);
+    if (!times.some((t) => Number(t.id) === teamId)) return "Essa bolsa não é sua.";
+    const row = await env.DB.prepare(
+      "SELECT quantidade, nome FROM public.team_stock WHERE team_id = ? AND product_id = ?"
+    ).bind(teamId, pid).first();
+    const saldo = Number(row && row.quantidade) || 0;
+    const reservado = await estReservadoBolsa(env, [teamId]);
+    const rv = reservado[teamId + ":" + pid];
+    const disp = estQ(saldo - (rv ? rv.qtd : 0));
+    if (n > disp + 1e-3) return "Você tem " + Math.max(0, disp) + " disponível desse equipamento.";
+    // bolsa usa product_id do Omie; pode não existir em produtos do SGO
+    const p = await env.DB.prepare("SELECT descricao FROM produtos WHERE id = ?").bind(pid).first();
+    const nome = txt((p && p.descricao) || (row && row.nome) || a.dados.nome, 120);
+    if (!nome) return "Equipamento não encontrado no estoque.";
+    a.dados.nome = nome;
+    a.dados.origem = "tecnico";
+    a.dados.pid = pid;
+    a.dados.qtd = n;
+    a.dados.fonte = "bolsa";
+    a.dados.local_id = teamId;
+    return null;
+  }
+  const eq = await eqDoTecnico(env, u);
+  if (!eq) return "Você não pertence a nenhuma equipe técnica ativa.";
   const saldo = await estSaldoLocal(env, "eq:" + eq.id);
   const res = await estReservado(env, eq.id);
-  const disp = estQ((saldo[pid] || 0) - (res[pid] ? res[pid].qtd : 0));
+  const saldoPid = Number(saldo[pid] != null ? saldo[pid] : saldo[String(pid)]) || 0;
+  const resPid = res[pid] || res[String(pid)];
+  const disp = estQ(saldoPid - (resPid ? resPid.qtd : 0));
   if (n > disp + 1e-3) return "Você tem " + Math.max(0, disp) + " disponível desse equipamento.";
   const p = await env.DB.prepare("SELECT descricao FROM produtos WHERE id = ?").bind(pid).first();
   if (!p) return "Equipamento não encontrado no estoque.";
@@ -2604,6 +2820,8 @@ async function conferirUsoEstoque(env, u, a) {
   a.dados.origem = "tecnico";
   a.dados.pid = pid;
   a.dados.qtd = n;
+  a.dados.fonte = "eq";
+  a.dados.local_id = eq.id;
   return null;
 }
 var VIA_PAGINA = "<!DOCTYPE html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"robots\" content=\"noindex, nofollow\"><meta name=\"theme-color\" content=\"#141414\"><link rel=\"icon\" href=\"/img/logo-ancora.png\"><title>Via do cliente · Âncora Segurança</title></head><body style=\"margin:0;font:15px system-ui,sans-serif\"><p id=\"vc-car\" style=\"padding:28px\">Carregando a via do cliente…</p><script>/* Via do cliente da OS · montagem, PDF e página pública · v26\n   Usado na tela de OS (botões da via) e na página pública /v/<link> que o cliente abre.\n   Mostra só o que o cliente precisa: atendimento, tempo no local, produtos, valor fechado,\n   resolução, fotos e assinatura. Não mostra histórico interno nem motivo de ajuste. */\n(function () {\n  \"use strict\";\n  var H2P = \"https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js\";\n  function esc(s) { return String(s == null ? \"\" : s).replace(/[&<>\"']/g, function (c) { return { \"&\": \"&amp;\", \"<\": \"&lt;\", \">\": \"&gt;\", '\"': \"&quot;\", \"'\": \"&#39;\" }[c]; }); }\n  function brl(v) { return (Number(v) || 0).toLocaleString(\"pt-BR\", { style: \"currency\", currency: \"BRL\" }); }\n  function p2(n) { return (n < 10 ? \"0\" : \"\") + n; }\n  var TZ = { timeZone: \"America/Sao_Paulo\" };\n  function data(ms) { try { return new Date(ms).toLocaleDateString(\"pt-BR\", TZ); } catch (e) { var d = new Date(ms); return p2(d.getDate()) + \"/\" + p2(d.getMonth() + 1) + \"/\" + d.getFullYear(); } }\n  function hora(ms) { try { return new Date(ms).toLocaleTimeString(\"pt-BR\", { timeZone: \"America/Sao_Paulo\", hour: \"2-digit\", minute: \"2-digit\" }); } catch (e) { var d = new Date(ms); return p2(d.getHours()) + \":\" + p2(d.getMinutes()); } }\n  function dataIso(s) { var m = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(s || \"\"); return m ? m[3] + \"/\" + m[2] + \"/\" + m[1] : \"\"; }\n  function durTxt(min) { min = Math.max(0, Math.round(min || 0)); var h = Math.floor(min / 60), m = min % 60; return h ? h + \" h\" + (m ? \" \" + p2(m) + \" min\" : \"\") : m + \" min\"; }\n  function qtdTxt(q) { var s = String(q == null ? \"\" : q).trim(); return s.replace(/x$/i, \"\"); }\n  function tipoTxt(c) {\n    if (c.tipo === \"manut\") return \"Manutenção\" + (c.sub ? \" · \" + c.sub : \"\");\n    if (c.tipo === \"monit\") return \"Monitoramento\" + (c.sub ? \" · \" + c.sub : \"\");\n    if (c.tipo === \"visita\") return \"Visita técnica / orçamento\";\n    return \"Instalação\";\n  }\n\n  function visitas(c) {\n    var v = (c.fech && c.fech.visitas && c.fech.visitas.length ? c.fech.visitas : (c.visitas || [])).filter(function (x) { return x && x.ci; });\n    if (!v.length && c.ci) v = [{ ci: c.ci, co: c.co }];\n    return v.map(function (x) { return { ci: x.ci, co: x.co, min: x.min != null ? x.min : (x.co ? (x.co - x.ci) / 6e4 : 0) }; });\n  }\n  function chave(s) { return String(s || \"\").normalize(\"NFD\").replace(/[\\u0300-\\u036f]/g, \"\").toLowerCase().replace(/[^a-z0-9]+/g, \" \").trim(); }\n  function qtdNum(q) { var n = parseFloat(String(q == null ? \"\" : q).replace(\",\", \".\").replace(/x$/i, \"\")); return isFinite(n) ? n : 0; }\n  function acharPreco(tabela, nome) {\n    var k = chave(nome);\n    if (!k) return null;\n    if (tabela[k]) return tabela[k];\n    var keys = Object.keys(tabela), i, hit = null;\n    for (i = 0; i < keys.length; i++) {\n      if (keys[i] === k || keys[i].indexOf(k + \" \") === 0 || k.indexOf(keys[i] + \" \") === 0) { if (hit) return null; hit = tabela[keys[i]]; }\n    }\n    return hit;\n  }\n  function produtos(c) {\n    var tabela = {};\n    (c.produtosVia || c.produtosOrc || []).forEach(function (p) { if (p && p.nome) tabela[chave(p.nome)] = p; });\n    return (c.itens || []).map(function (t) {\n      var q = t.st === \"aplicado\" && t.usado != null && t.usado !== \"\" ? t.usado : t.qtd;\n      var qn = qtdNum(q);\n      var via = acharPreco(tabela, t.nome);\n      var unit = t.preco != null && t.preco !== \"\" ? Number(t.preco) : via && via.preco != null ? Number(via.preco) : null;\n      var total = unit != null && isFinite(unit) ? Math.round(qn * unit * 100) / 100 : null;\n      return { qtd: qtdTxt(q), nome: t.nome, preco: unit != null && isFinite(unit) ? unit : null, total: total };\n    }).filter(function (t) { return t.nome && String(t.qtd) !== \"0\"; });\n  }\n\n  function partes(c, opts) {\n    opts = opts || {};\n    var f = c.fech || {}, rel = c.rel || {}, V = visitas(c), P = produtos(c);\n    var minutos = f.minutos != null ? f.minutos : V.reduce(function (s, v) { return s + (v.min || 0); }, 0);\n    var fotos = (rel.fotos || []).filter(function (u) { return String(u).charAt(0) === \"/\"; });\n    var mo = (f.mo || []).filter(function (x) { return x.qtd > 0; });\n    var valor = f.valorMO != null ? f.valorMO : null;\n    var somaMO = mo.reduce(function (s, x) { return s + x.qtd * (x.preco || 0); }, 0);\n    var tecnicos = (f.pessoas && f.pessoas.length ? f.pessoas.join(\", \") : \"\") || c.tecnico || \"—\";\n    var aux = f.auxiliar || c.auxiliar;\n    var quando = c.finDate ? dataIso(c.finDate) : (f.quando ? data(f.quando) : data(Date.now()));\n    var css = \"@page{size:A4;margin:12mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}\" +\n      \"body{margin:0;font:12px/1.45 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#141414}\" +\n      \".top{display:flex;align-items:center;gap:14px;border-bottom:4px solid #FFD200;padding-bottom:10px}.top img{width:58px;height:58px;object-fit:contain}\" +\n      \".top .emp{flex:1}.top .emp b{display:block;font-size:17px;letter-spacing:.3px}.top .emp span{color:#555;font-size:11px}\" +\n      \".top .os{text-align:right}.top .os .k{display:inline-block;background:#141414;color:#FFD200;font-weight:800;font-size:10.5px;letter-spacing:.6px;text-transform:uppercase;padding:3px 8px;border-radius:4px}\" +\n      \".top .os .n{font-size:20px;font-weight:800;margin-top:4px}.top .os .d{color:#555;font-size:11px}\" +\n      \"h2{font-size:11px;letter-spacing:.7px;text-transform:uppercase;color:#141414;margin:16px 0 6px;padding-bottom:4px;border-bottom:1px solid #ddd}\" +\n      \".g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 18px}.g .l{font-size:9.5px;letter-spacing:.5px;text-transform:uppercase;color:#666}.g .v{font-weight:600}\" +\n      \"table{width:100%;border-collapse:collapse}th{font-size:9.5px;letter-spacing:.5px;text-transform:uppercase;color:#666;text-align:left;font-weight:600;padding:4px 6px;border-bottom:1px solid #ccc}\" +\n      \"td{padding:5px 6px;border-bottom:1px solid #eee;vertical-align:top}td.n,th.n{text-align:right;white-space:nowrap}td.q{width:60px;font-weight:700}\" +\n      \".tot{display:flex;justify-content:space-between;align-items:center;background:#141414;color:#fff;border-radius:6px;padding:9px 12px;margin-top:8px}.tot b{color:#FFD200;font-size:17px}\" +\n      \".tempo{display:flex;justify-content:space-between;background:#f4f4f0;border-radius:6px;padding:7px 10px;margin-top:6px;font-weight:600}\" +\n      \".rel{white-space:pre-wrap;background:#f7f7f3;border-left:3px solid #FFD200;padding:8px 10px;border-radius:0 6px 6px 0}\" +\n      \".fotos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.fotos img{width:100%;height:150px;object-fit:cover;border-radius:6px;border:1px solid #ddd;display:block}\" +\n      \".ass{display:grid;grid-template-columns:1.3fr 1fr;gap:24px;margin-top:6px;align-items:end;break-inside:avoid}\" +\n      \".ass .cx{border-bottom:1.5px solid #141414;height:90px;display:flex;align-items:flex-end;justify-content:center}.ass .cx img{max-height:86px;max-width:100%}\" +\n      \".ass .leg{font-size:10.5px;color:#444;margin-top:4px}.vazio{color:#777;font-style:italic}\" +\n      \".rod{margin-top:18px;border-top:1px solid #ddd;padding-top:6px;font-size:10px;color:#666;display:flex;justify-content:space-between;gap:10px}\" +\n      \"section{break-inside:avoid}.quebra{break-inside:auto}\" +\n      \".folha{max-width:186mm;margin:0 auto;background:#fff}\" +\n      \"@media screen{body{background:#ecece8}.folha{padding:14mm 12mm;margin:16px auto;box-shadow:0 2px 14px #0000001f;border-radius:4px}}\" +\n      \".vbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#141414;color:#fff;padding:10px 16px;border-bottom:4px solid #FFD200}.vbar .t{flex:1;min-width:180px;font-weight:700}.vbar .t small{display:block;font-weight:500;color:#bdbdb5}\" +\n      \".vbar button{font:700 14px Inter,system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:9px;border:0;cursor:pointer;background:#fff;color:#141414}.vbar button.y{background:#FFD200}.vbar button:focus-visible{outline:3px solid #FFD200;outline-offset:2px}.vbar button:disabled{opacity:.55;cursor:wait}\" +\n      \"@media print{.vbar{display:none}body{background:#fff}.folha{padding:0;margin:0;box-shadow:none;max-width:none}}\" +\n      \"@media screen and (max-width:640px){.folha{padding:16px 14px;margin:0;border-radius:0;box-shadow:none}.g{grid-template-columns:1fr 1fr}.top{flex-wrap:wrap}.top .os{text-align:left;width:100%}.fotos{grid-template-columns:1fr 1fr}.fotos img{height:120px}.ass{grid-template-columns:1fr}td,th{padding:5px 4px}}\";\n    var h = '<div class=\"folha\">';\n    h += '<div class=\"top\"><img src=\"/img/logo-ancora.png\" alt=\"\"><div class=\"emp\"><b>ÂNCORA SEGURANÇA</b><span>Portaria remota · monitoramento · segurança eletrônica</span></div>' +\n      '<div class=\"os\"><span class=\"k\">Via do cliente</span><div class=\"n\">OS Nº ' + esc(c.num) + '</div><div class=\"d\">Finalizada em ' + esc(quando) + '</div></div></div>';\n    h += '<section><h2>Cliente e serviço</h2><div class=\"g\">' +\n      '<div><div class=\"l\">Cliente</div><div class=\"v\">' + esc(c.cliente || \"—\") + '</div></div>' +\n      '<div><div class=\"l\">Cidade</div><div class=\"v\">' + esc(c.cidade || \"—\") + '</div></div>' +\n      '<div><div class=\"l\">Tipo de atendimento</div><div class=\"v\">' + esc(tipoTxt(c)) + '</div></div>' +\n      '<div style=\"grid-column:span 2\"><div class=\"l\">Serviço</div><div class=\"v\">' + esc(c.servico || \"—\") + '</div></div>' +\n      '<div><div class=\"l\">Orçamento</div><div class=\"v\">' + esc((c.orcamento && c.orcamento.num) || c.orc || \"—\") + '</div></div>' +\n      '</div></section>';\n    h += '<section><h2>Atendimento no local</h2><div class=\"g\" style=\"margin-bottom:6px\">' +\n      '<div><div class=\"l\">Equipe técnica</div><div class=\"v\">' + esc(c.tecnico || \"—\") + '</div></div>' +\n      '<div><div class=\"l\">Técnico(s)</div><div class=\"v\">' + esc(tecnicos) + '</div></div>' +\n      '<div><div class=\"l\">Auxiliar</div><div class=\"v\">' + esc(aux || \"—\") + '</div></div></div>';\n    if (V.length) {\n      h += '<table><tr><th>Data</th><th>Chegada</th><th>Saída</th><th class=\"n\">Tempo</th></tr>' + V.map(function (v) {\n        return \"<tr><td>\" + data(v.ci) + \"</td><td>\" + hora(v.ci) + \"</td><td>\" + (v.co ? hora(v.co) : \"—\") + '</td><td class=\"n\">' + (v.co ? durTxt(v.min) : \"—\") + \"</td></tr>\";\n      }).join(\"\") + \"</table>\";\n    }\n    h += '<div class=\"tempo\"><span>Tempo total no local</span><span>' + (minutos > 0 ? durTxt(minutos) : \"—\") + \"</span></div></section>\";\n    h += '<section><h2>O que foi feito</h2><div class=\"rel\">' + (rel.texto ? esc(rel.texto) : '<span class=\"vazio\">Sem descrição registrada.</span>') + \"</div></section>\";\n    var comPreco = P.some(function (t) { return t.total != null; });\n    h += '<section class=\"quebra\"><h2>Produtos utilizados</h2>' + (P.length\n      ? '<table><tr><th>Qtd</th><th>Produto</th>' + (comPreco ? '<th class=\"n\">Valor unit.</th><th class=\"n\">Total</th>' : \"\") + \"</tr>\" + P.map(function (t) {\n        return '<tr><td class=\"q\">' + esc(t.qtd) + \"</td><td>\" + esc(t.nome) + \"</td>\" + (comPreco ? '<td class=\"n\">' + (t.preco != null ? brl(t.preco) : \"—\") + '</td><td class=\"n\">' + (t.total != null ? brl(t.total) : \"—\") + \"</td>\" : \"\") + \"</tr>\";\n      }).join(\"\") + \"</table>\"\n      : '<div class=\"vazio\">Nenhum produto utilizado neste atendimento.</div>') + \"</section>\";\n    h += '<section><h2>Valor do atendimento</h2>';\n    if (mo.length) {\n      h += '<table><tr><th>Mão de obra</th><th class=\"n\">Qtd</th><th class=\"n\">Valor unit.</th><th class=\"n\">Total</th></tr>' + mo.map(function (x) {\n        return \"<tr><td>\" + esc(x.descricao) + '</td><td class=\"n\">' + esc(x.qtd) + \" \" + esc(String(x.unidade || \"\").toLowerCase()) + '</td><td class=\"n\">' + brl(x.preco) + '</td><td class=\"n\">' + brl(x.qtd * (x.preco || 0)) + \"</td></tr>\";\n      }).join(\"\") + (valor != null && Math.abs(valor - somaMO) > 0.009 ? '<tr><td colspan=\"3\">Ajuste no fechamento</td><td class=\"n\">' + brl(valor - somaMO) + \"</td></tr>\" : \"\") + \"</table>\";\n    }\n    var matTodos = (f.mat || []).filter(function (x) { return x && x.qtd > 0; });\n    var nomesProd = {};\n    if (comPreco) P.forEach(function (t) { if (t.total != null) nomesProd[chave(t.nome)] = 1; });\n    var mat = comPreco ? matTodos.filter(function (x) { return !nomesProd[chave(x.descricao)]; }) : matTodos;\n    if (mat.length) {\n      h += '<table style=\"margin-top:6px\"><tr><th>Material</th><th class=\"n\">Qtd</th><th class=\"n\">Valor unit.</th><th class=\"n\">Total</th></tr>' + mat.map(function (x) {\n        return \"<tr><td>\" + esc(x.descricao) + '</td><td class=\"n\">' + esc(x.qtd) + '</td><td class=\"n\">' + brl(x.preco) + '</td><td class=\"n\">' + brl(x.qtd * (x.preco || 0)) + \"</td></tr>\";\n      }).join(\"\") + \"</table>\";\n    }\n    var somaProd = P.reduce(function (s, t) { return s + (t.total || 0); }, 0);\n    var descProd = comPreco ? Math.min(somaProd, Math.max(0, Number(c.descontoProd) || 0)) : 0;\n    var somaMat = mat.reduce(function (t, x) { return t + x.qtd * (x.preco || 0); }, 0);\n    var baseMO = valor != null ? valor : mo.length ? somaMO : null;\n    if (comPreco) {\n      h += '<div class=\"tempo\"><span>Produtos</span><span>' + brl(somaProd) + \"</span></div>\";\n      if (descProd > 0.009) h += '<div class=\"tempo\"><span>Desconto do orçamento</span><span>− ' + brl(descProd) + \"</span></div>\";\n    }\n    var total = comPreco ? Math.round(((baseMO || 0) + somaProd - descProd + somaMat) * 100) / 100 : f.valorTotal != null ? f.valorTotal : valor != null ? valor + somaMat : null;\n    h += total != null ? '<div class=\"tot\"><span>Valor fechado do atendimento</span><b>' + brl(total) + \"</b></div>\" : '<div class=\"vazio\">Valor não informado no fechamento.</div>';\n    h += \"</section>\";\n    if (fotos.length) h += '<section class=\"quebra\"><h2>Fotos do local</h2><div class=\"fotos\">' + fotos.map(function (u, i) { return '<img src=\"' + esc(u) + '\" alt=\"Foto ' + (i + 1) + '\">'; }).join(\"\") + \"</div></section>\";\n    var assImg = rel.assinatura && String(rel.assinatura).charAt(0) === \"/\" ? rel.assinatura : \"\";\n    h += '<section><h2>Recebimento do serviço</h2><div class=\"ass\"><div><div class=\"cx\">' + (assImg ? '<img src=\"' + esc(assImg) + '\" alt=\"Assinatura do cliente\">' : \"\") + '</div><div class=\"leg\">Assinatura do cliente' +\n      (rel.assinNome ? \" · \" + esc(rel.assinNome) : \" · nome legível: ______________________________\") + (assImg && rel.quando ? \" · \" + esc(rel.quando) : \"\") + '</div></div>' +\n      '<div><div class=\"cx\" style=\"height:40px\"><b style=\"font-size:12px\">' + esc(tecnicos) + '</b></div><div class=\"leg\">Técnico responsável</div></div></div></section>';\n    h += '<div class=\"rod\"><span>Âncora Segurança · atendimento@ancoraseguranca.com.br</span><span>Documento emitido em ' + data(Date.now()) + \" \" + hora(Date.now()) + \"</span></div>\";\n    return { titulo: \"OS-\" + c.num + \" · via do cliente\", css: css, corpo: h + \"</div>\" };\n  }\n\n\n  function montar(c, opts) {\n    var p = partes(c, opts);\n    return '<!DOCTYPE html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>' + esc(p.titulo) + \"</title><style>\" + p.css + \"</style></head><body>\" + p.corpo + \"</body></html>\";\n  }\n  function nomeArquivo(c) {\n    var cli = String(c.cliente || \"cliente\").replace(/[\\\\/:*?\"<>|]/g, \"\").replace(/\\s+/g, \" \").trim().slice(0, 80);\n    return (\"OS-\" + c.num + \" - \" + cli + \" - via do cliente\").slice(0, 120) + \".pdf\";\n  }\n  function lib(win) {\n    if (win.html2pdf) return Promise.resolve();\n    return new Promise(function (ok, erro) {\n      var s = win.document.createElement(\"script\"); s.src = H2P;\n      s.onload = function () { win.html2pdf ? ok() : erro(new Error(\"gerador de PDF indisponível\")); };\n      s.onerror = function () { erro(new Error(\"não foi possível carregar o gerador de PDF (verifique a internet)\")); };\n      win.document.head.appendChild(s);\n    });\n  }\n  function imagens(doc) {\n    return Promise.all([].slice.call(doc.images).map(function (im) {\n      return im.complete ? 0 : new Promise(function (ok) { im.onload = im.onerror = ok; setTimeout(ok, 8000); });\n    }));\n  }\n  /* Gera e baixa o PDF a partir da folha já desenhada na janela \"win\" */\n  function pdf(win, nome) {\n    var doc = win.document, folha = doc.querySelector(\".folha\");\n    return imagens(doc).then(function () { return lib(win); }).then(function () {\n      /* as opções são criadas dentro da própria janela: o html2pdf recusa listas vindas de outra janela */\n      var o = win.JSON.parse(JSON.stringify({\n        margin: [10, 10, 10, 10], filename: nome,\n        image: { type: \"jpeg\", quality: 0.92 },\n        html2canvas: { scale: 2, useCORS: true, backgroundColor: \"#ffffff\", windowWidth: 820 },\n        jsPDF: { unit: \"mm\", format: \"a4\", orientation: \"portrait\" },\n        pagebreak: { mode: [\"css\", \"legacy\"], avoid: [\"section:not(.quebra)\", \"tr\", \".fotos img\", \".ass\", \".tot\", \".tempo\"] }\n      }));\n      o.html2canvas.onclone = function (d) { d.documentElement.style.background = d.body.style.background = \"#fff\"; var f = d.querySelector(\".folha\"); if (f) f.style.cssText = \"padding:0;margin:0;box-shadow:none;max-width:186mm;border-radius:0;background:#fff\"; };\n      return win.html2pdf().set(o).from(folha).save();\n    });\n  }\n  /* Desenha a via numa janela escondida de largura fixa e baixa o PDF (mesmo layout no celular e no computador) */\n  function baixarPdf(c) {\n    var velho = document.getElementById(\"via-pdf-frame\");\n    if (velho) velho.remove();\n    var fr = document.createElement(\"iframe\");\n    fr.id = \"via-pdf-frame\"; fr.setAttribute(\"aria-hidden\", \"true\"); fr.tabIndex = -1;\n    fr.style.cssText = \"position:fixed;left:-10000px;top:0;width:820px;height:1200px;border:0\";\n    document.body.appendChild(fr);\n    var d = fr.contentWindow.document;\n    d.open(); d.write(montar(c)); d.close();\n    return pdf(fr.contentWindow, nomeArquivo(c)).then(function (r) { setTimeout(function () { fr.remove(); }, 1500); return r; }, function (e) { fr.remove(); throw e; });\n  }\n  /* Página pública: desenha a via com a barra de ações (baixar PDF / imprimir) */\n  function abrirPublica(c) {\n    var p = partes(c, { publico: true });\n    document.title = p.titulo + \" · Âncora Segurança\";\n    var st = document.createElement(\"style\"); st.textContent = p.css; document.head.appendChild(st);\n    document.body.innerHTML = '<div class=\"vbar\" data-html2canvas-ignore=\"true\"><div class=\"t\">Via do cliente · OS ' + esc(c.num) + \"<small>\" + esc(c.cliente || \"\") + '</small></div><button type=\"button\" class=\"y\" id=\"vb-pdf\">Baixar PDF</button><button type=\"button\" id=\"vb-print\">Imprimir</button></div>' + p.corpo;\n    document.getElementById(\"vb-print\").onclick = function () { window.print(); };\n    var bt = document.getElementById(\"vb-pdf\");\n    bt.onclick = function () {\n      bt.disabled = true; bt.textContent = \"Gerando PDF…\";\n      baixarPdf(c).catch(function (e) { alert(\"Não foi possível gerar o PDF: \" + e.message + \". Use o botão Imprimir e escolha “Salvar como PDF”.\"); })\n        .then(function () { bt.disabled = false; bt.textContent = \"Baixar PDF\"; });\n    };\n  }\n  window.sgoVia = { partes: partes, montar: montar, nomeArquivo: nomeArquivo, pdf: pdf, baixarPdf: baixarPdf, abrirPublica: abrirPublica };\n})();\n</script><script>(function(){var u=location.pathname.replace(/\\/$/,\"\")+\"/dados\";fetch(u,{credentials:\"omit\",cache:\"no-store\"}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(c){window.sgoVia.abrirPublica(c)}).catch(function(){document.getElementById(\"vc-car\").textContent=\"Esta via não está disponível. Fale com a Âncora Segurança: atendimento@ancoraseguranca.com.br\"})})();</script></body></html>";
@@ -3145,11 +3363,49 @@ function geoKmTxt(km) {
   if (km < 10) return (Math.round(km * 10) / 10).toFixed(1).replace(".", ",") + " km";
   return Math.round(km) + " km";
 }
+function parseExtraParceiro(p) {
+  let extra = p && p.extra;
+  if (typeof extra === "string") {
+    try { extra = JSON.parse(extra || "{}"); } catch { extra = {}; }
+  }
+  return extra && typeof extra === "object" ? extra : {};
+}
+function digitosTel(v) {
+  return String(v || "").replace(/\D+/g, "");
+}
+function mesmoTel(a, b) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  return a.length >= 10 && b.length >= 10 && (a.endsWith(b) || b.endsWith(a));
+}
+/** Todos os telefones do cadastro Omie/parceiro: extra.telefones + telefone + campos soltos. */
+function telsDoParceiro(p) {
+  const out = [];
+  const add = (numero, rotulo) => {
+    const dig = digitosTel(numero);
+    if (dig.length < 10 || dig.length > 15) return;
+    if (out.some((x) => mesmoTel(x.numero, dig))) return;
+    out.push({ numero: dig, rotulo: rotulo || "Telefone", texto: String(numero || dig).replace(/\s+/g, " ").trim() || dig });
+  };
+  const extra = parseExtraParceiro(p);
+  const lista = Array.isArray(extra.telefones) ? extra.telefones : [];
+  for (const item of lista) {
+    if (item && typeof item === "object") add(item.numero || item.tel || item.texto, item.rotulo || item.label || "Telefone");
+    else add(item, "Telefone");
+  }
+  add(p && p.telefone, "Telefone");
+  add(extra.telefone || extra.tel || extra.celular || extra.fone || extra.whatsapp, "Telefone");
+  return out;
+}
+function telDoParceiro(p) {
+  const lista = telsDoParceiro(p);
+  return lista[0] ? lista[0].texto || lista[0].numero : "";
+}
 async function acharParceiro(env, nome, cidade) {
   const alvo = cadNorm(nome);
   const partes = alvo.split(" ").filter((t) => t.length > 2).slice(0, 4);
   if (!partes.length) return null;
-  let sql = "SELECT id, razao, fantasia, endereco, bairro, cidade, uf, cep, extra FROM parceiros WHERE situacao = 'Ativo'";
+  let sql = "SELECT id, razao, fantasia, endereco, bairro, cidade, uf, cep, telefone, contato, email, extra FROM parceiros WHERE situacao = 'Ativo'";
   const args = [];
   for (const t of partes) { sql += " AND busca LIKE ?"; args.push("%" + t + "%"); }
   sql += " LIMIT 12";
@@ -3185,6 +3441,17 @@ async function geoDaOs(env, id) {
   const kmBase = geoHaversine(base, clientePonto);
   const regiao = (parceiro && parceiro.cidade) || String(d.cidade || "").replace(/\s*\([A-Z]{2}\)\s*$/, "") || "";
   const enderecoCurto = parceiro ? [parceiro.endereco, parceiro.bairro].filter(Boolean).join(" · ") : "";
+  const telefones = parceiro ? telsDoParceiro(parceiro) : [];
+  const telOs = String(d.telefone || d.tel || "").replace(/\s+/g, " ").trim();
+  if (telOs) {
+    const dig = digitosTel(telOs);
+    if (dig.length >= 10 && !telefones.some((x) => mesmoTel(x.numero, dig))) {
+      telefones.unshift({ numero: dig, rotulo: "OS", texto: telOs });
+    }
+  }
+  const telefone = telOs || (telefones[0] && (telefones[0].texto || telefones[0].numero)) || "";
+  const contato = parceiro ? String(parceiro.contato || "").replace(/\s+/g, " ").trim() : "";
+  const email = parceiro ? String(parceiro.email || "").replace(/\s+/g, " ").trim() : "";
   const kmTxt = geoKmTxt(kmBase);
   let resumo = regiao || "Sem cidade";
   if (kmTxt && clientePonto) resumo = kmTxt + " da base · " + (regiao || "região") + (enderecoCurto ? " · " + enderecoCurto : "");
@@ -3200,29 +3467,107 @@ async function geoDaOs(env, id) {
     return { id: e.principal_id, nome: e.principal, equipe: e.nome, km, regiao, ha: loc ? geoHa(loc.atualizado_em) : "", lat: ponto ? ponto.lat : null, lng: ponto ? ponto.lng : null };
   });
   tecnicos.sort((a, b) => (a.km == null ? 1e9 : a.km) - (b.km == null ? 1e9 : b.km));
-  return { id: row.id, resumo, regiao, kmBase, cliente: clientePonto, base: { lat: base.lat, lng: base.lng, endereco: base.endereco }, tecnicos };
+  return {
+    id: row.id,
+    resumo,
+    regiao,
+    kmBase,
+    telefone,
+    telefones,
+    contato,
+    email,
+    endereco: enderecoCurto,
+    cliente: clientePonto,
+    base: { lat: base.lat, lng: base.lng, endereco: base.endereco },
+    tecnicos
+  };
 }
 async function avisarTecnicoPush(env, usuarioId, os) {
   await garantirGeo(env);
   const row = await env.DB.prepare("SELECT token FROM tecnico_push WHERE usuario_id = ?").bind(usuarioId).first();
   if (!row || !row.token) return;
-  await fetch("https://exp.host/--/api/v2/push/send", {
-    method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json" },
-    body: JSON.stringify({
-      to: row.token,
-      title: "Nova OS " + (os.num || ""),
-      body: [os.cliente || "Cliente", os.cidade && os.cidade !== "—" ? os.cidade : ""].filter(Boolean).join(" · "),
-      sound: "default",
-      channelId: "os-tecnico",
-      priority: "high",
-      data: { osId: os.id || "" }
-    })
-  });
+  try {
+    const res = await fetch("https://exp.host/--/api/v2/push/send", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json", "accept-encoding": "gzip, deflate" },
+      body: JSON.stringify({
+        to: row.token,
+        title: "Nova OS " + (os.num || ""),
+        body: [os.cliente || "Cliente", os.cidade && os.cidade !== "—" ? os.cidade : ""].filter(Boolean).join(" · "),
+        sound: "default",
+        channelId: "os-tecnico",
+        priority: "high",
+        ttl: 86400,
+        data: { osId: String(os.id || ""), tela: "os" }
+      })
+    });
+    const body = await res.json().catch(() => null);
+    const ticket = body && (Array.isArray(body.data) ? body.data[0] : body.data);
+    if (ticket && ticket.status === "error") {
+      const err = String((ticket.details && ticket.details.error) || ticket.message || "");
+      if (/DeviceNotRegistered|InvalidCredentials|ExpoPushToken/i.test(err)) {
+        await env.DB.prepare("DELETE FROM tecnico_push WHERE usuario_id = ?").bind(usuarioId).run();
+      }
+    }
+  } catch (e) {
+    console.warn("[sgo] push técnico falhou:", e && e.message ? e.message : e);
+  }
 }
 async function rotaTecnico(request, env, url, u) {
   const caminho = url.pathname;
   if (u.perfil !== "tecnico") return json({ erro: "Dispon\xEDvel s\xF3 para o perfil T\xE9cnico." }, 403);
+  if (caminho === "/api/tecnico/preventivas" && request.method === "GET") {
+    const agora = new Date();
+    const pad = (n) => (n < 10 ? "0" : "") + n;
+    const pedido = String(url.searchParams.get("mes") || "");
+    const mes = /^\d{4}-\d{2}$/.test(pedido) ? pedido : agora.getFullYear() + "-" + pad(agora.getMonth() + 1);
+    const pecasNome = { inclusas: "Peças incluídas no contrato", cobradas: "Peças cobradas à parte", avaliar: "Avaliar em cada visita" };
+    const freqNome = { semanal: "Semanal", quinzenal: "Quinzenal", mensal: "Mensal", bimestral: "Bimestral", trimestral: "Trimestral", semestral: "Semestral", anual: "Anual" };
+    const fase = (stage) => stage >= 7 ? "Finalizada" : stage === 6 ? "Executada" : stage === 5 ? "Em execução" : stage === 4 ? "Agendada" : stage === 3 ? "Aguardando agendamento" : "Em aberto";
+    try {
+      const { results } = await env.DB.prepare(
+        `SELECT po.rotulo, to_char(po.data_prevista, 'YYYY-MM-DD') AS de, to_char(po.ate, 'YYYY-MM-DD') AS ate,
+                po.os_id, po.num AS num_prev, p.cliente, p.cidade, p.endereco, p.sistemas, p.pecas, p.freq, p.equipe, p.tempo_min, p.obs,
+                o.stage, o.num AS num_os, o.dados
+           FROM sgo.preventiva_os po
+           JOIN sgo.preventivas p ON p.id = po.preventiva_id
+           LEFT JOIN ordens_servico o ON o.id = po.os_id
+          WHERE to_char(po.data_prevista, 'YYYY-MM') = ?
+          ORDER BY po.data_prevista, p.cliente`
+      ).bind(mes).all();
+      const itens = [];
+      for (const r of results || []) {
+        let d = {};
+        try { d = JSON.parse(r.dados || "{}"); } catch { d = {}; }
+        // Só preventiva/OS do técnico logado — não lista a equipe inteira
+        if (r.stage == null || Number(r.stage) < 4 || Number(r.stage) > 6) continue;
+        if (!minha(d, u)) continue;
+        itens.push({
+          osId: r.os_id || null,
+          num: r.num_os || r.num_prev || "",
+          stage: r.stage == null ? null : Number(r.stage),
+          fase: r.stage == null ? "Sem OS" : fase(Number(r.stage)),
+          cliente: r.cliente || "",
+          cidade: r.cidade || "",
+          endereco: r.endereco || "",
+          sistemas: r.sistemas || "",
+          pecas: pecasNome[r.pecas] || r.pecas || "",
+          freq: freqNome[r.freq] || r.freq || "",
+          equipe: r.equipe || "",
+          tempoMin: r.tempo_min == null ? null : Number(r.tempo_min),
+          obs: r.obs || "",
+          rotulo: r.rotulo || "",
+          de: r.de || "",
+          ate: r.ate || "",
+          minha: true,
+          agDate: d.agDate || null,
+        });
+      }
+      return json({ mes, itens });
+    } catch (e) {
+      return json({ mes, itens: [], erro: "Não foi possível ler as preventivas." });
+    }
+  }
   if (caminho === "/api/tecnico/historico-cliente/os" && request.method === "GET") {
     const id = String(url.searchParams.get("id") || "");
     if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) return json({ erro: "Identificador inválido" }, 400);

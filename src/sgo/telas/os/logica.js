@@ -351,6 +351,7 @@ export function montar(__EU) {
           newOs: null,
           req: null,
           tipoF: "all",
+          sitF: "all",
           levM: null,
           vdone: null,
           rep: null,
@@ -443,26 +444,7 @@ export function montar(__EU) {
           this.showToast("err", "A OS " + o.num + " está pausada. Retome antes de avançar.");
           return;
         }
-        if (a > r && (r === 5 || r === 6)) {
-          var pendCk = (o.checks || []).filter(function (ch) {
-            var falta = (ch.itens || []).some(function (it) {
-              return it.obrigatorio !== false && it.resultado !== "ok" && it.resultado !== "nok";
-            });
-            return falta || !String(ch.obs || "").trim();
-          });
-          if (pendCk.length) {
-            this.showToast(
-              "err",
-              "Preencha o checklist e a observação antes de concluir: " +
-                pendCk
-                  .map(function (ch) {
-                    return ch.nome;
-                  })
-                  .join(", "),
-            );
-            return;
-          }
-        }
+        // Checklist ainda não é obrigatório para concluir a OS.
         if (isDirect(o) && r === 3 && a < 3 && !o.itens.length) {
           this.showToast(
             "err",
@@ -1050,9 +1032,52 @@ export function montar(__EU) {
       }, 0);
       return ("00000" + (e + 1)).slice(-5);
     }
+    definirMoni(id, moni) {
+      if (moni && moni.pendente) return;
+      var quem = this.state.role || (EU && EU.nome) || "Assistência";
+      var m =
+        moni && moni.conta
+          ? {
+              empresa: moni.empresa,
+              empresaNome: moni.empresaNome,
+              codigo: moni.codigo,
+              conta: String(moni.conta),
+              particao: moni.particao || null,
+              nome: moni.nome || "",
+              endereco: moni.endereco || null,
+              bairro: moni.bairro || null,
+              cidade: moni.cidade || null,
+              enderecoCompleto: moni.enderecoCompleto || "",
+            }
+          : null;
+      this.patch(id, function (r) {
+        var end = m
+          ? m.enderecoCompleto || [m.endereco, m.bairro, m.cidade].filter(Boolean).join(" · ")
+          : "";
+        var cid = m && m.cidade ? String(m.cidade).replace(/\s*-\s*[A-Z]{2}$/, "") : "";
+        return Object.assign({}, r, {
+          moni: m,
+          endereco: end || r.endereco || null,
+          cidade: cid || r.cidade,
+          hist: (r.hist || []).concat([
+            h(
+              nowLabel(),
+              quem,
+              m
+                ? "Conta Moni vinculada: " + m.conta + " · " + m.nome + (m.empresaNome ? " (" + m.empresaNome + ")" : "")
+                : "Conta Moni desvinculada",
+            ),
+          ]),
+        });
+      });
+      this.showToast(
+        "ok",
+        m ? "Conta Moni " + m.conta + " vinculada à OS." : "Conta Moni removida da OS.",
+      );
+    }
     openNewOs() {
       this.setState({
-        newOs: { tipo: "pedido", orc: "", sub: "", cliente: "", cidade: "", desc: "", err: "" },
+        newOs: { tipo: "pedido", orc: "", sub: "", cliente: "", cidade: "", desc: "", moni: null, err: "" },
       });
     }
     syncOmie(tipo) {
@@ -1112,8 +1137,38 @@ export function montar(__EU) {
         this.setNewOs({ err: "Informe o cliente." });
         return;
       }
+      if ((e.tipo === "manut" || e.tipo === "monit" || e.tipo === "visita") && !e.desc.trim()) {
+        this.setNewOs({
+          err:
+            e.tipo === "manut"
+              ? "Descreva o problema no cliente. O t\xE9cnico v\xEA isso no app."
+              : e.tipo === "monit"
+                ? "Descreva o que o t\xE9cnico deve fazer no local."
+                : "Descreva o que o cliente quer or\xE7ar.",
+        });
+        return;
+      }
       var o = this.nextNum(),
         r = e.tipo !== "pedido",
+        moni =
+          e.moni && e.moni.conta && !e.moni.pendente
+            ? {
+                empresa: e.moni.empresa,
+                empresaNome: e.moni.empresaNome,
+                codigo: e.moni.codigo,
+                conta: String(e.moni.conta),
+                particao: e.moni.particao || null,
+                nome: e.moni.nome || "",
+                endereco: e.moni.endereco || null,
+                bairro: e.moni.bairro || null,
+                cidade: e.moni.cidade || null,
+                enderecoCompleto: e.moni.enderecoCompleto || "",
+              }
+            : null,
+        endMoni = moni
+          ? moni.enderecoCompleto || [moni.endereco, moni.bairro, moni.cidade].filter(Boolean).join(" · ")
+          : "",
+        cidMoni = moni && moni.cidade ? String(moni.cidade).replace(/\s*-\s*[A-Z]{2}$/, "") : "",
         s = {
           id: SGO.novoId("os"),
           num: o,
@@ -1121,11 +1176,12 @@ export function montar(__EU) {
           sub: e.tipo === "manut" || e.tipo === "monit" ? e.sub : null,
           orc: r ? null : e.orc.trim(),
           cliente: e.cliente.trim(),
-          cidade: e.cidade.trim() || "\u2014",
+          cidade: e.cidade.trim() || cidMoni || "\u2014",
+          moni: moni,
+          endereco: endMoni || null,
           obs: e.desc.trim(),
           servico:
-            e.desc.trim() ||
-            (e.tipo === "manut"
+            e.tipo === "manut"
               ? "Manuten\xE7\xE3o de " + e.sub
               : e.tipo === "monit"
                 ? e.sub
@@ -1133,7 +1189,7 @@ export function montar(__EU) {
                 ? "Manuten\xE7\xE3o preventiva"
                 : e.tipo === "visita"
                   ? "Levantamento para or\xE7amento"
-                  : "Instala\xE7\xE3o conforme or\xE7amento"),
+                  : e.desc.trim() || "Instala\xE7\xE3o conforme or\xE7amento",
           stage: r ? 3 : 0,
           agenda: "A agendar",
           tecnico: null,
@@ -1143,11 +1199,12 @@ export function montar(__EU) {
             h(
               nowLabel(),
               a,
-              r
+              (r
                 ? "OS aberta: " +
                     tipoLabel({ tipo: e.tipo, sub: e.sub }) +
                     " \xB7 direto para agendamento"
-                : "OS aberta a partir do or\xE7amento " + e.orc.trim(),
+                : "OS aberta a partir do or\xE7amento " + e.orc.trim()) +
+                (moni ? " · conta Moni " + moni.conta + " · " + moni.nome : ""),
             ),
           ],
         };
@@ -2130,15 +2187,18 @@ export function montar(__EU) {
         o = this.isAdmin(),
         r = (this.state.q || "").trim().toLowerCase(),
         s = this.state.tipoF,
-        soMoni = !!this.state.soMoni,
+        sitF = this.state.sitF || (this.state.soMoni ? "moni" : "all"),
         d = this.state.cards.filter(function (t) {
-          return (s !== "all" && t.tipo !== s) || (soMoni && !(t.moni && t.moni.conta))
-            ? !1
-            : r
-              ? (t.num + " " + t.cliente + " " + t.cidade + " " + t.servico + " " + tipoLabel(t))
-                  .toLowerCase()
-                  .indexOf(r) >= 0
-              : !0;
+          if (s !== "all" && t.tipo !== s) return !1;
+          if (sitF === "pausada" && !t.pausa) return !1;
+          if (sitF === "moni" && !(t.moni && t.moni.conta)) return !1;
+          if (sitF === "atend" && !(t.stage === 5 && t.ci && !t.co && !t.pausa)) return !1;
+          if (sitF === "app" && !(t.stage === 4 && t.envio && !t.envio.div)) return !1;
+          return r
+            ? (t.num + " " + t.cliente + " " + t.cidade + " " + t.servico + " " + (t.obs || "") + " " + tipoLabel(t))
+                .toLowerCase()
+                .indexOf(r) >= 0
+            : !0;
         }),
         c = this.dragId ? this.find(this.dragId) : null,
         m = 0,
@@ -2321,6 +2381,11 @@ export function montar(__EU) {
         M = Object.assign({}, z, {
           stageName: STAGES[n.stage].name,
           tipoFull: tipoLabel(n),
+          canEditMoni: true,
+          moni: n.moni && n.moni.conta ? n.moni : null,
+          onMoni: function (v) {
+            e.definirMoni(n.id, v);
+          },
           obsVal:
             e.state.obsEdit && e.state.obsEdit.id === n.id ? e.state.obsEdit.text : n.obs || "",
           obsMudou: !!(
@@ -2337,14 +2402,26 @@ export function montar(__EU) {
           obsSalvar: function () {
             var t = (e.state.obsEdit ? e.state.obsEdit.text : "").trim(),
               i = e.state.role;
+            if ((n.tipo === "manut" || n.tipo === "monit" || n.tipo === "visita") && !t) {
+              e.showToast("err", "Informe o problema / o que fazer no cliente. O t\xE9cnico usa isso no app.");
+              return;
+            }
             (e.patch(n.id, function (b) {
+              var servico =
+                (b.tipo === "manut" && b.sub ? "Manuten\xE7\xE3o de " + b.sub : "")
+                || (b.tipo === "monit" && b.sub ? b.sub : "")
+                || (b.tipo === "prev" ? "Manuten\xE7\xE3o preventiva" : "")
+                || (b.tipo === "visita" ? "Levantamento para or\xE7amento" : "")
+                || (b.servico && b.servico !== (b.obs || "") ? b.servico : "")
+                || "Servi\xE7o no cliente";
               return Object.assign({}, b, {
                 obs: t,
-                hist: b.hist.concat([h(nowLabel(), i, "Observa\xE7\xE3o da OS atualizada")]),
+                servico: servico,
+                hist: b.hist.concat([h(nowLabel(), i, "Problema / o que fazer no cliente atualizado")]),
               });
             }),
               e.setState({ obsEdit: null }),
-              e.showToast("ok", "Observa\xE7\xE3o da OS " + n.num + " salva."));
+              e.showToast("ok", "Problema da OS " + n.num + " salvo. O t\xE9cnico v\xEA no app."));
           },
           hasRel: !!n.rel,
           relTexto: n.rel ? n.rel.texto : "",
@@ -3085,15 +3162,22 @@ export function montar(__EU) {
           descLabel: E.tipo === "prev"
             ? "O que ser\xE1 feito na preventiva"
             : ne
-            ? "Descri\xE7\xE3o do problema"
+            ? "Problema no cliente (obrigat\xF3rio)"
+            : re
+              ? "O que fazer no local (obrigat\xF3rio)"
             : Oe
-              ? "O que o cliente quer or\xE7ar"
+              ? "O que o cliente quer or\xE7ar (obrigat\xF3rio)"
               : "Servi\xE7o",
           descPh: ne
-            ? "Ex.: c\xE2mera da portaria sem imagem"
+            ? "Ex.: painel do alarme bipando sem parar desde ontem; cliente sem armamento remoto"
+            : re
+              ? "Ex.: conectar central Intelbras AMT 8000 na partição 01"
             : Oe
               ? "Ex.: trocar 8 c\xE2meras anal\xF3gicas por IP"
               : "Ex.: implanta\xE7\xE3o de portaria remota",
+          descHint: ne || re || Oe
+            ? "Isso aparece em destaque no app do t\xE9cnico. N\xE3o basta s\xF3 o tipo (ex.: Manuten\xE7\xE3o \xB7 Alarme)."
+            : "",
           fluxo: E.tipo === "prev"
             ? "Preventiva fora do calend\xE1rio: vai direto para \u201CAguardando agendamento\u201D. As preventivas do m\xEAs s\xE3o abertas sozinhas no come\xE7o de cada m\xEAs (Assist\xEAncia \u203A Manuten\xE7\xE3o preventiva). No fechamento, a m\xE3o de obra fica coberta pelo contrato."
             : Oe
@@ -3145,6 +3229,10 @@ export function montar(__EU) {
           },
           onDesc: function (t) {
             e.setNewOs({ desc: t.target.value });
+          },
+          moni: E.moni || null,
+          onMoni: function (v) {
+            e.setNewOs({ moni: v });
           },
           confirm: function () {
             e.confirmNewOs();
@@ -3372,6 +3460,24 @@ export function montar(__EU) {
             },
           };
         }),
+        sitAtual = e.state.sitF || (e.state.soMoni ? "moni" : "all"),
+        sitFilters = [
+          { v: "all", label: "Todas" },
+          { v: "pausada", label: "Pausadas" },
+          { v: "moni", label: "Monitorados" },
+          { v: "atend", label: "Em atendimento" },
+          { v: "app", label: "No app" },
+        ].map(function (t) {
+          var i = sitAtual === t.v;
+          return {
+            label: t.label,
+            on: i ? "true" : "false",
+            cls: "seg-btn" + (i ? " seg-on" : ""),
+            pick: function () {
+              e.setState({ sitF: t.v, soMoni: t.v === "moni" });
+            },
+          };
+        }),
         X = this.state.tab,
         Ye = this.state.cards.filter(function (t) {
           return t.stage === 4;
@@ -3528,9 +3634,10 @@ export function montar(__EU) {
           e.setState({ vdone: null });
         },
         tipoFilters: Ue,
-        soMoni: !!e.state.soMoni,
+        sitFilters: sitFilters,
+        soMoni: sitAtual === "moni",
         toggleSoMoni: function () {
-          e.setState({ soMoni: !e.state.soMoni });
+          e.setState({ sitF: sitAtual === "moni" ? "all" : "moni", soMoni: sitAtual !== "moni" });
         },
         closeAddx: function () {
           e.setState({ addx: null });
@@ -3546,6 +3653,6 @@ export function montar(__EU) {
   }
   return {
     Component: Component,
-    cfg: { colecao: "os", chave: "cards", local: ["role", "eqFilter", "tipoF", "soMoni"] },
+    cfg: { colecao: "os", chave: "cards", local: ["role", "eqFilter", "tipoF", "sitF", "soMoni"] },
   };
 }

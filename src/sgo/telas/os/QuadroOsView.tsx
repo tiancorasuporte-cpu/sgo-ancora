@@ -9,19 +9,35 @@ import { Fragment, useState } from "react";
 import { E, a, arr, chave, css, fn, s, t } from "@/sgo/lib/dc";
 import { ligarComplementosOs } from "@/sgo/telas/os/complementos";
 import { GeoLinha } from "@/sgo/telas/os/GeoLinha";
-import { ContaMoniResumo } from "@/sgo/telas/tickets/ContaMoniTicket";
+import { ContaMoniResumo, ContaMoniTicket } from "@/sgo/telas/tickets/ContaMoniTicket";
 import { OsMensal } from "./OsMensal";
 import { ExcluirOs, OsCampo } from "@/sgo/telas/os/OsCampo";
 
 ligarComplementosOs();
 
-type FiltroCol = { aberto: boolean; nome: string; de: string; ate: string };
-const FILTRO_VAZIO: FiltroCol = { aberto: false, nome: "", de: "", ate: "" };
+type FiltroCol = {
+  aberto: boolean;
+  nome: string;
+  de: string;
+  ate: string;
+  pausada: boolean;
+  moni: boolean;
+  atendimento: boolean;
+};
+const FILTRO_VAZIO: FiltroCol = {
+  aberto: false,
+  nome: "",
+  de: "",
+  ate: "",
+  pausada: false,
+  moni: false,
+  atendimento: false,
+};
 
 function passaCard(card: any, filtro: FiltroCol) {
   const nome = filtro.nome.trim().toLocaleLowerCase();
   if (nome) {
-    const texto = [card?.num, card?.cliente, card?.servico, card?.cidade, card?.tecnico]
+    const texto = [card?.num, card?.cliente, card?.servico, card?.obs, card?.cidade, card?.tecnico]
       .filter(Boolean)
       .join(" ")
       .toLocaleLowerCase();
@@ -33,7 +49,48 @@ function passaCard(card: any, filtro: FiltroCol) {
     if (filtro.de && dia < filtro.de) return false;
     if (filtro.ate && dia > filtro.ate) return false;
   }
+  if (filtro.pausada && !card?.pausa) return false;
+  if (filtro.moni && !(card?.moni?.conta)) return false;
+  if (filtro.atendimento && !(card?.stage === 5 && card?.ci && !card?.co && !card?.pausa)) return false;
   return true;
+}
+
+function textoProblemaCard(card: any) {
+  const obs = String(card?.obs || "").trim();
+  if (obs) return obs;
+  const serv = String(card?.servico || "").trim();
+  if (serv.length > 72) return serv;
+  return "";
+}
+
+function linhaLocalCard(card: any) {
+  const cidade = String(card?.cidade || "").trim();
+  const obs = String(card?.obs || "").trim();
+  let serv = String(card?.servico || "").trim();
+  if (obs && (serv === obs || (obs.length > 24 && serv.startsWith(obs.slice(0, 24))))) {
+    serv = String(card?.sub || card?.tipoLabel || "").trim();
+  } else if (serv.length > 72) {
+    serv = String(card?.sub || card?.tipoLabel || "").trim();
+  }
+  return [cidade, serv].filter(Boolean).join(" · ");
+}
+
+function CardProblema({ texto }: { texto: string }) {
+  const [aberto, setAberto] = useState(false);
+  const limpo = String(texto || "").trim();
+  if (!limpo) return null;
+  return (
+    <div
+      className={"card-obs" + (aberto ? " open" : "")}
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      {aberto ? <div className="card-obs-txt open">{limpo}</div> : null}
+      <button type="button" className="card-obs-mais" onClick={() => setAberto((v) => !v)}>
+        {aberto ? "Ocultar problema" : "Ver problema"}
+      </button>
+    </div>
+  );
 }
 
 export function QuadroOsView({ v }: { v: any }) {
@@ -187,7 +244,7 @@ export function QuadroOsView({ v }: { v: any }) {
         {E(v["isKanban"]) ? (
           <>
             <main className={"zt"}>
-              <div className={"zu"}>
+                <div className={"zu"}>
                 <div className={"zv"}>
                   <span className={"flabel"}>
                     {"Tipo de OS"}
@@ -201,10 +258,18 @@ export function QuadroOsView({ v }: { v: any }) {
                       </Fragment>
                     ))}
                   </div>
-                  <label className={"so-moni" + (E(v["soMoni"]) ? " so-moni-on" : "")} title={"Mostrar só OS de cliente monitorado"}>
-                    <input type={"checkbox"} checked={E(v["soMoni"])} onChange={fn(v["toggleSoMoni"])} />
-                    {"Só monitorados"}
-                  </label>
+                  <span className={"flabel"}>
+                    {"Situação"}
+                  </span>
+                  <div className={"seg zw"} role={"group"} aria-label={"Filtrar por situação"}>
+                    {arr(v["sitFilters"]).map((_sf: any, _iSf: number) => (
+                      <Fragment key={chave(_sf, _iSf)}>
+                          <button className={a(_sf?.["cls"])} aria-pressed={a(_sf?.["on"])} onClick={fn(_sf?.["pick"])}>
+                            {t(_sf?.["label"])}
+                          </button>
+                      </Fragment>
+                    ))}
+                  </div>
                 </div>
                 <div style={css("display:flex;gap:8px;flex-wrap:wrap;align-items:center")}>
                   <button className={"btn-ghost"} disabled={E(v["syncingOmie"])} onClick={fn(v["onSyncCli"])}>
@@ -270,7 +335,7 @@ export function QuadroOsView({ v }: { v: any }) {
                   {arr(v["cols"]).map((_col5: any, _i5: number) => {
                     const fid = String(_col5?.["step"] ?? _i5);
                     const filtro = filtros[fid] || FILTRO_VAZIO;
-                    const filtrando = !!(filtro.nome.trim() || filtro.de || filtro.ate);
+                    const filtrando = !!(filtro.nome.trim() || filtro.de || filtro.ate || filtro.pausada || filtro.moni || filtro.atendimento);
                     const visiveis = arr(_col5?.["lanes"]).reduce((n: number, lane: any) => n + arr(lane?.["cards"]).filter((card: any) => passaCard(card, filtro)).length, 0);
                     return (
                     <Fragment key={chave(_col5, _i5)}>
@@ -338,8 +403,34 @@ export function QuadroOsView({ v }: { v: any }) {
                                     onChange={(e) => mudarFiltro(fid, { ate: e.target.value })}
                                   />
                                 </label>
+                                <div className={"col-filtro-chips"}>
+                                  <button
+                                    type={"button"}
+                                    className={"col-chip" + (filtro.pausada ? " on" : "")}
+                                    aria-pressed={filtro.pausada}
+                                    onClick={() => mudarFiltro(fid, { pausada: !filtro.pausada })}
+                                  >
+                                    {"Pausadas"}
+                                  </button>
+                                  <button
+                                    type={"button"}
+                                    className={"col-chip" + (filtro.moni ? " on" : "")}
+                                    aria-pressed={filtro.moni}
+                                    onClick={() => mudarFiltro(fid, { moni: !filtro.moni })}
+                                  >
+                                    {"Monitorados"}
+                                  </button>
+                                  <button
+                                    type={"button"}
+                                    className={"col-chip" + (filtro.atendimento ? " on" : "")}
+                                    aria-pressed={filtro.atendimento}
+                                    onClick={() => mudarFiltro(fid, { atendimento: !filtro.atendimento })}
+                                  >
+                                    {"Em atendimento"}
+                                  </button>
+                                </div>
                                 {filtrando ? (
-                                  <button type={"button"} className={"btn-ghost"} onClick={() => mudarFiltro(fid, { nome: "", de: "", ate: "" })}>
+                                  <button type={"button"} className={"btn-ghost"} onClick={() => mudarFiltro(fid, { nome: "", de: "", ate: "", pausada: false, moni: false, atendimento: false })}>
                                     {"Limpar"}
                                   </button>
                                 ) : null}
@@ -363,7 +454,13 @@ export function QuadroOsView({ v }: { v: any }) {
                                   ) : null}
                                   {arr(_lane6?.["cards"]).filter((_card7: any) => passaCard(_card7, filtro)).map((_card7: any, _i7: number) => (
                                     <Fragment key={chave(_card7, _i7)}>
-                                        <article className={a((s(_card7?.["cls"]) + " z1g"))} draggable={a(_card7?.["drag"])} onDragStart={fn(_card7?.["onDragStart"])} onDragEnd={fn(_card7?.["onDragEnd"])}>
+                                        <article className={a((s(_card7?.["cls"]) + " z1g card-compact"))} draggable={a(_card7?.["drag"])} onDragStart={fn(_card7?.["onDragStart"])} onDragEnd={fn(_card7?.["onDragEnd"])}>
+                                          <div className={"card-flags"}>
+                                          {E(_card7?.["pausa"]) ? (
+                                            <div className={"chip chip-warn z1h"}>
+                                              {"Pausada"}
+                                            </div>
+                                          ) : null}
                                           {E(_card7?.["hasSite"]) ? (
                                             <>
                                               <div className={a((s(_card7?.["siteCls"]) + " z1h"))}>
@@ -374,11 +471,6 @@ export function QuadroOsView({ v }: { v: any }) {
                                                 {t((" " + s(_card7?.["siteChip"]) + " "))}
                                               </div>
                                             </>
-                                          ) : null}
-                                          {E(_card7?.["pausa"]) ? (
-                                            <div className={"chip chip-warn z1h"}>
-                                              {"Pausada"}
-                                            </div>
                                           ) : null}
                                           {Array.isArray(_card7?.["checks"]) && _card7["checks"].some((ch: any) => (ch?.itens || []).some((it: any) => it?.obrigatorio !== false && it?.resultado !== "ok" && it?.resultado !== "nok")) ? (
                                             <div className={"chip chip-warn z1h"}>
@@ -407,6 +499,7 @@ export function QuadroOsView({ v }: { v: any }) {
                                               </div>
                                             </>
                                           ) : null}
+                                          </div>
                                           <button className={"card-title"} onClick={fn(_card7?.["open"])} aria-label={a(("Abrir detalhes da OS " + s(_card7?.["num"])))}>
                                             <span className={"z1i"}>
                                               <span className={"z1j"}>
@@ -418,7 +511,7 @@ export function QuadroOsView({ v }: { v: any }) {
                                               {_card7?.["moni"]?.["conta"] ? (
                                                 <span
                                                   title={"Cliente monitorado · conta " + s(_card7?.["moni"]?.["conta"]) + " · prioridade"}
-                                                  style={{ marginLeft: "auto", flex: "none", display: "inline-flex", alignItems: "center", gap: 4, font: "800 10.5px Inter, sans-serif", letterSpacing: ".4px", textTransform: "uppercase", padding: "3px 8px", borderRadius: 999, background: "#141414", color: "#FFD200" }}
+                                                  className={"card-moni-badge"}
                                                 >
                                                   <svg aria-hidden={"true"} width={"11"} height={"11"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"2.6"} strokeLinecap={"round"} strokeLinejoin={"round"}>
                                                     <path d={"M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"} />
@@ -431,9 +524,10 @@ export function QuadroOsView({ v }: { v: any }) {
                                               {t(_card7?.["cliente"])}
                                             </span>
                                             <span className={"zq"}>
-                                              {t((s(_card7?.["cidade"]) + " · " + s(_card7?.["servico"])))}
+                                              {t(linhaLocalCard(_card7))}
                                             </span>
                                           </button>
+                                          <CardProblema texto={textoProblemaCard(_card7)} />
                                           <div className={"z1l"}>
                                             <span className={a(_card7?.["matCls"])}>
                                               <svg aria-hidden={"true"} width={"13"} height={"13"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"2"} strokeLinejoin={"round"}>
@@ -803,17 +897,43 @@ export function QuadroOsView({ v }: { v: any }) {
                   <div className={"z2o"}>
                     {t((s(v["open"]?.["cidade"]) + " · " + s(v["open"]?.["servico"])))}
                   </div>
-                  <ContaMoniResumo moni={v["open"]?.["moni"]} />
                   <OsMensal os={v["open"] ? { ...v["open"], definirEmpresaMensal: v["definirEmpresaMensal"], abrirOsId: v["abrirOsId"] } : undefined} />
                   <GeoLinha osId={s(v["open"]?.["id"])} />
                 </div>
                 <div className={"z2p"}>
+                  <div className={"z2q"} style={{ marginBottom: 12 }}>
+                    <label className={"flabel"}>
+                      {"Conta Moni"}
+                    </label>
+                    <div style={{ marginTop: 6, padding: "12px 14px", borderRadius: 12, background: "#FFF6CC", boxShadow: "inset 0 0 0 1px #E8D27A" }}>
+                      {typeof v["open"]?.["onMoni"] === "function" ? (
+                        <ContaMoniTicket
+                          key={"os-moni-" + s(v["open"]?.["id"])}
+                          cli={s(v["open"]?.["cliente"])}
+                          moni={v["open"]?.["moni"] || null}
+                          onMoni={v["open"]?.["onMoni"]}
+                          radioName={"os-moni-conta"}
+                          variante={"os"}
+                        />
+                      ) : v["open"]?.["moni"]?.["conta"] ? (
+                        <ContaMoniResumo moni={v["open"]?.["moni"]} />
+                      ) : (
+                        <span style={{ color: "#5A5A5A", fontSize: 13 }}>Recarregue a página para vincular a conta Moni.</span>
+                      )}
+                    </div>
+                    <div className={"z56"} style={{ marginTop: 6 }}>
+                      {"Dá para vincular em qualquer etapa. O técnico vê a conta no app."}
+                    </div>
+                  </div>
                   <div className={"z2q"}>
                     <label className={"flabel"} htmlFor={"os-obs"}>
-                      {"Observação da OS"}
+                      {"Problema no cliente / o que fazer"}
                     </label>
-                    <textarea id={"os-obs"} className={"field z2r"} rows={"5"} placeholder={"Informações para o atendimento: o que o cliente relatou, acesso ao local, contato…"} value={s(v["open"]?.["obsVal"])} onChange={fn(v["open"]?.["onObs"])}>
+                    <textarea id={"os-obs"} className={"field z2r"} rows={"5"} placeholder={"O que o cliente relatou e o que o técnico precisa fazer no local. Ex.: painel do alarme bipando sem parar; sem armamento remoto."} value={s(v["open"]?.["obsVal"])} onChange={fn(v["open"]?.["onObs"])}>
                     </textarea>
+                    <div className={"z56"} style={{ marginTop: 6 }}>
+                      {"Aparece em destaque no app do técnico. Não basta só o tipo (Manutenção · Alarme)."}
+                    </div>
                     {E(v["open"]?.["obsMudou"]) ? (
                       <>
                         <div className={"z2s"}>
@@ -821,7 +941,7 @@ export function QuadroOsView({ v }: { v: any }) {
                             {"Desfazer"}
                           </button>
                           <button className={"btn-adv sm"} onClick={fn(v["open"]?.["obsSalvar"])}>
-                            {"Salvar observação"}
+                            {"Salvar problema"}
                           </button>
                         </div>
                       </>
@@ -1921,12 +2041,28 @@ export function QuadroOsView({ v }: { v: any }) {
                       <input id={"nos-cid"} className={"field"} type={"text"} value={s(v["newOs"]?.["cidade"])} onChange={fn(v["newOs"]?.["onCid"])} />
                     </div>
                   </div>
+                  <div style={{ padding: "12px 14px", borderRadius: 12, background: "#FFF6CC", boxShadow: "inset 0 0 0 1px #E8D27A" }}>
+                    <div className={"flabel"} style={{ marginBottom: 6 }}>{"Conta Moni"}</div>
+                    <ContaMoniTicket
+                      key={"new-os-moni"}
+                      cli={s(v["newOs"]?.["cliente"])}
+                      moni={v["newOs"]?.["moni"] || null}
+                      onMoni={v["newOs"]?.["onMoni"]}
+                      radioName={"new-os-moni-conta"}
+                      variante={"os"}
+                    />
+                  </div>
                   <div className={"z44"}>
                     <label className={"flabel"} htmlFor={"nos-desc"}>
                       {t(v["newOs"]?.["descLabel"])}
                     </label>
-                    <textarea id={"nos-desc"} className={"field z45"} rows={"2"} placeholder={a(v["newOs"]?.["descPh"])} value={s(v["newOs"]?.["desc"])} onChange={fn(v["newOs"]?.["onDesc"])}>
+                    <textarea id={"nos-desc"} className={"field z45"} rows={"3"} placeholder={a(v["newOs"]?.["descPh"])} value={s(v["newOs"]?.["desc"])} onChange={fn(v["newOs"]?.["onDesc"])}>
                     </textarea>
+                    {E(v["newOs"]?.["descHint"]) ? (
+                      <div className={"z56"} style={{ marginTop: 6 }}>
+                        {t(v["newOs"]?.["descHint"])}
+                      </div>
+                    ) : null}
                   </div>
                   <div className={"z56"}>
                     {t(v["newOs"]?.["fluxo"])}
@@ -2355,7 +2491,7 @@ export function QuadroOsView({ v }: { v: any }) {
                     <>
                       <div >
                         <div className={"flabel"}>
-                          {"Observação da OS"}
+                          {"Problema no cliente / o que fazer"}
                         </div>
                         <div className={"z5r"}>
                           {t(v["rep"]?.["obs"])}

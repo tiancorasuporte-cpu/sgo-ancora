@@ -10,7 +10,7 @@ import {
   parseAmount,
   type OmieAppConfig,
 } from "@/server/omie/client";
-import { normalizeCliente } from "@/server/omie/clients";
+import { clientPhonesLabeled, normalizeCliente } from "@/server/omie/clients";
 import { upsertOmieClient } from "@/db/clients";
 import { upsertOmieProduct } from "@/db/products";
 import { syncProductCmcFromStock } from "@/server/omie/products";
@@ -71,12 +71,27 @@ function agoraMs() {
   return Date.now();
 }
 
-function phoneFromRaw(raw: Record<string, unknown>) {
-  const ddd = String(raw["telefone1_ddd"] ?? raw["ddd"] ?? "").replace(/\D/g, "");
-  const num = String(raw["telefone1_numero"] ?? raw["telefone"] ?? "").replace(/\D/g, "");
-  const celular = String(raw["celular"] ?? "").replace(/\D/g, "");
-  const joined = ddd && num ? `${ddd}${num}` : num || celular;
-  return joined ? joined.slice(0, 20) : null;
+function phonesFromOmieRaw(raw: Record<string, unknown>) {
+  const client = normalizeCliente(raw);
+  const labeled = clientPhonesLabeled(client);
+  if (labeled.length) return labeled;
+  // fallback se normalizeCliente falhar (sem código Omie)
+  const ddd1 = String(raw["telefone1_ddd"] ?? raw["ddd"] ?? "").replace(/\D/g, "");
+  const num1 = String(raw["telefone1_numero"] ?? raw["telefone"] ?? "").replace(/\D/g, "");
+  const ddd2 = String(raw["telefone2_ddd"] ?? "").replace(/\D/g, "");
+  const num2 = String(raw["telefone2_numero"] ?? "").replace(/\D/g, "");
+  const celular = String(raw["celular"] ?? raw["telefone_celular"] ?? "").replace(/\D/g, "");
+  const out: Array<{ numero: string; rotulo: string }> = [];
+  const add = (n: string, rotulo: string) => {
+    const dig = n.replace(/\D/g, "");
+    if (dig.length < 10 || dig.length > 15) return;
+    if (out.some((x) => x.numero === dig || x.numero.endsWith(dig) || dig.endsWith(x.numero))) return;
+    out.push({ numero: dig.slice(0, 20), rotulo });
+  };
+  add(celular, "Celular");
+  add(ddd2 && num2 ? ddd2 + num2 : num2, "Telefone 2");
+  add(ddd1 && num1 ? ddd1 + num1 : num1, "Telefone 1");
+  return out;
 }
 
 function enderecoLinha(raw: Record<string, unknown>) {
@@ -182,7 +197,9 @@ async function upsertParceiroFromOmie(
   const fantasia = cadTxt(client.nome_fantasia, 160);
   const tipoPessoa =
     documento && documento.length === 11 ? "PF" : documento && documento.length === 14 ? "PJ" : null;
-  const telefone = phoneFromRaw(root);
+  const labeled = clientPhonesLabeled(client);
+  const telefonesOmie = labeled.length ? labeled : phonesFromOmieRaw(root);
+  const telefone = telefonesOmie[0]?.numero ?? null;
   const email = cadTxt(root["email"] ?? root["email_nfe"] ?? root["cEmail"], 160);
   const contato = cadTxt(client.contato, 120);
   const cidade = cadTxt(client.cidade, 80);
@@ -198,6 +215,7 @@ async function upsertParceiroFromOmie(
     omie_codigo: client.codigo_cliente_omie,
     omie_app: app.id,
     omie_app_name: app.name,
+    telefones: telefonesOmie,
   };
   const busca = buscaParceiro({
     razao,
