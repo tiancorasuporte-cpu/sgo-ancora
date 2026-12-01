@@ -1245,6 +1245,16 @@ function rotulo(ms) {
 function isoDia(ms) {
   return new Date(ms - 3 * 3600 * 1e3).toISOString().slice(0, 10);
 }
+function addDiasIso(iso, n) {
+  const p = String(iso || "").split("-").map(Number);
+  if (p.length !== 3 || !p[0]) return iso;
+  const dt = new Date(Date.UTC(p[0], p[1] - 1, p[2] + Number(n || 0)));
+  return dt.getUTCFullYear() + "-" + pad(dt.getUTCMonth() + 1) + "-" + pad(dt.getUTCDate());
+}
+function dmIso(iso) {
+  const p = String(iso || "").split("-");
+  return p.length === 3 ? p[2] + "/" + p[1] : String(iso || "");
+}
 var it = (qtd, nome, st, prev) => ({ qtd, nome, st, prev: prev || "" });
 var h = (quando, quem, acao) => ({ quando, quem, acao });
 function dur(a, b) {
@@ -1261,6 +1271,10 @@ var txt = (v, max) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().sli
 function mover(card, to, quando, quem, acao, extra, opts) {
   const from = card.stage;
   const upd = Object.assign({}, card, { stage: to, pending: null }, extra || {});
+  if (to !== 6 && card.teste && !(extra && "teste" in extra)) {
+    upd.testeFeito = Object.assign({}, card.teste, { saiu: isoDia(Date.now()) });
+    upd.teste = null;
+  }
   if (to < 4 && from >= 4) {
     upd.agenda = "A reagendar";
     upd.agDate = null;
@@ -1442,13 +1456,43 @@ var ACOES = {
     if (c.pausa) return { erro: "A OS está pausada. Retome antes do check-out." };
     const texto = String(a.dados && a.dados.texto || "").trim().slice(0, 4e3);
     if (!texto) return { erro: "Descreva a resolu\xE7\xE3o antes do check-out." };
+    const diasTeste = parseInt(a.dados && a.dados.testeDias, 10);
+    const motivoTeste = txt(a.dados && a.dados.testeMotivo, 500);
+    const querTeste = diasTeste > 0;
+    if (querTeste && !(diasTeste >= 1 && diasTeste <= 365)) return { erro: "Informe entre 1 e 365 dias de teste." };
+    if (querTeste && motivoTeste.length < 5) return { erro: "Descreva o motivo do teste (o que vai ser observado)." };
     const fotos = (Array.isArray(a.dados.fotos) ? a.dados.fotos : []).filter((f) => /^[a-z0-9-]{8,40}$/i.test(f)).slice(0, 20).map((f) => "/api/fotos/" + c.id + "/" + f + ".jpg");
     const quem = c.tecnico || "T\xE9cnico", gps = limpaGps(a.dados.gps);
     const assId = String(a.dados.assinatura || ""), assinatura = /^[a-z0-9-]{8,40}$/i.test(assId) ? "/api/fotos/" + c.id + "/" + assId + ".jpg" : null, assinNome = String(a.dados.assinNome || "").replace(/\s+/g, " ").trim().slice(0, 80) || null;
-    return { card: Object.assign({}, c, { co: t, coGps: gps, rel: { texto, fotos, por: quem, quando: q, assinatura, assinNome }, hist: (c.hist || []).concat(assinatura ? [h(q, quem, "Assinatura do cliente coletada no app" + (assinNome ? " \xB7 " + assinNome : ""))] : [], [
+    const base = Object.assign({}, c, { co: t, coGps: gps, rel: { texto, fotos, por: quem, quando: q, assinatura, assinNome }, hist: (c.hist || []).concat(assinatura ? [h(q, quem, "Assinatura do cliente coletada no app" + (assinNome ? " \xB7 " + assinNome : ""))] : [], [
       h(q, quem, "Resolu\xE7\xE3o enviada pelo app" + (fotos.length ? " \xB7 " + fotos.length + (fotos.length === 1 ? " foto" : " fotos") : "")),
       h(q, quem, "Check-out da OS \xB7 " + dur(c.ci, t) + " no local")
-    ]) }) };
+    ]) });
+    if (!querTeste) return { card: base };
+    const desde = isoDia(Date.now());
+    const ate = addDiasIso(desde, diasTeste);
+    const moni = c.moni && c.moni.conta
+      ? {
+          empresa: c.moni.empresa,
+          empresaNome: c.moni.empresaNome || "",
+          codigo: c.moni.codigo,
+          conta: c.moni.conta,
+          particao: c.moni.particao || null,
+          nome: c.moni.nome || "",
+          setores: []
+        }
+      : null;
+    const teste = { desde, ate, motivo: motivoTeste, por: quem, quando: q, moni };
+    return {
+      card: mover(
+        base,
+        6,
+        q,
+        quem,
+        "Check-out · OS em teste at\xE9 " + dmIso(ate) + " (" + diasTeste + (diasTeste === 1 ? " dia" : " dias") + ") \xB7 " + motivoTeste,
+        { teste }
+      )
+    };
   },
   req(c, a, u, q, t) {
     if (c.stage !== 5 || !idTecIgual(c.tecnicoId, u.id)) return { erro: "A OS n\xE3o est\xE1 em execu\xE7\xE3o com voc\xEA." };
@@ -1632,6 +1676,95 @@ async function listar(env, u) {
     docs.push({ versao: r.versao, dados: Object.assign({}, c, local) });
   }
   return docs;
+}
+function diasEntreIso(de, ate) {
+  const a = String(de || "").split("-").map(Number);
+  const b = String(ate || "").split("-").map(Number);
+  if (a.length !== 3 || b.length !== 3 || !a[0] || !b[0]) return 0;
+  return Math.round((Date.UTC(b[0], b[1] - 1, b[2]) - Date.UTC(a[0], a[1] - 1, a[2])) / 864e5);
+}
+async function membrosEquipeTecnico(env, u) {
+  const uid = Number(u.id);
+  const ids = new Set();
+  if (uid > 0) ids.add(uid);
+  let nomeEq = String(u.equipe || u.nome || "").trim();
+  try {
+    const eq = await eqDoTecnico(env, u);
+    if (eq) {
+      nomeEq = eq.nome || nomeEq;
+      const row = await env.DB.prepare("SELECT membros, principal_id, nome FROM equipes_tecnicas WHERE id = ?").bind(eq.id).first();
+      if (row) {
+        nomeEq = row.nome || nomeEq;
+        let m = row.membros;
+        if (typeof m === "string") { try { m = JSON.parse(m); } catch { m = []; } }
+        for (const x of Array.isArray(m) ? m : []) {
+          const n = Number(x);
+          if (n > 0) ids.add(n);
+        }
+        if (Number(row.principal_id) > 0) ids.add(Number(row.principal_id));
+      }
+    }
+  } catch { /* equipe opcional */ }
+  return { ids: [...ids], nomeEq };
+}
+/** OS em teste (stage 6 + teste) da equipe do técnico logado. */
+async function listarTestes(env, u) {
+  const { ids, nomeEq } = await membrosEquipeTecnico(env, u);
+  const hoje = isoDia(Date.now());
+  const eqLow = nomeEq.toLowerCase();
+  const { results } = await env.DB.prepare(
+    `SELECT id, dados FROM ordens_servico
+      WHERE stage = 6 AND dados LIKE '%"teste"%'
+      ORDER BY atualizado_em DESC
+      LIMIT 400`
+  ).all();
+  const itens = [];
+  for (const r of results || []) {
+    let c;
+    try { c = JSON.parse(r.dados); } catch { continue; }
+    const t = c && c.teste;
+    if (!t || !t.ate || Number(c.stage) !== 6) continue;
+    const tid = Number(c.tecnicoId);
+    const nomeTec = String(c.tecnico || "").trim().toLowerCase();
+    if (!(ids.includes(tid) || (eqLow && nomeTec === eqLow))) continue;
+    const desde = t.desde || hoje;
+    const total = Math.max(1, diasEntreIso(desde, t.ate));
+    const falta = diasEntreIso(hoje, t.ate);
+    const frac = Math.min(1, Math.max(0, (total - falta) / total));
+    const nivel = falta < 0 ? "venc" : falta <= 2 || frac >= 0.8 ? "red" : frac >= 0.5 ? "warn" : "ok";
+    const label = falta < 0
+      ? "Prazo vencido h\xE1 " + (-falta) + (-falta === 1 ? " dia" : " dias")
+      : falta === 0
+        ? "Teste termina hoje"
+        : "Faltam " + falta + (falta === 1 ? " dia" : " dias");
+    itens.push({
+      id: c.id,
+      num: c.num,
+      cliente: c.cliente || "",
+      cidade: c.cidade || "",
+      endereco: c.endereco || "",
+      tecnico: c.tecnico || "",
+      tipo: c.tipo || "",
+      desde,
+      ate: t.ate,
+      motivo: t.motivo || "",
+      por: t.por || "",
+      moni: t.moni && t.moni.conta
+        ? { conta: t.moni.conta, particao: t.moni.particao || null, nome: t.moni.nome || "" }
+        : null,
+      falta,
+      total,
+      pct: Math.round(frac * 100),
+      nivel,
+      label,
+      vencido: falta < 0
+    });
+  }
+  itens.sort((a, b) => {
+    if (a.vencido !== b.vencido) return a.vencido ? -1 : 1;
+    return a.ate < b.ate ? -1 : a.ate > b.ate ? 1 : String(a.num).localeCompare(String(b.num));
+  });
+  return { itens, equipe: nomeEq, hoje };
 }
 async function aplicar(env, u, a) {
   if (!a || typeof a !== "object" || !/^[A-Za-z0-9_-]{8,64}$/.test(String(a.id || ""))) return { id: a && a.id, status: "erro", motivo: "A\xE7\xE3o inv\xE1lida." };
@@ -3676,6 +3809,16 @@ async function rotaTecnico(request, env, url, u) {
       })).filter((s) => s.faltam > 0);
     } catch (e) {}
     return json({ docs: await listar(env, u), materiais, agora: Date.now(), eu: { id: u.id, nome: u.nome, equipe: u.equipe } });
+  }
+  if (caminho === "/api/tecnico/testes" && request.method === "GET") {
+    const r = await listarTestes(env, u);
+    return json({
+      ok: true,
+      itens: r.itens,
+      equipe: r.equipe,
+      hoje: r.hoje,
+      eu: { id: u.id, nome: u.nome, equipe: u.equipe }
+    });
   }
   if (caminho === "/api/tecnico/acoes" && request.method === "POST") {
     let d;
