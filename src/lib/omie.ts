@@ -56,7 +56,7 @@ export const listDueItemsFn = createServerFn({ method: "GET" }).handler(async ()
     listDueItems({ currentMonthOnly: false, openOnly: true }),
     listDueItems({ currentMonthOnly: false, closedOnly: true }),
   ]);
-  // Um título (boleto+NF) vira uma linha na aba Em aberto — prioriza boleto.
+  // Mesma parcela: boleto + NF (se existir). Antes só o boleto aparecia.
   const { preferPayableDocsPerTitle } = await import("@/server/omie/receivable-live");
   const open = preferPayableDocsPerTitle(openRaw);
   return { open, received };

@@ -10,8 +10,9 @@ import {
 } from "@/server/omie/status";
 
 /**
- * Por parcela (app+omie_code+due): prefere boleto; senão um fiscal.
- * Evita mandar boleto+NF do mesmo título no WhatsApp.
+ * Por parcela (app+omie_code+due): boleto + uma nota ligada (se houver).
+ * Antes só ficava o boleto e a NF sumia da tela/envio (ex.: Marcenaria Rossi).
+ * Templates WABA já fatiam em lotes de 2–3 links.
  */
 export function preferPayableDocsPerTitle(items: DueItem[]): DueItem[] {
   const groups = new Map<string, DueItem[]>();
@@ -32,13 +33,18 @@ export function preferPayableDocsPerTitle(items: DueItem[]): DueItem[] {
   const picked: DueItem[] = [...passthrough];
   for (const list of groups.values()) {
     const boleto = list.find((row) => row.itemType === "boleto");
+    const nfe = list.find((row) => row.itemType === "nfe");
+    const nfse = list.find((row) => row.itemType === "nfse");
+    const fiscal = nfe ?? nfse;
+    if (boleto && fiscal) {
+      picked.push(boleto, fiscal);
+      continue;
+    }
     if (boleto) {
       picked.push(boleto);
       continue;
     }
-    const nfe = list.find((row) => row.itemType === "nfe");
-    const nfse = list.find((row) => row.itemType === "nfse");
-    picked.push(nfe ?? nfse ?? list[0]!);
+    picked.push(fiscal ?? list[0]!);
   }
   return picked;
 }
