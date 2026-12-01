@@ -1,30 +1,713 @@
+.tela-login *,
+.tela-login *::before,
+.tela-login *::after {
+  box-sizing: border-box;
+}
 
-.tela-login *{box-sizing:border-box}
-.tela-login,.tela-login{height:100%}
-.tela-login{margin:0;font-family:Inter,system-ui,sans-serif;color:#141414;background:#141414;display:flex;flex-direction:column}
-.tela-login .topo{height:6px;background:#FFD200;flex:none}
-.tela-login .centro{flex:1;display:flex;align-items:center;justify-content:center;padding:32px 16px;
-  background:radial-gradient(1200px 600px at 50% -10%,#2A2A2A 0%,#141414 60%)}
-.tela-login .cartao{width:100%;max-width:420px;background:#fff;border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.45);overflow:hidden}
-.tela-login .marca{background:#141414;padding:28px 28px 22px;display:flex;flex-direction:column;align-items:center;gap:12px;border-bottom:4px solid #FFD200}
-.tela-login .logo{width:96px;height:96px;border-radius:18px;background:#fff;display:flex;align-items:center;justify-content:center;padding:8px}
-.tela-login .logo img{width:100%;height:100%;object-fit:contain}
-.tela-login .marca h1{margin:0;font:800 30px 'Barlow Semi Condensed',sans-serif;text-transform:uppercase;color:#fff;letter-spacing:.4px;line-height:1}
-.tela-login .marca p{margin:0;font:600 11px Inter,sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#BDBDBD}
-.tela-login form{padding:26px 28px 28px;display:flex;flex-direction:column;gap:16px}
-.tela-login label{display:block;font:700 12px Inter,sans-serif;letter-spacing:.4px;text-transform:uppercase;color:#3D3D3D;margin-bottom:6px}
-.tela-login .campo{position:relative}
-.tela-login input{width:100%;font:500 16px Inter,sans-serif;color:#141414;min-height:48px;padding:0 14px;border:1.5px solid #D6D6CF;border-radius:10px;background:#FAFAF7;outline:none}
-.tela-login input:focus{border-color:#141414;background:#fff;box-shadow:0 0 0 3px rgba(255,210,0,.55)}
-.tela-login .ver{position:absolute;right:6px;top:6px;height:36px;padding:0 10px;border:0;border-radius:8px;background:transparent;font:600 13px Inter,sans-serif;color:#3D3D3D;cursor:pointer}
-.tela-login .ver:hover{background:#F1F1EC}
-.tela-login .ver:focus-visible{outline:2px solid #141414}
-.tela-login button.entrar{min-height:50px;border:0;border-radius:10px;background:#FFD200;color:#141414;font:800 17px 'Barlow Semi Condensed',sans-serif;letter-spacing:.6px;text-transform:uppercase;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px}
-.tela-login button.entrar:hover{background:#F2C500}
-.tela-login button.entrar:focus-visible{outline:3px solid #141414;outline-offset:2px}
-.tela-login button.entrar[disabled]{opacity:.6;cursor:wait}
-.tela-login .erro{display:none;background:#FDECEA;color:#8C1D18;border:1px solid #F5C2BE;border-radius:10px;padding:10px 12px;font:500 14px Inter,sans-serif}
-.tela-login .erro.on{display:block}
-.tela-login .rodape{text-align:center;padding:14px;font:500 12px Inter,sans-serif;color:#8A8A85}
-.tela-login .ajuda{font:500 13px Inter,sans-serif;color:#5A5A5A;text-align:center;margin:0}
-.tela-login{min-height:100vh}
+.tela-login {
+  --ink: #141414;
+  --ink-soft: #3d3d3d;
+  --mute: #6b6b66;
+  --line: #e2e2dc;
+  --paper: #f3f3ef;
+  --paper-2: #fafaf7;
+  --yellow: #ffd200;
+  --yellow-deep: #e6bc00;
+  --black: #0e0e0e;
+  --brand: "Barlow Semi Condensed", "Arial Narrow", sans-serif;
+  --sans: "IBM Plex Sans", "Segoe UI", sans-serif;
+
+  min-height: 100vh;
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  color: var(--ink);
+  background: var(--paper);
+  font-family: var(--sans);
+}
+
+/* ---------- Brand wall ---------- */
+.tela-login .brand {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(28px, 5vw, 56px);
+  background: var(--black);
+  color: #fff;
+  overflow: hidden;
+  animation: login-brand-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tela-login .brand-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.tela-login .mesh {
+  position: absolute;
+  inset: 0;
+  opacity: 0.28;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 42px 42px;
+  mask-image: radial-gradient(ellipse 70% 55% at 20% 18%, #000 15%, transparent 70%);
+}
+
+.tela-login .stripe {
+  position: absolute;
+  display: block;
+  background: var(--yellow);
+  transform-origin: left center;
+  will-change: transform;
+}
+
+/* Faixas bem grandes — ficam só no fundo (z-index -1 do brand-bg) */
+.tela-login .stripe-a {
+  left: -35%;
+  bottom: 8%;
+  width: 140%;
+  height: 72px;
+  opacity: 0.5;
+  transform: rotate(-16deg);
+  animation:
+    login-stripe-fade-a 0.9s ease 0.12s both,
+    ops-stripe-drift 8s ease-in-out 1s infinite;
+}
+
+.tela-login .stripe-b {
+  left: -30%;
+  bottom: 0;
+  width: 120%;
+  height: 28px;
+  opacity: 0.26;
+  transform: rotate(-16deg);
+  animation:
+    login-stripe-fade-b 1s ease 0.22s both,
+    ops-stripe-drift 9s ease-in-out 1.4s infinite reverse;
+}
+
+.tela-login .stripe-c {
+  right: -22%;
+  top: -20%;
+  width: 58%;
+  height: 60%;
+  opacity: 0.55;
+  background: linear-gradient(180deg, rgba(255, 210, 0, 0.14), transparent 72%);
+  transform: rotate(18deg);
+}
+
+.tela-login .brand-inner {
+  position: relative;
+  z-index: 1;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tela-login .brand-logo {
+  width: min(220px, 52vw);
+  height: auto;
+  display: block;
+  object-fit: contain;
+  filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.4));
+  animation: login-rise 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+}
+
+.tela-login .brand-title {
+  margin: 8px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  animation: login-rise 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both;
+}
+
+.tela-login .brand-product {
+  font: 800 clamp(28px, 4vw, 40px) / 1 var(--brand);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--yellow);
+}
+
+.tela-login .brand-tag {
+  font: 600 13px / 1.3 var(--sans);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.tela-login .brand-sub {
+  margin: 8px 0 0;
+  max-width: 30ch;
+  font: 500 16px / 1.45 var(--sans);
+  color: rgba(255, 255, 255, 0.78);
+  animation: login-rise 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.26s both;
+}
+
+/* Vitrine do sistema — um módulo por vez, sem elementos sobrepostos */
+.tela-login .ops {
+  position: relative;
+  z-index: 1;
+  container-type: inline-size;
+  margin-top: 22px;
+  max-width: 560px;
+  padding: 20px 22px 22px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-left: 4px solid var(--yellow);
+  background: #161616;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+  animation: login-rise 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.34s both;
+}
+
+.tela-login .ops-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tela-login .ops-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 700 12px / 1 var(--sans);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.tela-login .ops-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--yellow);
+  box-shadow: 0 0 0 0 rgba(255, 210, 0, 0.55);
+  animation: ops-live-ping 1.8s ease-out infinite;
+}
+
+.tela-login .ops-count {
+  font: 700 13px / 1 var(--brand);
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.4);
+  font-variant-numeric: tabular-nums;
+}
+
+.tela-login .ops-count b {
+  font-weight: 800;
+  color: var(--yellow);
+}
+
+.tela-login .ops-slide {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  min-height: 138px;
+  padding: 18px 0 16px;
+}
+
+.tela-login .ops-tag {
+  align-self: flex-start;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: var(--yellow);
+  color: var(--ink);
+  font: 700 11px / 1 var(--sans);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  animation: ops-slide-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tela-login .ops-title {
+  font: 800 clamp(26px, 8.4cqi, 44px) / 1 var(--brand);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #fff;
+  text-wrap: balance;
+  animation: ops-slide-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both;
+}
+
+.tela-login .ops-desc {
+  font: 500 15px / 1.4 var(--sans);
+  color: rgba(255, 255, 255, 0.7);
+  animation: ops-slide-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+}
+
+.tela-login .ops-bars {
+  display: flex;
+  gap: 6px;
+}
+
+.tela-login .ops-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.tela-login .ops-bar i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--yellow);
+}
+
+.tela-login .ops-bar.done i {
+  width: 100%;
+  opacity: 0.45;
+}
+
+.tela-login .ops-bar.on i {
+  animation: ops-bar-fill var(--ops-ms, 3600ms) linear both;
+}
+
+.tela-login .brand-foot {
+  position: relative;
+  z-index: 1;
+  margin: 28px 0 0;
+  padding: 8px 10px;
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 8px;
+  background: rgba(14, 14, 14, 0.92);
+  font: 600 12px var(--sans);
+  color: rgba(255, 255, 255, 0.78);
+  letter-spacing: 0.02em;
+}
+
+/* ---------- Form panel ---------- */
+.tela-login .panel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(28px, 5vw, 56px);
+  background: #f6f6f2;
+  animation: login-panel-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.05s both;
+}
+
+.tela-login .panel-inner {
+  width: min(380px, 100%);
+}
+
+.tela-login .panel-head {
+  margin-bottom: 26px;
+  animation: login-rise 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.18s both;
+}
+
+.tela-login .panel-bar {
+  display: block;
+  width: 36px;
+  height: 4px;
+  margin-bottom: 16px;
+  background: var(--yellow);
+  border-radius: 2px;
+}
+
+.tela-login .panel-head h2 {
+  margin: 0;
+  font: 800 40px / 0.95 var(--brand);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+}
+
+.tela-login .panel-lead {
+  margin: 10px 0 0;
+  max-width: 28ch;
+  font: 500 15px / 1.45 var(--sans);
+  color: var(--mute);
+}
+
+.tela-login form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: login-rise 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.28s both;
+}
+
+/* Não usar .field — no SGO isso estiliza input e gerava “caixa dentro de caixa”. */
+.tela-login .login-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.tela-login .login-field label {
+  display: block;
+  margin: 0;
+  font: 700 11px var(--sans);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.tela-login .campo {
+  position: relative;
+}
+
+.tela-login .login-field input,
+.tela-login .campo input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1.5px solid #d8d8d1;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font: 500 15px var(--sans);
+  outline: none;
+  box-shadow: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.tela-login .campo input {
+  padding-right: 86px;
+}
+
+.tela-login .login-field input::placeholder {
+  color: #b4b4ac;
+}
+
+.tela-login .login-field input:hover {
+  border-color: #bfbfb7;
+}
+
+.tela-login .login-field input:focus {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px rgba(255, 210, 0, 0.4);
+}
+
+.tela-login .ver {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 34px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: 600 12px var(--sans);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.tela-login .ver:hover {
+  background: #f0f0ea;
+  color: var(--ink);
+}
+
+.tela-login .ver:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.tela-login button.entrar {
+  margin-top: 8px;
+  min-height: 50px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--yellow);
+  color: var(--ink);
+  font: 800 17px / 1 var(--brand);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+
+.tela-login button.entrar:hover {
+  background: var(--yellow-deep);
+}
+
+.tela-login button.entrar:active {
+  transform: translateY(1px);
+}
+
+.tela-login button.entrar:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.tela-login button.entrar[disabled] {
+  opacity: 0.65;
+  cursor: wait;
+  transform: none;
+}
+
+.tela-login .erro {
+  display: none;
+  background: #fdecea;
+  color: #8c1d18;
+  border: 1px solid #f5c2be;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font: 500 14px var(--sans);
+}
+
+.tela-login .erro.on {
+  display: block;
+}
+
+.tela-login .ajuda {
+  margin: 4px 0 0;
+  text-align: center;
+  font: 500 12px / 1.4 var(--sans);
+  color: var(--mute);
+}
+
+/* ---------- Tela de entrada (depois do login aceito) ---------- */
+.tela-login .carga {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  background: var(--black);
+  color: #fff;
+  animation: carga-in 0.3s ease both;
+}
+
+.tela-login .carga-logo {
+  width: min(230px, 56vw);
+  height: auto;
+  display: block;
+  margin-bottom: 6px;
+  filter: drop-shadow(0 14px 30px rgba(0, 0, 0, 0.45));
+  animation:
+    carga-logo-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) both,
+    carga-logo-pulse 1.6s ease-in-out 0.6s infinite;
+}
+
+.tela-login .carga-pct {
+  margin: 0;
+  font: 800 clamp(48px, 8vw, 68px) / 1 var(--brand);
+  letter-spacing: 0.02em;
+  color: var(--yellow);
+  font-variant-numeric: tabular-nums;
+}
+
+.tela-login .carga-pct small {
+  margin-left: 2px;
+  font-size: 0.5em;
+  color: rgba(255, 210, 0, 0.75);
+}
+
+.tela-login .carga-barra {
+  width: min(320px, 72vw);
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.tela-login .carga-barra i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--yellow);
+}
+
+.tela-login .carga-txt {
+  margin: 0;
+  font: 600 12px / 1 var(--sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+@keyframes carga-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes carga-logo-in {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes carga-logo-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.04);
+  }
+}
+
+@keyframes login-brand-in {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes login-panel-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes login-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes login-stripe-fade-a {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.5;
+  }
+}
+
+@keyframes login-stripe-fade-b {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.26;
+  }
+}
+
+@keyframes ops-live-ping {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 210, 0, 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 8px rgba(255, 210, 0, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 210, 0, 0);
+  }
+}
+
+@keyframes ops-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ops-bar-fill {
+  from {
+    width: 0;
+  }
+  to {
+    width: 100%;
+  }
+}
+
+@keyframes ops-stripe-drift {
+  0%,
+  100% {
+    transform: rotate(-16deg) translateX(0);
+  }
+  50% {
+    transform: rotate(-16deg) translateX(18px);
+  }
+}
+
+@media (max-width: 960px) {
+  .tela-login {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+
+  .tela-login .brand {
+    min-height: auto;
+    padding: 28px 24px 32px;
+  }
+
+  .tela-login .brand-logo {
+    width: min(160px, 46vw);
+  }
+
+  .tela-login .ops {
+    display: none;
+  }
+
+  .tela-login .brand-foot {
+    display: none;
+  }
+
+  .tela-login .stripe-c {
+    opacity: 0.7;
+  }
+
+  .tela-login .panel {
+    align-items: flex-start;
+    padding-top: 32px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tela-login .brand,
+  .tela-login .panel,
+  .tela-login .brand-logo,
+  .tela-login .brand-title,
+  .tela-login .brand-sub,
+  .tela-login .ops,
+  .tela-login .ops-live-dot,
+  .tela-login .ops-tag,
+  .tela-login .ops-title,
+  .tela-login .ops-desc,
+  .tela-login .ops-bar i,
+  .tela-login .carga,
+  .tela-login .carga-logo,
+  .tela-login .panel-head,
+  .tela-login form,
+  .tela-login .stripe-a,
+  .tela-login .stripe-b {
+    animation: none !important;
+  }
+
+  .tela-login .ops-bar.on i {
+    width: 100%;
+  }
+}
