@@ -177,7 +177,21 @@ export function montar(__EU) {
     DOWS = ["Seg", "Ter", "Qua", "Qui", "Sex", "S\xE1b", "Dom"],
     PER_SLOT = { Manhã: 8, Tarde: 13, Noite: 19 },
     H0 = 7,
-    H1 = 22;
+    H1 = 22,
+    CAL_BANDS = [
+      { id: "manha", label: "Manhã", hint: "até 12h" },
+      { id: "tarde", label: "Tarde", hint: "12–18h" },
+      { id: "noite", label: "Noite", hint: "após 18h" },
+    ],
+    CAL_LIM = 6;
+  function calBandOf(t) {
+    if (t.periodo === "Dia inteiro" && !t.hora) return "all";
+    var h = t.hora ? parseInt(t.hora, 10) : PER_SLOT[t.periodo] || 8;
+    if (!(h >= 0)) h = 8;
+    if (h < 12) return "manha";
+    if (h < 18) return "tarde";
+    return "noite";
+  }
   function mondayOf(u) {
     var e = new Date(u),
       a = (e.getDay() + 6) % 7;
@@ -3413,25 +3427,23 @@ export function montar(__EU) {
             return t.agDate ? (V === "all" ? !0 : V === "none" ? !t.tecnico : t.tecnico === V) : !1;
           })
           .map(function (t) {
-            var i =
-                t.periodo === "Dia inteiro" && !t.hora
-                  ? "all"
-                  : t.hora
-                    ? Math.min(H1, Math.max(H0, parseInt(t.hora, 10)))
-                    : PER_SLOT[t.periodo] || 8,
+            var i = calBandOf(t),
               b = t.stage >= 6 ? "done" : t.stage === 5 ? "exec" : "agendado",
-              p = t.hora || t.periodo;
+              p = t.hora || t.periodo || "",
+              stLabel = b === "exec" ? "Em execu\xE7\xE3o" : b === "done" ? "Executada" : "Agendada";
             return {
               date: t.agDate,
               slot: i,
-              sortKey: t.hora || (i === "all" ? "00" : pad(i) + ":00"),
+              sortKey: (t.hora || (i === "all" ? "00" : pad(PER_SLOT[t.periodo] || (i === "tarde" ? 13 : i === "noite" ? 19 : 8)) + ":00")) + " " + t.num,
               time: p,
               num: t.num,
               cliente: t.cliente,
-              sub: tipoShort(t) + " \xB7 " + t.cidade + (t.tecnico ? " \xB7 " + t.tecnico : ""),
+              tec: t.tecnico || "",
+              sub: tipoShort(t) + (t.cidade ? " \xB7 " + t.cidade : ""),
+              st: stLabel,
               cls: "ev ev-" + b,
               mcls: "mev ev-" + b,
-              aria: "OS " + t.num + ", " + t.cliente + ", " + dm(t.agDate) + " " + p,
+              aria: "OS " + t.num + ", " + stLabel + ", " + t.cliente + ", " + dm(t.agDate) + " " + p,
               open: function () {
                 e.setState({ openId: t.id });
               },
@@ -3545,19 +3557,24 @@ export function montar(__EU) {
           });
         }
         U.days = he;
-        for (var Re = [], te = H0; te <= H1; te++)
-          Re.push({
-            label: pad(te) + ":00",
+        U.hours = CAL_BANDS.map(function (band) {
+          return {
+            label: band.label,
+            hint: band.hint,
             cells: he.map(function (t) {
+              var todos = t.evs.filter(function (i) {
+                return i.slot === band.id;
+              });
               return {
-                cls: t.cellCls,
-                evs: t.evs.filter(function (i) {
-                  return i.slot === te;
-                }),
+                cls: t.cellCls + (todos.some(function (x) { return /ev-exec/.test(x.cls); }) ? " cal-cell-busy" : ""),
+                evs: todos.slice(0, CAL_LIM),
+                hasMore: todos.length > CAL_LIM,
+                more: todos.length - CAL_LIM,
+                total: todos.length,
               };
             }),
-          });
-        U.hours = Re;
+          };
+        });
       } else {
         var Ge = new Date(K.getFullYear(), K.getMonth(), 1),
           Ne = mondayOf(Ge);

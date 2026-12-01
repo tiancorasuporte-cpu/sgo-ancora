@@ -730,21 +730,21 @@ export function QuadroOsView({ v }: { v: any }) {
                   </h2>
                 </div>
                 <div className={"z1w"}>
-                  <div className={"z1x"}>
+                  <div className={"z1x cal-legenda"}>
                     <span className={"z1y"}>
-                      <span aria-hidden={"true"} className={"z1z"}>
+                      <span aria-hidden={"true"} className={"z1z cal-dot-agendado"}>
                       </span>
-                      {"Agendado"}
+                      {"Agendada"}
                     </span>
                     <span className={"z1y"}>
-                      <span aria-hidden={"true"} className={"z20"}>
+                      <span aria-hidden={"true"} className={"z20 cal-dot-exec"}>
                       </span>
                       {"Em execução"}
                     </span>
                     <span className={"z1y"}>
-                      <span aria-hidden={"true"} className={"z21"}>
+                      <span aria-hidden={"true"} className={"z21 cal-dot-done"}>
                       </span>
-                      {"Executado / finalizado"}
+                      {"Executada / finalizada"}
                     </span>
                   </div>
                   <div className={"seg"} role={"group"} aria-label={"Visualização"}>
@@ -803,15 +803,16 @@ export function QuadroOsView({ v }: { v: any }) {
                               <div className={a(_d10?.["cellCls"])}>
                                 {arr(_d10?.["allday"]).map((_ev11: any, _i11: number) => (
                                   <Fragment key={chave(_ev11, _i11)}>
-                                      <button className={a(_ev11?.["cls"])} onClick={fn(_ev11?.["open"])} aria-label={a(_ev11?.["aria"])}>
-                                        <span className={"z14"}>
-                                          {t((s(_ev11?.["time"]) + " · " + s(_ev11?.["num"])))}
+                                      <button className={a((_ev11?.["cls"] || "") + " cal-ev")} onClick={fn(_ev11?.["open"])} aria-label={a(_ev11?.["aria"])}>
+                                        <span className={"cal-ev-top"}>
+                                          <span className={"cal-ev-st"}>{t(_ev11?.["st"])}</span>
+                                          <span className={"cal-ev-meta"}>{t(("OS " + s(_ev11?.["num"])))}</span>
                                         </span>
-                                        <span >
+                                        <span className={"cal-ev-cli"}>
                                           {t(_ev11?.["cliente"])}
                                         </span>
-                                        <span className={"z29"}>
-                                          {t(_ev11?.["sub"])}
+                                        <span className={"cal-ev-sub"}>
+                                          {t(_ev11?.["tec"] ? s(_ev11?.["sub"]) + " · " + s(_ev11?.["tec"]) : _ev11?.["sub"])}
                                         </span>
                                       </button>
                                   </Fragment>
@@ -822,28 +823,33 @@ export function QuadroOsView({ v }: { v: any }) {
                       </div>
                       {arr(v["cal"]?.["hours"]).map((_hr12: any, _i12: number) => (
                         <Fragment key={chave(_hr12, _i12)}>
-                            <div className={"z2a"}>
-                              <div className={"z2b"}>
-                                {t(_hr12?.["label"])}
+                            <div className={"z2a cal-band"}>
+                              <div className={"z2b cal-band-lab"}>
+                                <strong>{t(_hr12?.["label"])}</strong>
+                                {_hr12?.["hint"] ? <span>{t(_hr12?.["hint"])}</span> : null}
                               </div>
                               {arr(_hr12?.["cells"]).map((_cell13: any, _i13: number) => (
                                 <Fragment key={chave(_cell13, _i13)}>
-                                    <div className={a(_cell13?.["cls"])}>
+                                    <div className={a((_cell13?.["cls"] || "") + " cal-cell-band")}>
                                       {arr(_cell13?.["evs"]).map((_ev14: any, _i14: number) => (
                                         <Fragment key={chave(_ev14, _i14)}>
-                                            <button className={a(_ev14?.["cls"])} onClick={fn(_ev14?.["open"])} aria-label={a(_ev14?.["aria"])}>
-                                              <span className={"z14"}>
-                                                {t((s(_ev14?.["time"]) + " · " + s(_ev14?.["num"])))}
+                                            <button className={a((_ev14?.["cls"] || "") + " cal-ev")} onClick={fn(_ev14?.["open"])} aria-label={a(_ev14?.["aria"])}>
+                                              <span className={"cal-ev-top"}>
+                                                <span className={"cal-ev-st"}>{t(_ev14?.["st"])}</span>
+                                                <span className={"cal-ev-meta"}>{t((s(_ev14?.["time"]) + " · OS " + s(_ev14?.["num"])))}</span>
                                               </span>
-                                              <span >
+                                              <span className={"cal-ev-cli"}>
                                                 {t(_ev14?.["cliente"])}
                                               </span>
-                                              <span className={"z29"}>
-                                                {t(_ev14?.["sub"])}
+                                              <span className={"cal-ev-sub"}>
+                                                {t(_ev14?.["tec"] ? s(_ev14?.["sub"]) + " · " + s(_ev14?.["tec"]) : _ev14?.["sub"])}
                                               </span>
                                             </button>
                                         </Fragment>
                                       ))}
+                                      {E(_cell13?.["hasMore"]) ? (
+                                        <span className={"cal-more"}>{t("+" + s(_cell13?.["more"]) + " nesta faixa")}</span>
+                                      ) : null}
                                     </div>
                                 </Fragment>
                               ))}

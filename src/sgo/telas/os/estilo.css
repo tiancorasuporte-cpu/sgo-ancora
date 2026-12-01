@@ -215,3 +215,38 @@
 .tela-os .vc-prazo{margin-top:8px;font:700 12.5px Inter,sans-serif;color:#1E5A2D}
 .tela-os .vc-prazo-fora{color:#B3261E}
 .tela-os .vc-fora-ok{font-weight:600}
+
+/* Agenda · faixas + cores distintas (não estica a tela hora a hora) */
+.tela-os .cal-dot-agendado{background:#F5C518!important;border:1px solid #8A6D00!important}
+.tela-os .cal-dot-exec{background:#0B6E4F!important;border:1px solid #064E3B!important}
+.tela-os .cal-dot-done{background:#D4D4CE!important;border:1px solid #9A9A92!important}
+.tela-os .cal-legenda{gap:14px!important;font-weight:600!important}
+.tela-os .z23{max-height:calc(100vh - 210px);overflow:auto}
+.tela-os .cal-band{min-height:0}
+.tela-os .cal-band-lab{display:flex!important;flex-direction:column!important;align-items:flex-end!important;justify-content:flex-start!important;gap:2px!important;padding-top:10px!important;border-top:1px solid #E6E6E0!important;color:#3D3D3D!important;font:600 12px Inter,sans-serif!important;text-align:right!important}
+.tela-os .cal-band-lab strong{font:800 12px Inter,sans-serif;color:#141414;text-transform:uppercase;letter-spacing:.3px}
+.tela-os .cal-band-lab span{font:500 10.5px Inter,sans-serif;color:#6B6B66}
+.tela-os .cal-cell-band{min-height:72px!important;max-height:220px;overflow-y:auto;overscroll-behavior:contain;gap:5px!important;padding:6px!important;background:#fff}
+.tela-os .cal-cell-band.cal-cell-today{background:#FFFBEA!important}
+.tela-os .cal-cell-busy{box-shadow:inset 0 0 0 1.5px #0B6E4F33}
+.tela-os .cal-ev{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:2px;width:100%;padding:6px 8px 6px 10px;border-radius:8px;border-left:4px solid transparent;font:500 12px Inter,sans-serif;line-height:1.25;text-align:left}
+.tela-os .cal-ev:focus-visible{outline:2px solid #141414;outline-offset:1px}
+.tela-os .cal-ev-top{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.tela-os .cal-ev-st{font:800 9.5px Inter,sans-serif;letter-spacing:.35px;text-transform:uppercase;padding:2px 6px;border-radius:999px;background:rgba(0,0,0,.08)}
+.tela-os .cal-ev-meta{font:700 11px Inter,sans-serif;opacity:.92}
+.tela-os .cal-ev-cli{font:700 12.5px Inter,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tela-os .cal-ev-sub{font:500 11px Inter,sans-serif;opacity:.88;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tela-os .ev-agendado,.tela-os .cal-ev.ev-agendado{background:#FFF3B0;color:#3D2E00;border-left-color:#F5C518;box-shadow:inset 0 0 0 1px #E0B80066}
+.tela-os .ev-agendado:hover,.tela-os .cal-ev.ev-agendado:hover{background:#FFE566}
+.tela-os .ev-agendado .cal-ev-st{background:#F5C518;color:#3D2E00}
+.tela-os .ev-exec,.tela-os .cal-ev.ev-exec{background:#0B6E4F;color:#F3FFF9;border-left-color:#064E3B}
+.tela-os .ev-exec:hover,.tela-os .cal-ev.ev-exec:hover{background:#095C42}
+.tela-os .ev-exec .cal-ev-st{background:#ECFDF5;color:#064E3B}
+.tela-os .ev-done,.tela-os .cal-ev.ev-done{background:#ECECE7;color:#4A4A4A;border-left-color:#9A9A92}
+.tela-os .ev-done:hover,.tela-os .cal-ev.ev-done:hover{background:#E0E0DA}
+.tela-os .ev-done .cal-ev-st{background:#D4D4CE;color:#3D3D3D}
+.tela-os .cal-more{font:700 11px Inter,sans-serif;color:#5A5A5A;padding:2px 4px}
+.tela-os .mev.ev-agendado{background:#FFF3B0;color:#3D2E00}
+.tela-os .mev.ev-exec{background:#0B6E4F;color:#F3FFF9}
+.tela-os .mev.ev-done{background:#ECECE7;color:#4A4A4A}
+.tela-os .z27 .cal-cell{min-height:48px!important;max-height:140px;overflow-y:auto}
