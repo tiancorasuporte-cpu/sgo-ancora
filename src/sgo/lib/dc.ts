@@ -150,6 +150,8 @@ type AbrirOS = {
   obs?: string;
   quem?: string;
   ticket?: string;
+  /** Retrabalho / garantia: OS finalizada de origem (vem do ticket). */
+  vinculo?: Obj | null;
   /** Conta do Moni do ticket (cliente monitorado): vai para a OS com o endereço. */
   moni?: { conta: string; nome: string; empresaNome?: string; particao?: string | null; endereco?: string | null; bairro?: string | null; cidade?: string | null; enderecoCompleto?: string } | null;
 };
@@ -163,8 +165,11 @@ export function instalarRuntime() {
     novoId,
     abrirOS(t: AbrirOS) {
       const ped = t.tipo === "pedido";
-      const rot =
-        t.tipo === "manut"
+      const vc = (t.tipo === "ret" || t.tipo === "gar") && t.vinculo ? t.vinculo : null;
+      const vNome = t.tipo === "gar" ? "Garantia" : "Retrabalho";
+      const rot = vc
+        ? vNome + " da OS " + String(vc["origemNum"] || "")
+        : t.tipo === "manut"
           ? "Manutenção · " + t.sub
           : t.tipo === "monit"
             ? "Monitoramento · " + t.sub
@@ -184,13 +189,38 @@ export function instalarRuntime() {
         cidade: t.cidade || cidMoni || "—",
         moni: m,
         endereco: endMoni || null,
-        servico: desc.length > 140 ? desc.slice(0, 137) + "…" : desc || rot,
+        servico: vc ? (vNome + " · " + (desc || "problema relatado no ticket")).slice(0, 140) : desc.length > 140 ? desc.slice(0, 137) + "…" : desc || rot,
+        vinculo: vc
+          ? {
+              tipo: t.tipo,
+              origemId: vc["origemId"] || null,
+              origemNum: vc["origemNum"] || "",
+              origemFin: vc["origemFin"] || null,
+              origemTec: vc["origemTec"] || "",
+              origemEquipe: vc["origemEquipe"] || "",
+              origemServico: vc["origemServico"] || "",
+              origemTipo: vc["origemTipo"] || "",
+              problema: desc,
+              diasDesde: vc["diasDesde"] ?? null,
+              prazoDias: vc["prazoDias"] || (t.tipo === "gar" ? 365 : 180),
+              dentroPrazo: vc["dentroPrazo"] !== false,
+              por: t.quem || "Assistência",
+              quando: Date.now(),
+              ticket: t.ticket || null,
+            }
+          : undefined,
         stage: ped ? 0 : 3,
         agenda: "A agendar",
         tecnico: null,
         pending: null,
         ticket: t.ticket,
         obs: [
+          vc
+            ? vNome + " da OS " + String(vc["origemNum"] || "") + (vc["origemFin"] ? " (finalizada em " + String(vc["origemFin"]).split("-").reverse().join("/") + ")" : "") +
+              (vc["origemTec"] ? "\nQuem executou a OS original: " + String(vc["origemTec"]) : "") +
+              (vc["dentroPrazo"] === false ? "\nAtenção: aberta fora do prazo de garantia." : "") +
+              "\nSem cobrança se confirmado no fechamento."
+            : "",
           m ? "Conta monitorada " + m.conta + " · " + m.nome + (m.empresaNome ? " (" + m.empresaNome + ")" : "") + (endMoni ? "\nEndereço: " + endMoni : "") : "",
           String(t.desc || "").trim(),
           t.obs ? "Ao abrir a OS (" + (t.quem || "Assistência") + "): " + String(t.obs).trim() : ""]

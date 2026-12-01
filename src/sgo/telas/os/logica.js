@@ -82,7 +82,21 @@ export function montar(__EU) {
     if (it.resultado === "nok") return !it.fotoSeNao || (!!obs && nf > 0);
     return false;
   }
+  /* Retrabalho (mão de obra · 6 meses) e Garantia (equipamento · 1 ano): OS sem cobrança vinculada a uma OS finalizada */
+  var VINC_NOME = { ret: "Retrabalho", gar: "Garantia" },
+    VINC_PRAZO = { ret: 180, gar: 365 },
+    VINC_PRAZO_TXT = { ret: "6 meses (m\xE3o de obra)", gar: "1 ano (equipamento)" };
+  function vincNegado(u) {
+    return !!(u && u.fech && u.fech.vinculo && u.fech.vinculo.confirmado === false);
+  }
+  function fimDaOs(u) {
+    if (u.finDate) return u.finDate;
+    if (u.fech && u.fech.quando) return isoOf(new Date(u.fech.quando));
+    return "";
+  }
   function tipoLabel(u) {
+    if (u.tipo === "ret" || u.tipo === "gar")
+      return VINC_NOME[u.tipo] + (vincNegado(u) ? " negado \xB7 cobrado" : "") + (u.sub ? " \xB7 " + u.sub : "") + (u.vinculo && u.vinculo.origemNum ? " \xB7 OS " + u.vinculo.origemNum : "");
     if (u.tipo === "prev") return "Manuten\xE7\xE3o preventiva" + (u.sub ? " \xB7 " + u.sub : "");
     return u.tipo === "manut"
       ? "Manuten\xE7\xE3o \xB7 " + u.sub
@@ -93,6 +107,7 @@ export function montar(__EU) {
           : "Pedido aprovado (instala\xE7\xE3o)";
   }
   function tipoShort(u) {
+    if (u.tipo === "ret" || u.tipo === "gar") return VINC_NOME[u.tipo] + (vincNegado(u) ? (u.tipo === "gar" ? " negada" : " negado") : "") + (u.vinculo && u.vinculo.origemNum ? " \xB7 OS " + u.vinculo.origemNum : "");
     if (u.tipo === "prev") return "Preventiva";
     return u.tipo === "manut"
       ? "Manuten\xE7\xE3o \xB7 " + u.sub
@@ -375,6 +390,7 @@ export function montar(__EU) {
           toast: null,
           ret: null,
           testeM: null,
+          vincM: null,
           sched: null,
           exec: null,
           tab:
@@ -420,6 +436,83 @@ export function montar(__EU) {
           return o.id === e ? a(o) : o;
         }),
       });
+    }
+    podeVinc() {
+      return !!(EU_ADMIN || (EU && EU.abre_retrab) || this.isAdmin());
+    }
+    abrirVinc(id) {
+      var c = this.find(id);
+      if (!c) return;
+      if (this.soConsulta && this.soConsulta()) return this.avisoConsulta();
+      if (c.stage !== LAST) return this.showToast("err", "S\xF3 OS finalizadas podem gerar retrabalho ou garantia.");
+      if (!this.podeVinc())
+        return this.showToast("err", "Seu usu\xE1rio n\xE3o tem permiss\xE3o para abrir OS de retrabalho/garantia (Usu\xE1rios \u203A Abre OS de retrabalho/garantia).");
+      this.setState({ vincM: { id: id, tipo: "ret", problema: "", foraOk: !1, err: "" } });
+    }
+    setVincM(p) {
+      this.setState({ vincM: Object.assign({}, this.state.vincM, p, { err: "" }) });
+    }
+    salvarVinc() {
+      var m = this.state.vincM,
+        c = m && this.find(m.id),
+        role = this.state.role;
+      if (!c) return this.setState({ vincM: null });
+      var problema = String(m.problema || "").trim(),
+        fim = fimDaOs(c),
+        dias = fim ? diasEntre(fim, isoOf(TODAY)) : null,
+        prazo = VINC_PRAZO[m.tipo],
+        dentro = dias == null || dias <= prazo;
+      if (problema.length < 5)
+        return this.setState({ vincM: Object.assign({}, m, { err: "Descreva o problema que o cliente relatou." }) });
+      if (!dentro && !m.foraOk)
+        return this.setState({
+          vincM: Object.assign({}, m, { err: "A OS original est\xE1 fora do prazo de " + VINC_PRAZO_TXT[m.tipo] + ". Marque a confirma\xE7\xE3o para abrir mesmo assim." }),
+        });
+      var nome = VINC_NOME[m.tipo],
+        num = this.nextNum(),
+        vinc = {
+          tipo: m.tipo,
+          origemId: c.id,
+          origemNum: c.num,
+          origemFin: fim || null,
+          origemTec: (c.fech && c.fech.pessoas && c.fech.pessoas.length ? c.fech.pessoas.join(", ") : c.tecnico) || "",
+          origemEquipe: c.tecnico || "",
+          origemServico: c.servico || "",
+          origemTipo: tipoLabel(c),
+          problema: problema,
+          diasDesde: dias,
+          prazoDias: prazo,
+          dentroPrazo: dentro,
+          por: EU && EU.nome ? EU.nome : role,
+          quando: Date.now(),
+        },
+        nova = {
+          id: SGO.novoId("os"),
+          num: num,
+          tipo: m.tipo,
+          sub: c.sub || null,
+          orc: null,
+          cliente: c.cliente,
+          cidade: c.cidade || "\u2014",
+          endereco: c.endereco || null,
+          moni: c.moni || null,
+          obs:
+            nome + " da OS " + c.num + (fim ? " (finalizada em " + dm(fim) + ", h\xE1 " + dias + (dias === 1 ? " dia" : " dias") + ")" : "") +
+            ".\nProblema relatado: " + problema +
+            (vinc.origemTec ? "\nQuem executou a OS original: " + vinc.origemTec : "") +
+            (dentro ? "" : "\nAten\xE7\xE3o: aberta fora do prazo de " + VINC_PRAZO_TXT[m.tipo] + ".") +
+            "\nSem cobran\xE7a se confirmado no fechamento.",
+          servico: (nome + " \xB7 " + problema).slice(0, 140),
+          stage: 3,
+          agenda: "A agendar",
+          tecnico: null,
+          pending: null,
+          itens: [],
+          vinculo: vinc,
+          hist: [h(nowLabel(), role, "OS de " + nome.toLowerCase() + " aberta a partir da OS " + c.num + " \xB7 " + problema + " \xB7 direto para agendamento")],
+        };
+      this.setState({ cards: this.state.cards.concat([nova]), vincM: null, openId: null });
+      this.showToast("ok", "OS de " + nome.toLowerCase() + " " + num + " aberta, vinculada \xE0 OS " + c.num + ", em \u201CAguardando agendamento\u201D.");
     }
     podeTeste(c) {
       return !!c && c.stage === 6 && !c.pending && (this.isAdmin() || podeMoverOsCliente(6, LAST, this.state.role));
@@ -2680,6 +2773,45 @@ export function montar(__EU) {
                 })
             : [],
           canPrint: n.stage >= 6,
+          podeAbrirVinc: n.stage === LAST && e.podeVinc() && !(e.soConsulta && e.soConsulta()),
+          abrirVinc: function () {
+            e.abrirVinc(n.id);
+          },
+          vincOrigem: n.vinculo
+            ? (function () {
+                var v = n.vinculo,
+                  fv = n.fech && n.fech.vinculo;
+                return {
+                  titulo: VINC_NOME[n.tipo] || "Retrabalho",
+                  origem: "OS " + v.origemNum + (v.origemFin ? " \xB7 finalizada em " + v.origemFin.split("-").reverse().join("/") : "") + (v.diasDesde != null ? " \xB7 problema " + v.diasDesde + (v.diasDesde === 1 ? " dia" : " dias") + " depois" : ""),
+                  tec: v.origemTec ? "Executada por " + v.origemTec : "",
+                  problema: v.problema || "",
+                  prazo: v.dentroPrazo === false ? "Aberta fora do prazo de " + (VINC_PRAZO_TXT[n.tipo] || "") : "Dentro do prazo de " + (VINC_PRAZO_TXT[n.tipo] || ""),
+                  fora: v.dentroPrazo === false,
+                  resultado: fv
+                    ? fv.confirmado
+                      ? "Confirmado no fechamento: " + (fv.causaTxt || "") + " \xB7 sem cobran\xE7a"
+                      : "Garantia negada: " + (fv.causaTxt || "") + " \xB7 cobrado do cliente" + (fv.constatacao ? " \xB7 " + fv.constatacao : "")
+                    : "",
+                  abrirOrigem: function () {
+                    if (e.find(v.origemId)) e.setState({ openId: v.origemId });
+                    else e.showToast("err", "A OS " + v.origemNum + " n\xE3o est\xE1 no quadro (veja no Hist\xF3rico de OS).");
+                  },
+                };
+              })()
+            : null,
+          vincFilhos: e.state.cards
+            .filter(function (k) {
+              return k.vinculo && k.vinculo.origemId === n.id;
+            })
+            .map(function (k) {
+              return {
+                txt: "OS " + k.num + " \xB7 " + (VINC_NOME[k.tipo] || "") + (vincNegado(k) ? (k.tipo === "gar" ? " negada" : " negado") : "") + " \xB7 " + STAGES[k.stage].name,
+                abrir: function () {
+                  e.setState({ openId: k.id });
+                },
+              };
+            }),
           printRep: function () {
             e.setState({ rep: { id: n.id, mode: "print" } });
           },
@@ -3677,6 +3809,8 @@ export function montar(__EU) {
           { v: "manut", label: "Manuten\xE7\xE3o" },
           { v: "monit", label: "Monitoramento" },
           { v: "prev", label: "Preventiva" },
+          { v: "ret", label: "Retrabalho" },
+          { v: "gar", label: "Garantia" },
           { v: "visita", label: "Or\xE7amento" },
         ].map(function (t) {
           var i = e.state.tipoF === t.v;
@@ -3787,6 +3921,51 @@ export function montar(__EU) {
         marcarCheck: function (ck, item, res, obs) {
           e.marcarCheck(n.id, ck, item, res, obs);
         },
+        hasVincM: !!this.state.vincM,
+        vincM: (function () {
+          var m = e.state.vincM,
+            c = m && e.find(m.id);
+          if (!m || !c) return {};
+          var fim = fimDaOs(c),
+            dias = fim ? diasEntre(fim, isoOf(TODAY)) : null,
+            prazo = VINC_PRAZO[m.tipo],
+            dentro = dias == null || dias <= prazo;
+          return Object.assign({}, m, {
+            num: c.num,
+            cliente: c.cliente,
+            servico: tipoLabel(c) + (c.servico && c.servico !== tipoLabel(c) ? " \xB7 " + c.servico : ""),
+            fimTxt: fim
+              ? "Finalizada em " + fim.split("-").reverse().join("/") + " \xB7 h\xE1 " + dias + (dias === 1 ? " dia" : " dias") + (c.fech && c.fech.pessoas && c.fech.pessoas.length ? " \xB7 executada por " + c.fech.pessoas.join(", ") : c.tecnico ? " \xB7 equipe " + c.tecnico : "")
+              : "Data de finaliza\xE7\xE3o n\xE3o registrada",
+            prazoTxt: dentro ? "Dentro do prazo de " + VINC_PRAZO_TXT[m.tipo] : "Fora do prazo de " + VINC_PRAZO_TXT[m.tipo],
+            dentro: dentro,
+            fora: !dentro,
+            hasErr: !!m.err,
+            tipos: ["ret", "gar"].map(function (t) {
+              return {
+                v: t,
+                label: VINC_NOME[t],
+                info: t === "ret" ? "Falha nossa na instala\xE7\xE3o ou no servi\xE7o \xB7 garantia de 6 meses" : "Defeito do equipamento \xB7 garantia de 1 ano",
+                on: m.tipo === t,
+                pick: function () {
+                  e.setVincM({ tipo: t, foraOk: !1 });
+                },
+              };
+            }),
+            onProblema: function (g) {
+              e.setVincM({ problema: g.target.value });
+            },
+            onFora: function (g) {
+              e.setVincM({ foraOk: g.target.checked });
+            },
+            salvar: function () {
+              e.salvarVinc();
+            },
+            fechar: function () {
+              e.setState({ vincM: null });
+            },
+          });
+        })(),
         hasTesteM: !!this.state.testeM,
         testeM: (function () {
           var m = e.state.testeM,

@@ -9,6 +9,7 @@ import { Fragment } from "react";
 import { E, a, arr, chave, css, fn, s, t } from "@/sgo/lib/dc";
 
 import { ContaMoniResumo, ContaMoniTicket } from "./ContaMoniTicket";
+import { VincResumo, VincTicket } from "./VincTicket";
 
 export function TicketsView({ v }: { v: any }) {
   return (
@@ -197,6 +198,7 @@ export function TicketsView({ v }: { v: any }) {
                       {t(v["sel"]?.["cliente"])}
                     </div>
                     <ContaMoniResumo moni={v["sel"]?.["moni"]} />
+                    <VincResumo vinc={v["sel"]?.["vinc"]} />
                   </div>
                   <div className={"z11"}>
                     <div className={"z12"}>
@@ -440,11 +442,17 @@ export function TicketsView({ v }: { v: any }) {
                                       {"Cancelar"}
                                     </button>
                                   </div>
-                                  <span className={"flabel"}>
-                                    {"Tipo de OS"}
-                                  </span>
+                                  {v["form"]?.["osVinc"] ? (
+                                    <div className={"tk-vinc-res"}>
+                                      <b>{"Vai abrir como " + s(v["form"]?.["osVinc"])}</b>
+                                      <span>{"A OS nasce vinculada à original e vai para “Aguardando agendamento”. No fechamento a Assistência confirma se foi mesmo retrabalho/garantia ou se cobra do cliente."}</span>
+                                    </div>
+                                  ) : null}
+                                  {!v["form"]?.["osVinc"] ? (
+                                    <span className={"flabel"}>{"Tipo de OS"}</span>
+                                  ) : null}
                                   <div role={"radiogroup"} aria-label={"Tipo de OS"} className={"z1y"}>
-                                    {arr(v["form"]?.["osTipos"]).map((_ot14: any, _i14: number) => (
+                                    {arr(v["form"]?.["osVinc"] ? [] : v["form"]?.["osTipos"]).map((_ot14: any, _i14: number) => (
                                       <Fragment key={chave(_ot14, _i14)}>
                                           <button className={a(_ot14?.["cls"])} role={"radio"} aria-checked={a(_ot14?.["on"])} onClick={fn(_ot14?.["pick"])}>
                                             <span className={"eq-dot"} aria-hidden={"true"}>
@@ -649,6 +657,7 @@ export function TicketsView({ v }: { v: any }) {
                     <input id={"nt-cli"} className={"field"} type={"text"} placeholder={"Digite nome ou CNPJ/CPF (Omie)"} autoComplete={"off"} value={s(v["nt"]?.["cli"])} onChange={fn(v["nt"]?.["onCli"])} />
                   </div>
                   <ContaMoniTicket cli={s(v["nt"]?.["cli"])} moni={v["nt"]?.["moni"]} onMoni={v["nt"]?.["onMoni"]} />
+                  <VincTicket cli={s(v["nt"]?.["cli"])} vinc={v["nt"]?.["vinc"]} onVinc={v["nt"]?.["onVinc"]} pode={!!v["nt"]?.["podeVinc"]} />
                   <div className={"z18"}>
                     <label className={"flabel"} htmlFor={"nt-contato"}>
                       {"Contato (quem falou com a Âncora)"}

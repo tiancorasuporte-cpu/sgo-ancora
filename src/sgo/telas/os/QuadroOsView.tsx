@@ -1012,6 +1012,51 @@ export function QuadroOsView({ v }: { v: any }) {
                       </div>
                     </>
                   ) : null}
+                  {v["open"]?.["vincOrigem"] ? (
+                    <div className={"vc-box" + (v["open"]?.["vincOrigem"]?.["fora"] ? " vc-fora" : "")}>
+                      <div className={"vc-top"}>
+                        <span className={"vc-tag"}>{t(v["open"]?.["vincOrigem"]?.["titulo"])}</span>
+                        <button type={"button"} className={"vc-link"} onClick={fn(v["open"]?.["vincOrigem"]?.["abrirOrigem"])}>
+                          {t(v["open"]?.["vincOrigem"]?.["origem"])}
+                        </button>
+                      </div>
+                      <div className={"tst-motivo"}>
+                        <b>{"Problema relatado: "}</b>
+                        {t(v["open"]?.["vincOrigem"]?.["problema"])}
+                      </div>
+                      <div className={"tst-meta"}>
+                        {t([v["open"]?.["vincOrigem"]?.["tec"], v["open"]?.["vincOrigem"]?.["prazo"]].filter(Boolean).join(" · "))}
+                      </div>
+                      {v["open"]?.["vincOrigem"]?.["resultado"] ? (
+                        <div className={"vc-res"}>{t(v["open"]?.["vincOrigem"]?.["resultado"])}</div>
+                      ) : (
+                        <div className={"tst-meta"}>{"No fechamento, a Assistência confirma se foi mesmo retrabalho/garantia (sem cobrança) ou se cobra do cliente."}</div>
+                      )}
+                    </div>
+                  ) : null}
+                  {arr(v["open"]?.["vincFilhos"]).length || E(v["open"]?.["podeAbrirVinc"]) ? (
+                    <div className={"vc-oferta"}>
+                      <div className={"vc-filhos"}>
+                        {arr(v["open"]?.["vincFilhos"]).length ? (
+                          <>
+                            <span className={"flabel"}>{"Retrabalho / garantia desta OS"}</span>
+                            {arr(v["open"]?.["vincFilhos"]).map((k: any, i: number) => (
+                              <button key={i} type={"button"} className={"vc-link"} onClick={fn(k?.abrir)}>
+                                {t(k?.txt)}
+                              </button>
+                            ))}
+                          </>
+                        ) : (
+                          <span>{"Deu problema depois de finalizada? Abra uma OS vinculada a esta, sem cobrança."}</span>
+                        )}
+                      </div>
+                      {E(v["open"]?.["podeAbrirVinc"]) ? (
+                        <button type={"button"} className={"btn-dark"} onClick={fn(v["open"]?.["abrirVinc"])}>
+                          {"Abrir retrabalho / garantia"}
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {E(v["open"]?.["emTeste"]) ? (
                     <div className={"tst-box tst-det tst-" + s(v["open"]?.["testeNivel"])}>
                       <div className={"tst-top"}>
@@ -1414,6 +1459,58 @@ export function QuadroOsView({ v }: { v: any }) {
               </aside>
             </div>
           </>
+        ) : null}
+        {E(v["hasVincM"]) ? (
+          <div className={"z3x"}>
+            <div role={"dialog"} aria-modal={"true"} aria-label={a("Abrir retrabalho ou garantia da OS " + s(v["vincM"]?.["num"]))} className={"z3y"}>
+              <div className={"z3z"}>
+                <div className={"z2w"}>
+                  <span className={"z40"}>{t("A partir da OS " + s(v["vincM"]?.["num"]))}</span>
+                  <span className={"z41"}>{"Abrir retrabalho / garantia"}</span>
+                </div>
+                <button className={"x-btn z2m"} onClick={fn(v["vincM"]?.["fechar"])} aria-label={"Cancelar"}>
+                  <svg aria-hidden={"true"} width={"20"} height={"20"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"2"} strokeLinecap={"round"}>
+                    <path d={"M6 6l12 12M18 6L6 18"} />
+                  </svg>
+                </button>
+              </div>
+              <div className={"z42"}>
+                <div className={"z43"}>{t(v["vincM"]?.["cliente"])}</div>
+                <div className={"tst-meta"}>{t(v["vincM"]?.["servico"])}</div>
+                <div className={"tst-meta"}>{t(v["vincM"]?.["fimTxt"])}</div>
+                <div className={"z44"}>
+                  <span className={"flabel"}>{"Tipo"}</span>
+                  <div className={"vc-tipos"} role={"radiogroup"} aria-label={"Tipo da OS"}>
+                    {arr(v["vincM"]?.["tipos"]).map((x: any) => (
+                      <button key={x?.v} type={"button"} role={"radio"} aria-checked={!!x?.on} className={"vc-tipo" + (x?.on ? " vc-tipo-on" : "")} onClick={fn(x?.pick)}>
+                        <b>{t(x?.label)}</b>
+                        <small>{t(x?.info)}</small>
+                      </button>
+                    ))}
+                  </div>
+                  <div className={"vc-prazo" + (E(v["vincM"]?.["fora"]) ? " vc-prazo-fora" : "")}>{t(v["vincM"]?.["prazoTxt"])}</div>
+                  {E(v["vincM"]?.["fora"]) ? (
+                    <label className={"pv-check vc-fora-ok"}>
+                      <input type={"checkbox"} checked={!!v["vincM"]?.["foraOk"]} onChange={fn(v["vincM"]?.["onFora"])} />
+                      {"Abrir mesmo fora do prazo (no fechamento a Assistência decide se cobra)"}
+                    </label>
+                  ) : null}
+                </div>
+                <div className={"z44"}>
+                  <label className={"flabel"} htmlFor={"vc-prob"}>{"Problema relatado pelo cliente"}</label>
+                  <textarea id={"vc-prob"} className={"field z45"} rows={3} placeholder={"Ex.: sensor da sala parou de funcionar 2 dias depois da instalação"} value={s(v["vincM"]?.["problema"])} onChange={fn(v["vincM"]?.["onProblema"])} />
+                </div>
+                <div className={"tst-meta"}>{"A OS nova vai para “Aguardando agendamento”, ligada a esta. A OS original continua finalizada."}</div>
+                {E(v["vincM"]?.["hasErr"]) ? (
+                  <div role={"alert"} className={"z4c"}>{t(v["vincM"]?.["err"])}</div>
+                ) : null}
+                <div className={"tst-acoes"}>
+                  <button type={"button"} className={"btn-ghost"} onClick={fn(v["vincM"]?.["fechar"])}>{"Cancelar"}</button>
+                  <button type={"button"} className={"btn-dark"} onClick={fn(v["vincM"]?.["salvar"])}>{"Abrir OS"}</button>
+                </div>
+              </div>
+            </div>
+          </div>
         ) : null}
         {E(v["hasTesteM"]) ? (
           <div className={"z3x"}>

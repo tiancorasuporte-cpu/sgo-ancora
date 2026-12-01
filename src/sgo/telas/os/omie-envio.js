@@ -339,7 +339,7 @@ if (typeof window !== "undefined") {
     /* Coberta pelo contrato de preventiva e nada a cobrar: não vai para a Omie (a mensalidade já é faturada lá). */
     if (c.fech && c.fech.cobertura && !(Number(c.fech.valorTotal) > 0) && !fa) {
       var rc = document.createElement("div"); rc.className = "om-row"; rc.dataset.k = chave;
-      rc.innerHTML = '<div style="flex:1;min-width:160px"><div class="om-lbl">Faturamento</div><div class="om-st">Coberta pelo contrato de manutenção preventiva' + (c.fech.cobertura.contratoOmie && c.fech.cobertura.contratoOmie.numero ? " (Omie " + esc(c.fech.cobertura.contratoOmie.numero) + ")" : "") + " · nada a faturar nesta OS</div></div>";
+      rc.innerHTML = '<div style="flex:1;min-width:160px"><div class="om-lbl">Faturamento</div><div class="om-st">' + (c.fech.cobertura.tipo === "retrabalho" ? "Retrabalho confirmado (OS " + esc(c.fech.cobertura.origemNum || "") + ")" : c.fech.cobertura.tipo === "garantia" ? "Garantia confirmada (OS " + esc(c.fech.cobertura.origemNum || "") + ")" : "Coberta pelo contrato de manutenção preventiva") + (c.fech.cobertura.contratoOmie && c.fech.cobertura.contratoOmie.numero ? " (Omie " + esc(c.fech.cobertura.contratoOmie.numero) + ")" : "") + " · nada a faturar nesta OS</div></div>";
       alvo.parentNode.insertBefore(rc, alvo.nextSibling);
       return;
     }

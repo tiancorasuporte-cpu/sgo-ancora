@@ -66,6 +66,7 @@ if (typeof window !== "undefined") {
       ".fx-a{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid #E6E6E0;flex-wrap:wrap}.fx-err{background:#FDECEA;color:#8C1D18;border:1px solid #F5C2BE;border-radius:8px;padding:10px 12px;font-weight:500}.fx-dica{font-size:12.5px;color:#5a5a5a}" +
       ".fx-man{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.fx-man input{width:70px}" +
       ".fx-prev{background:#FFF4E6;border-radius:12px;padding:12px 14px;box-shadow:inset 0 0 0 1.5px #C2410C}.fx-prev .fx-h i{background:#C2410C;color:#fff}.fx-prev .fx-man input{width:18px;height:18px;accent-color:#C2410C}.fx-prev .fx-dica{color:#5a2a0a}" +
+      ".fx-gar{background:#FFF1EF;border-radius:12px;padding:12px 14px;box-shadow:inset 0 0 0 1.5px #B3261E}.fx-gar .fx-h i{background:#B3261E;color:#fff}.fx-gar .fx-man{font-weight:600;min-height:36px}.fx-gar .fx-man input{width:18px;height:18px;accent-color:#141414}" +
       ".fx-cx{background:#E3ECF7;border-radius:12px;padding:12px 14px;box-shadow:inset 0 0 0 1.5px #1D3F6E}.fx-cxg{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}.fx-cxg label{display:flex;flex-direction:column;gap:4px;font:600 12px Inter,sans-serif;text-transform:uppercase;color:#1D3F6E}.fx-cxg .fx-in{background:#fff;width:100%;text-transform:none}.fx-cx .fx-dica{color:#1d2a3a}.fx-in.fx-falta{border:2px solid #B3261E}" +
       ".fx-orc{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#E7EFFF;color:#1D3F6E;border-radius:10px;padding:10px 12px;font-size:13.5px}.fx-orc button{margin-left:auto}" +
       ".fx-tb input[data-mp]{width:110px;text-align:right}.fx-geral{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#141414;color:#fff;border-radius:10px;padding:12px 16px;font-weight:700}.fx-geral b{color:#FFD200;font-size:19px}.fx-geral small{display:block;font-weight:500;color:#bdbdb5;font-size:12px}";
@@ -100,12 +101,24 @@ if (typeof window !== "undefined") {
     var PEC = { inclusas: "Peças incluídas no contrato", cobradas: "Peças cobradas à parte", avaliar: "Peças: avaliar em cada visita" };
     var ehPrev = card.tipo === "prev", pv = card.preventiva || null;
     st.cob = null;
+    /* Retrabalho / garantia: confirmar no fechamento se foi mesmo (sem cobrança) ou se foi causa do cliente (cobra normal) */
+    var vinc = card.vinculo && (card.tipo === "ret" || card.tipo === "gar") ? card.vinculo : null;
+    var VNOME = { ret: "Retrabalho", gar: "Garantia" };
+    var CAUSAS_SIM = [["instalacao", "Falha de instalação / serviço nosso"], ["equipamento", "Defeito do equipamento"]];
+    var CAUSAS_NAO = [["cliente", "Intervenção do cliente (mexeu, desligou, outro técnico)"], ["mau_uso", "Mau uso"], ["externa", "Causa externa (raio, queda de energia, obra)"], ["sem_defeito", "Não era defeito (configuração, orientação)"]];
+    st.gar = { conf: "", causa: "", constat: "" };
+    function causaTxt(k) { var x = CAUSAS_SIM.concat(CAUSAS_NAO).filter(function (c) { return c[0] === k; })[0]; return x ? x[1] : ""; }
+    function cobAtual() {
+      if (vinc) { var sim = st.gar.conf === "sim"; return { mo: sim, mat: sim && mat.length > 0 }; }
+      return { mo: !!(st.cob && st.cob.mo), mat: !!(st.cob && st.cob.mat && mat.length) };
+    }
+    var COBTXT = vinc ? "coberto pela " + (card.tipo === "gar" ? "garantia" : "garantia do serviço") : "coberto pelo contrato";
     function usarContrato(c) {
       var ant = st.cob;
       st.cob = { c: c, mo: ant ? ant.mo : ehPrev, mat: ant ? ant.mat : ehPrev && c.pecas === "inclusas" };
     }
     if (pv) usarContrato({ id: pv.id, cliente: card.cliente, freqNome: pv.freqNome || "", pecas: pv.pecas || "avaliar", omie: pv.omie || null });
-    fetch("/api/preventivas/cliente?" + (pv && pv.id ? "id=" + encodeURIComponent(pv.id) : "nome=" + encodeURIComponent(card.cliente || "")), { credentials: "same-origin", headers: { "x-sgo": "1" } })
+    if (!vinc) fetch("/api/preventivas/cliente?" + (pv && pv.id ? "id=" + encodeURIComponent(pv.id) : "nome=" + encodeURIComponent(card.cliente || "")), { credentials: "same-origin", headers: { "x-sgo": "1" } })
       .then(function (r) { return r.ok ? r.json() : { contrato: null }; }).catch(function () { return { contrato: null }; })
       .then(function (j) { if (j && j.contrato) { usarContrato(j.contrato); if (document.body.contains(f)) desenhar(); } });
     /* OS de conectar monitoramento: empresa do Moni (padrão Âncora), conta conectada e empresa que fatura a mensalidade */
@@ -175,7 +188,20 @@ if (typeof window !== "undefined") {
         if (temMensal) h += '<div class="fx-dica">Mensalidade: ' + brl(card.mensal.total) + "/mês" + (card.mensal.prazo_meses ? " · " + card.mensal.prazo_meses + " meses" : "") + ". Ao finalizar, a conta fica como <b>contrato pendente</b> em Faturamento › Contratos / Monitoramento.</div>";
         h += "</div>";
       }
-      var cobMO = !!(st.cob && st.cob.mo), cobMat = !!(st.cob && st.cob.mat && mat.length);
+      var cb0 = cobAtual(), cobMO = cb0.mo, cobMat = cb0.mat;
+      if (vinc) {
+        var lista = st.gar.conf === "sim" ? CAUSAS_SIM : st.gar.conf === "nao" ? CAUSAS_NAO : [];
+        h += '<div class="fx-s fx-gar"><div class="fx-h"><i>!</i>' + VNOME[card.tipo] + " da OS " + esc(vinc.origemNum || "") + " · confirmação obrigatória</div>" +
+          '<div class="fx-dica"><b>Problema relatado:</b> ' + esc(vinc.problema || "") + (vinc.origemTec ? " · OS original executada por " + esc(vinc.origemTec) : "") + (vinc.dentroPrazo === false ? " · <b>aberta fora do prazo</b>" : "") + "</div>" +
+          '<div class="fx-dica"><b>O que a equipe constatou no cliente?</b></div>' +
+          '<label class="fx-man"><input type="radio" name="fx-gc" value="sim"' + (st.gar.conf === "sim" ? " checked" : "") + ">Foi mesmo " + VNOME[card.tipo].toLowerCase() + ": não cobrar</label>" +
+          '<label class="fx-man"><input type="radio" name="fx-gc" value="nao"' + (st.gar.conf === "nao" ? " checked" : "") + ">Não foi: intervenção do cliente ou causa externa · cobrar do cliente</label>";
+        if (lista.length) h += '<label class="fx-dica" for="fx-gca">Causa</label><select id="fx-gca" class="fx-in' + (st.gar.causa ? "" : " fx-falta") + '" style="max-width:420px"><option value="">Escolha…</option>' + lista.map(function (x) { return '<option value="' + x[0] + '"' + (st.gar.causa === x[0] ? " selected" : "") + ">" + esc(x[1]) + "</option>"; }).join("") + "</select>";
+        if (st.gar.conf) h += '<label class="fx-dica" for="fx-gco">' + (st.gar.conf === "nao" ? "O que foi constatado (obrigatório)" : "O que foi constatado (opcional)") + '</label><input id="fx-gco" class="fx-in" maxlength="300" value="' + esc(st.gar.constat) + '" placeholder="' + (st.gar.conf === "nao" ? "Ex.: cliente trocou o roteador e desconectou o DVR" : "Ex.: conector do sensor da sala estava solto") + '">';
+        if (st.gar.conf === "sim") h += '<div class="fx-dica">Mão de obra e material ficam registrados como custo da empresa, sem cobrança. O valor abaixo vale como referência.</div>';
+        if (st.gar.conf === "nao") h += '<div class="fx-dica">Fechamento normal: a mão de obra e o material são cobrados do cliente e a OS vai para a Omie.</div>';
+        h += "</div>";
+      }
       if (st.cob) {
         var cc = st.cob.c;
         h += '<div class="fx-s fx-prev"><div class="fx-h"><i>✓</i>Contrato de manutenção preventiva</div><div class="fx-dica">' + esc(cc.cliente || card.cliente || "") + (cc.freqNome ? " · " + esc(cc.freqNome) : "") + (cc.omie ? " · contrato Omie " + esc(cc.omie.numero || "") + (cc.omie.valor != null ? " (" + brl(cc.omie.valor) + "/mês)" : "") : "") + " · " + esc(PEC[cc.pecas] || "") + "</div>";
@@ -216,18 +242,18 @@ if (typeof window !== "undefined") {
       h += '<div class="fx-dica">Em branco, vale a soma da tabela acima. O material já foi conferido na etapa Executado.</div></div>';
       // 4. material a cobrar
       var vm = totalMat();
-      h += '<div class="fx-s"><div class="fx-h"><i>4</i>' + (cobMat ? "Material usado (coberto pelo contrato)" : "Material a cobrar do cliente") + "</div>";
+      h += '<div class="fx-s"><div class="fx-h"><i>4</i>' + (cobMat ? "Material usado (" + COBTXT + ")" : "Material a cobrar do cliente") + "</div>";
       if (!mat.length) h += '<div class="fx-dica">' + (temOrc ? "O material desta OS já está no orçamento" + (card.orc ? " " + esc(card.orc) : "") + ". Nenhum item adicional para cobrar." : "Nenhum material usado nesta OS.") + "</div>";
       else {
         if (matCarregando) h += '<div class="fx-dica">Buscando os preços no cadastro de produtos…</div>';
         h += '<table class="fx-tb"><thead><tr><th>Produto</th><th class="r">Qtd.</th><th class="r">Valor unit.</th><th class="r">Subtotal</th></tr></thead><tbody>' + mat.map(function (m, k) { var p = num(m.preco); return "<tr><td>" + esc(m.nome) + ' <span class="fx-dica">· ' + esc(m.origem) + (m.achou === false ? " · sem cadastro" : "") + '</span></td><td class="r">' + m.qtd + '</td><td class="r"><input inputmode="decimal" data-mp="' + k + '" value="' + esc(m.preco) + '" placeholder="0,00" aria-label="Valor unitário de ' + esc(m.nome) + '"></td><td class="r">' + brl(isFinite(p) ? p * m.qtd : 0) + "</td></tr>"; }).join("") + "</tbody></table>";
-        if (cobMat) h += '<div class="fx-dica"><b>Coberto pelo contrato de preventiva:</b> o material fica registrado na OS, mas não é cobrado.</div>';
+        if (cobMat) h += '<div class="fx-dica"><b>' + (vinc ? "Coberto pela garantia" : "Coberto pelo contrato de preventiva") + ':</b> o material fica registrado na OS, mas não é cobrado.</div>';
         if (temOrc) h += '<div class="fx-dica">O material previsto no orçamento' + (card.orc ? " " + esc(card.orc) : "") + ' já foi cobrado nele; aqui entram só os adicionais.</div>';
         h += '<div class="fx-dica">Preço de venda do cadastro; pode ajustar. O material sai do estoque quando a OS é executada.</div>';
       }
       h += "</div>";
       var finC = cobMO ? 0 : isFinite(fin) ? fin : 0, vmC = cobMat ? 0 : vm;
-      h += '<div class="fx-geral"><span>Valor fechado do atendimento<small>Mão de obra ' + (cobMO ? "coberta pelo contrato" : brl(finC)) + (mat.length ? " + material " + (cobMat ? "coberto pelo contrato" : brl(vmC)) : "") + "</small></span><b>" + brl(finC + vmC) + "</b></div>";
+      h += '<div class="fx-geral"><span>Valor fechado do atendimento<small>Mão de obra ' + (cobMO ? (vinc ? "coberta pela garantia" : "coberta pelo contrato") : brl(finC)) + (mat.length ? " + material " + (cobMat ? COBTXT : brl(vmC)) : "") + "</small></span><b>" + brl(finC + vmC) + "</b></div>";
       var c = f.querySelector("#fx-c"); c.innerHTML = h;
       ligar();
       var el = foco && f.querySelector(foco);
@@ -244,6 +270,9 @@ if (typeof window !== "undefined") {
       if (q("#fx-cxc")) q("#fx-cxc").oninput = function () { st.cx.conta = this.value.replace(/[^0-9A-Za-z-]/g, ""); buscarConta(); desenhar(); };
       if (q("#fx-cxm")) q("#fx-cxm").onchange = function () { st.cx.mensal = this.value; st.cx.mensalAuto = false; desenhar(); };
       if (q("#fx-uo")) q("#fx-uo").onclick = function () { st.qtd = {}; orcSv.forEach(function (x) { if (tabela.some(function (t) { return t.id === x.mo_id; })) st.qtd[x.mo_id] = (st.qtd[x.mo_id] || 0) + Math.round(x.qtd); }); st.valor = orcTot.toFixed(2).replace(".", ","); var sg = sug(); st.motivo = sg && Math.abs(orcTot - sg.valor) > 0.009 ? "Conforme o orçamento" + (card.orc ? " " + card.orc : "") : ""; st.err = ""; desenhar(); };
+      Array.prototype.forEach.call(f.querySelectorAll('input[name="fx-gc"]'), function (r) { r.onchange = function () { if (st.gar.conf !== this.value) st.gar.causa = this.value === "sim" ? (card.tipo === "gar" ? "equipamento" : "instalacao") : ""; st.gar.conf = this.value; st.err = ""; desenhar(); }; });
+      if (q("#fx-gca")) q("#fx-gca").onchange = function () { st.gar.causa = this.value; st.err = ""; desenhar(); };
+      if (q("#fx-gco")) q("#fx-gco").oninput = function () { st.gar.constat = this.value; };
       if (q("#fx-cmo")) q("#fx-cmo").onchange = function () { st.cob.mo = this.checked; st.err = ""; desenhar(); };
       if (q("#fx-cmat")) q("#fx-cmat").onchange = function () { st.cob.mat = this.checked; desenhar(); };
       if (q("#fx-us")) q("#fx-us").onclick = function () { aplicarSug(); st.motivo = ""; desenhar(); };
@@ -254,8 +283,12 @@ if (typeof window !== "undefined") {
     }
     f.querySelector("#fx-ok").onclick = function () {
       var mi = Math.round(minutos()), s = sug(), tot = totalItens(), fin = st.valor === "" ? tot : num(st.valor);
-      var cobMO = !!(st.cob && st.cob.mo), cobMat = !!(st.cob && st.cob.mat && mat.length);
+      var cb1 = cobAtual(), cobMO = cb1.mo, cobMat = cb1.mat;
       st.err = "";
+      if (vinc && !st.gar.conf) st.err = "Confirme se foi mesmo " + VNOME[card.tipo].toLowerCase() + " ou se foi causa do cliente.";
+      else if (vinc && !st.gar.causa) st.err = "Escolha a causa do problema.";
+      else if (vinc && st.gar.conf === "nao" && st.gar.constat.trim().length < 5) st.err = "Descreva o que foi constatado no cliente (por que não é garantia).";
+      if (st.err) { desenhar(); return; }
       // OS de monitoramento com serviço mensal: a empresa que fatura a mensalidade é obrigatória
       if (ehCx && !st.cx.conta.trim()) st.err = "Informe o número da conta conectada no Moni.";
       else if (temMensal && !st.cx.mensal) st.err = "Escolha a Empresa da mensalidade (Angela, Âncora ou Belfer).";
@@ -279,7 +312,19 @@ if (typeof window !== "undefined") {
       fe.mat = mat.map(function (m) { var p = num(m.preco), v = isFinite(p) ? Math.round(p * 100) / 100 : 0; return cobMat ? { descricao: m.nome, codigo: m.codigo || "", qtd: m.qtd, preco: 0, precoRef: v, coberto: true, origem: m.origem } : { descricao: m.nome, codigo: m.codigo || "", qtd: m.qtd, preco: v, origem: m.origem }; });
       fe.valorMat = Math.round(fe.mat.reduce(function (t, m) { return t + m.qtd * m.preco; }, 0) * 100) / 100;
       fe.valorTotal = Math.round((fe.valorMO + fe.valorMat) * 100) / 100;
-      if (st.cob && (cobMO || cobMat)) {
+      if (vinc) {
+        var vsim = st.gar.conf === "sim";
+        fe.vinculo = {
+          tipo: card.tipo, origemId: vinc.origemId || null, origemNum: vinc.origemNum || "", confirmado: vsim,
+          causa: st.gar.causa, causaTxt: causaTxt(st.gar.causa), constatacao: st.gar.constat.trim() || null, origemTec: vinc.origemTec || ""
+        };
+        if (vsim) fe.cobertura = {
+          tipo: card.tipo === "gar" ? "garantia" : "retrabalho", origemNum: vinc.origemNum || "", cliente: card.cliente || "",
+          mo: cobMO, mat: cobMat, valorMORef: cobMO ? fin : 0,
+          valorMatRef: cobMat ? Math.round(fe.mat.reduce(function (t, m) { return t + m.qtd * (m.precoRef || 0); }, 0) * 100) / 100 : 0
+        };
+      }
+      if (!vinc && st.cob && (cobMO || cobMat)) {
         var c0 = st.cob.c;
         fe.cobertura = {
           tipo: "preventiva", preventivaId: c0.id || null, cliente: c0.cliente || card.cliente || "",
@@ -288,7 +333,7 @@ if (typeof window !== "undefined") {
           valorMatRef: cobMat ? Math.round(fe.mat.reduce(function (t, m) { return t + m.qtd * (m.precoRef || 0); }, 0) * 100) / 100 : 0
         };
       }
-      fe.resumo = "tempo no cliente " + durTxt(mi) + (st.manual ? " (corrigido à mão)" : "") + (cobMO ? " · mão de obra coberta pelo contrato de preventiva (referência " + brl(fin) + ")" : " · mão de obra " + brl(fin) + (fe.ajuste ? " (ajustada: " + fe.ajuste + ")" : s ? " (conforme sugestão)" : "")) + (fe.mat.length ? " · material " + (cobMat ? "coberto pelo contrato" : brl(fe.valorMat)) + " · total " + brl(fe.valorTotal) : "");
+      fe.resumo = (vinc ? (st.gar.conf === "sim" ? VNOME[card.tipo] + (card.tipo === "gar" ? " confirmada (" : " confirmado (") + causaTxt(st.gar.causa) + ") · " : VNOME[card.tipo] + (card.tipo === "gar" ? " negada (" : " negado (") + causaTxt(st.gar.causa) + ": " + st.gar.constat.trim() + ") · cobrado do cliente · ") : "") + "tempo no cliente " + durTxt(mi) + (st.manual ? " (corrigido à mão)" : "") + (cobMO ? " · mão de obra " + (vinc ? "coberta pela garantia" : "coberta pelo contrato de preventiva") + " (referência " + brl(fin) + ")" : " · mão de obra " + brl(fin) + (fe.ajuste ? " (ajustada: " + fe.ajuste + ")" : s ? " (conforme sugestão)" : "")) + (fe.mat.length ? " · material " + (cobMat ? COBTXT : brl(fe.valorMat)) + " · total " + brl(fe.valorTotal) : "");
       fe.valorTxt = brl(fe.valorTotal);
       if (ehCx) {
         var ach = st.cx.achada || null;

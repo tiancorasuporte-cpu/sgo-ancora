@@ -1,8 +1,8 @@
 /* Lógica original da tela do SGO (executada pelo motor de telas isoladas: src/sgo/lib/tela-isolada.ts). */
 
 "use strict";
-var TIPOS = { pedido: { nome: "Pedido · instalação", curto: "Pedido", c: "var(--t-pedido)" }, manut: { nome: "Manutenção", curto: "Manut.", c: "var(--t-manut)" }, monit: { nome: "Monitoramento", curto: "Monit.", c: "var(--t-monit)" }, prev: { nome: "Manutenção preventiva", curto: "Prev.", c: "var(--t-prev)" }, visita: { nome: "Orçamento · visita", curto: "Orç.", c: "var(--t-visita)" } };
-var ORDEM = ["pedido", "manut", "monit", "prev", "visita"];
+var TIPOS = { pedido: { nome: "Pedido · instalação", curto: "Pedido", c: "var(--t-pedido)" }, manut: { nome: "Manutenção", curto: "Manut.", c: "var(--t-manut)" }, monit: { nome: "Monitoramento", curto: "Monit.", c: "var(--t-monit)" }, prev: { nome: "Manutenção preventiva", curto: "Prev.", c: "var(--t-prev)" }, ret: { nome: "Retrabalho", curto: "Retrab.", c: "var(--t-ret)" }, gar: { nome: "Garantia", curto: "Garant.", c: "var(--t-gar)" }, visita: { nome: "Orçamento · visita", curto: "Orç.", c: "var(--t-visita)" } };
+var ORDEM = ["pedido", "manut", "monit", "prev", "ret", "gar", "visita"];
 var MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 var hoje = new Date(), S = { ano: hoje.getFullYear(), mes: hoje.getMonth(), d: null, aba: "tec", f: { tipo: "", equipe: "", tec: "", aux: "" } };
 try { var u = new URLSearchParams(location.search).get("mes"); if (/^\d{4}-\d{2}$/.test(u)) { S.ano = +u.slice(0, 4); S.mes = +u.slice(5) - 1; } } catch (e) {}
@@ -48,7 +48,7 @@ function desenhar() {
   $$("[data-ir]").forEach(function (a) { a.onclick = function (e) { e.preventDefault(); try { parent.postMessage({ sgo: "ir", url: a.dataset.ir }, "*"); } catch (er) {} }; });
   if (!S.d.os.length) { $("#corpo").innerHTML = '<div class="vazio">Nenhuma OS finalizada em ' + MESES[S.mes].toLowerCase() + " de " + S.ano + ".</div>"; return; }
   if (!l.length) { $("#corpo").innerHTML = '<div class="vazio">Nenhuma OS com esses filtros.</div>'; return; }
-  $("#corpo").innerHTML = S.aba === "os" ? tabelaOS(l) : S.aba === "prev" ? tabelaPrev(l) : tabelaGrupo(l, S.aba);
+  $("#corpo").innerHTML = S.aba === "os" ? tabelaOS(l) : S.aba === "prev" ? tabelaPrev(l) : S.aba === "vinc" ? tabelaVinc(l) : tabelaGrupo(l, S.aba);
 }
 function tabelaGrupo(l, aba) {
   var g = agrupar(l, aba === "tec" ? function (o) { return o.pessoas; } : aba === "aux" ? function (o) { return [o.auxiliar]; } : function (o) { return [o.equipe]; });
@@ -77,6 +77,36 @@ function tabelaPrev(l) {
     gs.map(function (x) { var pes = uniq([].concat.apply([], x.os.map(function (o) { return o.pessoas; }))); var pct = x.mensal ? Math.round(x.ref / x.mensal * 100) : null; return '<tr><td class="cli"><b>' + esc(x.nome) + "</b>" + (x.omie ? '<div class="mut">Contrato Omie ' + esc(x.omie) + "</div>" : x.id ? "" : '<div class="mut">sem contrato cadastrado</div>') + '</td><td class="r"><b>' + x.os.length + '</b></td><td><div class="hbar"><b>' + horas(x.min) + '</b><div class="bar"><i style="width:' + (x.min / mx * 100) + '%"></i></div></div></td><td>' + esc(pes.join(", ")) + '</td><td class="r">' + brl(x.ref) + (x.cob ? '<div class="mut">cobrado à parte ' + brl(x.cob) + "</div>" : "") + '</td><td class="r">' + (x.mensal != null ? brl(x.mensal) : '<span class="mut">—</span>') + '</td><td class="r">' + (pct == null ? '<span class="mut">—</span>' : '<b style="color:' + (pct > 100 ? "#B3261E" : "#1E6B34") + '">' + pct + "%</b>") + "</td></tr>"; }).join("") +
     '</tbody><tfoot><tr><td>Total · ' + gs.length + (gs.length === 1 ? " cliente" : " clientes") + '</td><td class="r">' + pv.length + "</td><td>" + horas(soma(pv, "minutos")) + '</td><td></td><td class="r">' + brl(soma(pv, "valorMORef") + soma(pv, "valorMatRef")) + '</td><td class="r"></td><td class="r"></td></tr></tfoot></table>' +
     '<div class="nota">A preventiva não gera cobrança na OS: a mensalidade é faturada pelo contrato na Omie. A referência é quanto essa mão de obra (e o material coberto) custaria se fosse cobrada, pela tabela de Mão de obra. Acima de 100% da mensalidade, o contrato consumiu mais do que paga. Para ver as horas de cada técnico só em preventivas, filtre o tipo “Manutenção preventiva” e use a aba Por técnico.</div></div>';
+}
+/* Retrabalho / garantia: quantas, quanto custou para a empresa (sem cobrança) e quantas foram negadas e cobradas */
+function tabelaVinc(l) {
+  var vs = l.filter(function (o) { return o.tipo === "ret" || o.tipo === "gar"; });
+  if (!vs.length) return '<div class="vazio">Nenhuma OS de retrabalho ou garantia finalizada neste mês.</div>';
+  var conf = vs.filter(function (o) { return !o.vincRes || o.vincRes.confirmado; }), neg = vs.filter(function (o) { return o.vincRes && !o.vincRes.confirmado; });
+  var ref = function (o) { return (o.valorMORef || 0) + (o.valorMatRef || 0); }, cob = function (o) { return (o.valorMO || 0) + (o.valorMat || 0); };
+  var somaF = function (ls, fn) { return ls.reduce(function (s, o) { return s + fn(o); }, 0); };
+  var nRet = vs.filter(function (o) { return o.tipo === "ret"; }).length, nGar = vs.length - nRet;
+  var h = '<div class="kpis vc-kpis"><div class="kpi dark"><span>Retrabalho e garantia no mês</span><b>' + vs.length + "</b><small>" + nRet + " retrabalho · " + nGar + " garantia</small></div>" +
+    '<div class="kpi"><span>Confirmadas · sem custo ao cliente</span><b>' + conf.length + "</b><small>" + horas(soma(conf, "minutos")) + " de técnico · " + brl(somaF(conf, ref)) + " absorvido pela empresa</small></div>" +
+    '<div class="kpi"><span>Garantia negada · cobradas</span><b>' + neg.length + "</b><small>" + brl(somaF(neg, cob)) + " cobrado do cliente</small></div>" +
+    '<div class="kpi"><span>Tempo até o problema</span><b>' + (function () { var d = vs.map(function (o) { return o.vinc && o.vinc.diasDesde; }).filter(function (x) { return x != null; }); if (!d.length) return "—"; var md = Math.round(d.reduce(function (a, b) { return a + b; }, 0) / d.length); return md + (md === 1 ? " dia" : " dias"); })() + "</b><small>média depois da finalização da OS original</small></div></div>";
+  // por causa
+  var gc = {}; vs.forEach(function (o) { var k = o.vincRes ? o.vincRes.causaTxt || "Sem causa" : "Ainda sem confirmação"; (gc[k] = gc[k] || { nome: k, conf: !o.vincRes || o.vincRes.confirmado, os: [] }).os.push(o); });
+  var cs = Object.keys(gc).map(function (k) { return gc[k]; }).sort(function (a, b) { return b.os.length - a.os.length; });
+  h += '<div class="box"><table><thead><tr><th>Causa</th><th>Resultado</th><th class="r">OS</th><th>Horas</th><th class="r">Absorvido<br>(sem cobrança)</th><th class="r">Cobrado<br>do cliente</th></tr></thead><tbody>' +
+    cs.map(function (x) { return '<tr><td><b>' + esc(x.nome) + "</b></td><td>" + (x.conf ? '<span class="tag" style="--c:var(--t-ret)">sem cobrança</span>' : '<span class="tag" style="--c:#1E5A2D">cobrada</span>') + '</td><td class="r"><b>' + x.os.length + "</b></td><td>" + horas(soma(x.os, "minutos")) + '</td><td class="r">' + (x.conf ? brl(somaF(x.os, ref)) : "—") + '</td><td class="r">' + (x.conf ? "—" : brl(somaF(x.os, cob))) + "</td></tr>"; }).join("") + "</tbody></table></div>";
+  // por técnico da OS original (só as confirmadas: falha nossa / equipamento)
+  var gt = agrupar(conf, function (o) { return o.vinc && o.vinc.origemTec ? o.vinc.origemTec.split(/\s*,\s*/) : ["Não informado"]; });
+  gt.forEach(function (x) { x.ret = x.os.filter(function (o) { return o.tipo === "ret"; }).length; x.gar = x.os.length - x.ret; x.min = soma(x.os, "minutos"); x.ref = somaF(x.os, ref); });
+  gt.sort(function (a, b) { return b.os.length - a.os.length || b.ref - a.ref; });
+  if (gt.length) h += '<div class="box"><table><thead><tr><th>Quem executou a OS original</th><th class="r">Retrabalho</th><th class="r">Garantia</th><th>Horas gastas no retorno</th><th class="r">Absorvido</th></tr></thead><tbody>' +
+    gt.map(function (x) { return '<tr><td><div class="pess"><span class="av">' + esc(ini(x.nome)) + "</span>" + esc(x.nome) + '</div></td><td class="r"><b>' + x.ret + '</b></td><td class="r">' + x.gar + "</td><td>" + horas(x.min) + '</td><td class="r">' + brl(x.ref) + "</td></tr>"; }).join("") + "</tbody></table>" +
+    '<div class="nota">Só entram as confirmadas no fechamento (falha nossa ou defeito do equipamento). Retrabalho aponta falha no serviço; garantia aponta defeito do equipamento.</div></div>';
+  // lista
+  h += '<div class="box"><table><thead><tr><th>OS</th><th>Tipo</th><th>OS original</th><th>Cliente</th><th>Problema / constatado</th><th>Resultado</th><th class="r">Tempo</th><th class="r">Valor</th></tr></thead><tbody>' +
+    vs.map(function (o) { var t = TIPOS[o.tipo]; var v = o.vinc || {}, r = o.vincRes; return "<tr><td><b>" + esc(o.num) + "</b><div class=\"mut\">" + dbr(o.fim) + '</div></td><td><span class="tag" style="--c:' + t.c + '">' + t.curto + "</span></td><td>" + (v.origemNum ? "OS " + esc(v.origemNum) : "—") + (v.diasDesde != null ? '<div class="mut">problema ' + v.diasDesde + (v.diasDesde === 1 ? " dia" : " dias") + " depois" + (v.dentroPrazo ? "" : " · fora do prazo") + "</div>" : "") + '</td><td class="cli">' + esc(o.cliente) + "</td><td>" + esc(v.problema || "") + (r && r.constatacao ? '<div class="mut">Constatado: ' + esc(r.constatacao) + "</div>" : "") + "</td><td>" + (r ? (r.confirmado ? "Confirmado · " : "Negado · ") + esc(r.causaTxt) : "—") + '</td><td class="r">' + horas(o.minutos) + '</td><td class="r">' + (r && !r.confirmado ? brl(cob(o)) + '<div class="mut">cobrado</div>' : brl(ref(o)) + '<div class="mut">absorvido</div>') + "</td></tr>"; }).join("") +
+    "</tbody></table><div class=\"nota\">Absorvido = mão de obra e material pelo preço de tabela que não foram cobrados. As horas são o tempo no cliente registrado pelo app.</div></div>";
+  return h;
 }
 function tabelaOS(l) {
   return '<div class="box"><table><thead><tr><th>OS</th><th>Finalizada</th><th>Tipo</th><th>Cliente</th><th>Equipe / técnicos</th><th>Auxiliar</th><th class="r">Tempo</th><th class="r">Mão de obra</th><th class="r">Instalação<br>(orçamento)</th></tr></thead><tbody>' +

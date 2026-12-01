@@ -164,3 +164,25 @@
 .tela-os .tst-setor input{width:18px;height:18px;margin:0;accent-color:#141414;flex:none}
 .tela-os .tst-setor small{display:block;font:500 11.5px Inter,sans-serif;color:#5A5A5A}
 .tela-os .tst-setor-on{border-color:#141414;background:#FFF6CC}
+/* Retrabalho / garantia */
+.tela-os .tipo-ret{background:#FDE2E1;color:#8E1B14;box-shadow:inset 0 0 0 1.5px #B3261E}
+.tela-os .tipo-gar{background:#E6E9FF;color:#2A2F8F;box-shadow:inset 0 0 0 1.5px #4338CA}
+.tela-os .vc-box{border:1.5px solid #E0E0DA;border-left:5px solid #B3261E;border-radius:12px;padding:12px 14px;background:#fff;margin:0 0 12px;display:flex;flex-direction:column;gap:6px}
+.tela-os .vc-fora{background:#FFF8F0}
+.tela-os .vc-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tela-os .vc-tag{font:800 10.5px Inter,sans-serif;letter-spacing:.4px;text-transform:uppercase;padding:3px 8px;border-radius:999px;background:#B3261E;color:#fff}
+.tela-os .vc-link{all:unset;cursor:pointer;font:700 13px Inter,sans-serif;color:#141414;text-decoration:underline;text-underline-offset:2px;padding:4px 0}
+.tela-os .vc-link:focus-visible{outline:2px solid #141414;outline-offset:2px}
+.tela-os .vc-res{font:700 12.5px Inter,sans-serif;background:#F1F1EC;border-radius:6px;padding:6px 8px}
+.tela-os .vc-oferta{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border:1.5px dashed #B3261E;border-radius:12px;padding:10px 12px;margin:0 0 12px;font:600 13px Inter,sans-serif;background:#FFF6F5}
+.tela-os .vc-oferta .btn-dark{min-height:42px;padding:0 14px}
+.tela-os .vc-filhos{display:flex;flex-direction:column;gap:2px}
+.tela-os .vc-tipos{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
+.tela-os .vc-tipo{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1.5px solid #CFCFC8;border-radius:10px;background:#fff;font:600 14px Inter,sans-serif}
+.tela-os .vc-tipo small{font:500 12px Inter,sans-serif;color:#5A5A5A}
+.tela-os .vc-tipo:hover{border-color:#141414}
+.tela-os .vc-tipo:focus-visible{outline:2px solid #141414;outline-offset:1px}
+.tela-os .vc-tipo-on{border-color:#141414;background:#FFF6CC}
+.tela-os .vc-prazo{margin-top:8px;font:700 12.5px Inter,sans-serif;color:#1E5A2D}
+.tela-os .vc-prazo-fora{color:#B3261E}
+.tela-os .vc-fora-ok{font-weight:600}

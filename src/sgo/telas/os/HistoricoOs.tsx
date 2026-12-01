@@ -47,6 +47,8 @@ const TIPOS: Record<string, string> = {
   manut: "Manutenção",
   monit: "Monitoramento",
   prev: "Manutenção preventiva",
+  ret: "Retrabalho",
+  gar: "Garantia",
   visita: "Visita técnica",
 };
 

@@ -22,6 +22,8 @@ export type SgoEu = {
   permissoes_nivel?: Record<string, SgoPermNivel>;
   os_transicoes?: { de: number; para: number }[];
   os_papeis?: string[];
+  /** Usuários › "Abre OS de retrabalho/garantia". */
+  abre_retrab?: boolean;
   modo_consulta?: boolean;
 };
 
