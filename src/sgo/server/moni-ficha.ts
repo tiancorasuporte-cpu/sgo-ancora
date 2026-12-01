@@ -291,6 +291,20 @@ export async function atenderMoniFicha(request: Request): Promise<Response | nul
       return json({ erro: e instanceof Error ? e.message : "Falha ao buscar contas." }, 500);
     }
   }
+  // OS em teste (Quadro de OS): só os setores da conta, para marcar o que está em teste. Qualquer usuário logado.
+  if (request.method === "GET" && rota === "/setores") {
+    try {
+      const codigo = Number(url.searchParams.get("codigo"));
+      if (!Number.isInteger(codigo) || codigo <= 0) return json({ erro: "Conta inválida." }, 400);
+      const set = await ler(
+        `SELECT S.SETOR, S.DESCRICAO, E.DESCRICAO AS EQUIP FROM ClientesSetores S LEFT JOIN Equipamentos E ON E.CODIGO = S.EQUIPAMENTO WHERE S.CLIENTE = ${codigo} ORDER BY S.SETOR`,
+      );
+      return json({ setores: set.map((s) => ({ setor: Number(s["SETOR"]), descricao: txt(s["DESCRICAO"]), equipamento: txt(s["EQUIP"]) })) });
+    } catch (e) {
+      console.error("[sgo] moni-ficha setores", e);
+      return json({ erro: e instanceof Error ? e.message : "Falha ao ler os setores no Moni." }, 500);
+    }
+  }
   // Ficha de uma conta: Admin, mon-contas, ou técnico no app de campo (setores / usuários / providências na OS).
   if (request.method === "GET" && rota === "/conta") {
     if (!ehAdminSgo(eu as never) && !eu.permissoes.includes("mon-contas") && eu.perfil !== "tecnico") {

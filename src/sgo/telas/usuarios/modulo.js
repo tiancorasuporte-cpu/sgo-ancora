@@ -185,6 +185,9 @@
                       (a.autoriza_sc
                         ? ' <span class="pf" style="background:#E3ECFF;color:#1A3E8C">Autoriza compras</span>'
                         : "") +
+                      (a.abre_retrab
+                        ? ' <span class="pf" style="background:#FFE4E1;color:#8E1B14">Abre retrabalho</span>'
+                        : "") +
                       "</td><td>" +
                       o(U(a)) +
                       '</td><td><span class="st ' +
@@ -355,6 +358,7 @@
                   vendedor: !!u.vendedor,
                   comprador: !!u.comprador,
                   autoriza_sc: !!u.autoriza_sc,
+                  abre_retrab: !!u.abre_retrab,
                   permissoes: u.permissoes || [],
                   veiculos_ids: u.veiculos_ids || [],
                 })
@@ -569,7 +573,9 @@
           (e && e.comprador ? " checked" : "") +
           '> <b>Comprador</b>&nbsp;— libera Compras e cotações (vale para qualquer perfil)</label><label class="ue-ativo"><input type="checkbox" id="ue-autsc"' +
           (e && e.autoriza_sc ? " checked" : "") +
-          '> <b>Autoriza solicitação de compra</b>&nbsp;— aprova ou recusa as solicitações pendentes em Compras</label><h3 class="ue-sec">' +
+          '> <b>Autoriza solicitação de compra</b>&nbsp;— aprova ou recusa as solicitações pendentes em Compras</label><label class="ue-ativo"><input type="checkbox" id="ue-retrab"' +
+          (e && e.abre_retrab ? " checked" : "") +
+          '> <b>Abre OS de retrabalho/garantia</b>&nbsp;— abre, a partir de uma OS finalizada ou de um ticket, uma OS sem cobrança vinculada à original</label><h3 class="ue-sec">' +
           (i ? "Senha inicial" : "Redefinir senha") +
           "</h3>" +
           (i
@@ -835,6 +841,7 @@
                 vendedor: !!(u.querySelector("#ue-vend") && u.querySelector("#ue-vend").checked),
                 comprador: !!(u.querySelector("#ue-comp") && u.querySelector("#ue-comp").checked),
                 autoriza_sc: !!(u.querySelector("#ue-autsc") && u.querySelector("#ue-autsc").checked),
+                abre_retrab: !!(u.querySelector("#ue-retrab") && u.querySelector("#ue-retrab").checked),
                 veiculos_ids: Array.prototype.slice
                   .call(u.querySelectorAll("[data-veic]:checked"))
                   .map(function (b) {

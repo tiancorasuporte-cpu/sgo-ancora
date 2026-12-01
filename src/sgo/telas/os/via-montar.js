@@ -20,6 +20,7 @@ if (typeof window !== "undefined") {
   function durTxt(min) { min = Math.max(0, Math.round(min || 0)); var h = Math.floor(min / 60), m = min % 60; return h ? h + " h" + (m ? " " + p2(m) + " min" : "") : m + " min"; }
   function qtdTxt(q) { var s = String(q == null ? "" : q).trim(); return s.replace(/x$/i, ""); }
   function tipoTxt(c) {
+    if (c.tipo === "ret" || c.tipo === "gar") return (c.tipo === "ret" ? "Retrabalho" : "Garantia") + (c.vinculo && c.vinculo.origemNum ? " da OS " + c.vinculo.origemNum : "") + (c.sub ? " · " + c.sub : "");
     if (c.tipo === "prev") return "Manutenção preventiva" + (c.sub ? " · " + c.sub : "");
     if (c.tipo === "manut") return "Manutenção" + (c.sub ? " · " + c.sub : "");
     if (c.tipo === "monit") return "Monitoramento" + (c.sub ? " · " + c.sub : "");

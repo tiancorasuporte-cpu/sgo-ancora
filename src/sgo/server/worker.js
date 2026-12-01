@@ -90,7 +90,7 @@ async function usuarioDaSessao(request, env) {
   const id = await sha256(token);
   const agora = Date.now();
   const u = await env.DB.prepare(
-    `SELECT u.id, u.login, u.nome, u.email, u.setor_id, u.perfil, u.equipe, u.vendedor, u.comprador, u.autoriza_sc, s.nome AS setor_nome, ss.ultimo_uso
+    `SELECT u.id, u.login, u.nome, u.email, u.setor_id, u.perfil, u.equipe, u.vendedor, u.comprador, u.autoriza_sc, u.abre_retrab, s.nome AS setor_nome, ss.ultimo_uso
        FROM sessoes ss JOIN usuarios u ON u.id = ss.usuario_id LEFT JOIN setores s ON s.id = u.setor_id
       WHERE ss.id = ? AND ss.expira_em > ? AND u.ativo = 1`
   ).bind(id, agora).first();
@@ -101,6 +101,7 @@ async function usuarioDaSessao(request, env) {
   u.vendedor = !!u.vendedor;
   u.comprador = !!u.comprador;
   u.autoriza_sc = !!u.autoriza_sc;
+  u.abre_retrab = !!u.abre_retrab;
   const perm = await carregarPermissoesUsuario(env, u);
   u.permissoes = perm.ids;
   u.permissoes_nivel = perm.nivel;
@@ -321,7 +322,7 @@ function validarSenha(s) {
 var PERFIS = { superadmin: "Super Admin", administrador: "Administrador", usuario: "Usu\xE1rio", tecnico: "T\xE9cnico" };
 async function carregar(env) {
   const [us, setores, itens] = await env.DB.batch([
-    env.DB.prepare(`SELECT id, login, nome, email, setor_id, perfil, equipe, ativo, ultimo_acesso, bloqueado_ate, vendedor, comprador, autoriza_sc
+    env.DB.prepare(`SELECT id, login, nome, email, setor_id, perfil, equipe, ativo, ultimo_acesso, bloqueado_ate, vendedor, comprador, autoriza_sc, abre_retrab
                       FROM usuarios ORDER BY perfil = 'superadmin' DESC, nome COLLATE NOCASE`),
     env.DB.prepare("SELECT id, nome FROM setores WHERE ativo = 1 ORDER BY nome"),
     env.DB.prepare("SELECT id, grupo, titulo, ordem, pai, destino FROM menu_itens WHERE ativo = 1 ORDER BY ordem")
@@ -395,6 +396,7 @@ async function carregar(env) {
         vendedor: !!u.vendedor,
         comprador: !!u.comprador,
         autoriza_sc: !!u.autoriza_sc,
+        abre_retrab: !!u.abre_retrab,
         veiculos_ids: porUser.get(u.id) || [],
         setores_ids,
         permissoes: detalhe.map((x) => x.id),
@@ -475,6 +477,7 @@ function limpar(d) {
     vendedor: d.vendedor ? 1 : 0,
     comprador: d.comprador ? 1 : 0,
     autoriza_sc: d.autoriza_sc ? 1 : 0,
+    abre_retrab: d.abre_retrab ? 1 : 0,
     veiculos_ids,
     senha: d.senha ? String(d.senha) : "",
     permissoes_detalhe: limparPermissoesEntrada(d.permissoes_detalhe || d.permissoes),
@@ -619,8 +622,8 @@ async function rotaUsuarios(request, env, url, eu) {
     const salt = aleatorio(16);
     enriquecerPermissoesFlags(v);
     const r = await env.DB.prepare(
-      "INSERT INTO usuarios (login, nome, email, setor_id, perfil, equipe, ativo, vendedor, comprador, autoriza_sc, senha_hash, senha_salt, senha_iter) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,100000)"
-    ).bind(v.login, v.nome, v.email, v.setor_id, v.perfil, v.equipe, v.ativo, v.vendedor, v.comprador, v.autoriza_sc, await hashSenha(v.senha, salt), salt).run();
+      "INSERT INTO usuarios (login, nome, email, setor_id, perfil, equipe, ativo, vendedor, comprador, autoriza_sc, abre_retrab, senha_hash, senha_salt, senha_iter) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,100000)"
+    ).bind(v.login, v.nome, v.email, v.setor_id, v.perfil, v.equipe, v.ativo, v.vendedor, v.comprador, v.autoriza_sc, v.abre_retrab, await hashSenha(v.senha, salt), salt).run();
     const novo = r.meta.last_row_id;
     await gravarPermissoes(env, novo, v.perfil === "tecnico" ? [] : v.permissoes_detalhe);
     await gravarSetoresUsuario(env, novo, v.setores_ids, v.setor_id);
@@ -639,8 +642,8 @@ async function rotaUsuarios(request, env, url, eu) {
     if (erro) return json({ erro }, 400);
     enriquecerPermissoesFlags(v);
     const ops = [env.DB.prepare(
-      "UPDATE usuarios SET login = ?, nome = ?, email = ?, setor_id = ?, perfil = ?, equipe = ?, ativo = ?, vendedor = ?, comprador = ?, autoriza_sc = ?, atualizado_em = datetime('now') WHERE id = ?"
-    ).bind(v.login, v.nome, v.email, v.setor_id, v.perfil, v.equipe, v.ativo, v.vendedor, v.comprador, v.autoriza_sc, id)];
+      "UPDATE usuarios SET login = ?, nome = ?, email = ?, setor_id = ?, perfil = ?, equipe = ?, ativo = ?, vendedor = ?, comprador = ?, autoriza_sc = ?, abre_retrab = ?, atualizado_em = datetime('now') WHERE id = ?"
+    ).bind(v.login, v.nome, v.email, v.setor_id, v.perfil, v.equipe, v.ativo, v.vendedor, v.comprador, v.autoriza_sc, v.abre_retrab, id)];
     if (v.senha) {
       const salt = aleatorio(16);
       ops.push(env.DB.prepare("UPDATE usuarios SET senha_hash = ?, senha_salt = ?, senha_iter = 100000, tentativas = 0, bloqueado_ate = 0 WHERE id = ?").bind(await hashSenha(v.senha, salt), salt, id));
@@ -841,6 +844,8 @@ function resumoHistorico(d, row) {
     tipo: txt(d.tipo, 40),
     sub: txt(d.sub, 80),
     agenda: txt(d.agenda, 80),
+    finDate: txt(d.finDate, 10),
+    executou: txt(d.fech && Array.isArray(d.fech.pessoas) ? d.fech.pessoas.join(", ") : "", 200),
     quando: Number(row.atualizado_em) || 0
   };
 }
@@ -5924,8 +5929,11 @@ async function relatoriosOsRotas(request, env, url, u) {
       mo: f ? (f.mo || []).map((x) => x.qtd + " × " + x.descricao).join(" + ") : "",
       valorAux: f ? Math.round((f.mo || []).filter((x) => /aux/i.test(String(x.categoria || "") + " " + String(x.descricao || ""))).reduce((t, x) => t + (Number(x.qtd) || 0) * (Number(x.preco) || 0), 0) * 100) / 100 : 0, fechado: !!f, fechadoPor: f ? f.por || "" : "",
       orcId: orc, orcNum: orc ? (c.orcamento.num || c.orc || "") : (c.orc || ""), valorOrc: 0, mensal: 0, nItens: (c.itens || []).length,
-      coberto: !!(f && f.cobertura), valorMORef: f && f.cobertura ? Number(f.cobertura.valorMORef) || 0 : 0, valorMatRef: f && f.cobertura ? Number(f.cobertura.valorMatRef) || 0 : 0,
-      prevId: (c.preventiva && c.preventiva.id) || (f && f.cobertura && f.cobertura.preventivaId) || null, prevAlvo: c.preventiva && c.preventiva.alvo ? c.preventiva.alvo.rot : ""
+      coberto: !!(f && f.cobertura && (!f.cobertura.tipo || f.cobertura.tipo === "preventiva")), valorMORef: f && f.cobertura ? Number(f.cobertura.valorMORef) || 0 : 0, valorMatRef: f && f.cobertura ? Number(f.cobertura.valorMatRef) || 0 : 0,
+      prevId: (c.preventiva && c.preventiva.id) || (f && f.cobertura && f.cobertura.preventivaId) || null, prevAlvo: c.preventiva && c.preventiva.alvo ? c.preventiva.alvo.rot : "",
+      valorMat: f ? Number(f.valorMat) || 0 : 0,
+      vinc: c.vinculo ? { origemNum: c.vinculo.origemNum || "", origemTec: c.vinculo.origemTec || "", origemEquipe: c.vinculo.origemEquipe || "", diasDesde: c.vinculo.diasDesde == null ? null : Number(c.vinculo.diasDesde), dentroPrazo: c.vinculo.dentroPrazo !== false, problema: c.vinculo.problema || "" } : null,
+      vincRes: f && f.vinculo ? { confirmado: !!f.vinculo.confirmado, causa: f.vinculo.causa || "", causaTxt: f.vinculo.causaTxt || "", constatacao: f.vinculo.constatacao || "" } : null
     });
   }
   // Contratos de manutenção preventiva (mensalidade da Omie), para comparar com o tempo gasto
@@ -6253,6 +6261,7 @@ var worker_default = {
         permissoes_nivel: u.permissoes_nivel || {},
         os_transicoes: u.os_transicoes || [],
         os_papeis: papeisOsDoUsuario(u),
+        abre_retrab: !!u.abre_retrab,
         modo_consulta: false,
       }, 200, extra);
     }
