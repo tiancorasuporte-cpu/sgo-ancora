@@ -221,6 +221,44 @@ export function montar(__EU) {
     var e = u.split("-");
     return e[2] + "/" + e[1];
   }
+  /* OS em teste (coluna 7.1): a OS continua na etapa Executado (6) com u.teste = {desde, ate, dias, motivo, por, quando} */
+  function diasEntre(de, ate) {
+    return Math.round((parseIso(ate) - parseIso(de)) / 864e5);
+  }
+  function moniTesteTxt(t) {
+    if (!t || !t.conta) return "";
+    var s = (t.setores || []).map(function (x) {
+      return "setor " + x.setor + (x.descricao ? " (" + x.descricao + ")" : "");
+    });
+    return "Conta " + t.conta + (t.particao ? "-" + t.particao : "") + (s.length ? " \xB7 " + s.join(", ") : " \xB7 todos os setores");
+  }
+  function testeInfo(u) {
+    var t = u && u.stage === 6 ? u.teste : null;
+    if (!t || !t.ate) return null;
+    var hoje = isoOf(TODAY),
+      total = Math.max(1, diasEntre(t.desde || hoje, t.ate)),
+      falta = diasEntre(hoje, t.ate),
+      frac = Math.min(1, Math.max(0, (total - falta) / total)),
+      nivel = falta < 0 ? "venc" : falta <= 2 || frac >= 0.8 ? "red" : frac >= 0.5 ? "warn" : "ok",
+      label =
+        falta < 0
+          ? "Prazo vencido h\xE1 " + -falta + (falta === -1 ? " dia" : " dias")
+          : falta === 0
+            ? "Teste termina hoje"
+            : "Faltam " + falta + (falta === 1 ? " dia" : " dias") + " \xB7 at\xE9 " + dm(t.ate);
+    return {
+      ate: t.ate,
+      desde: t.desde || hoje,
+      falta: falta,
+      frac: frac,
+      nivel: nivel,
+      label: label,
+      motivo: t.motivo || "",
+      moniTxt: moniTesteTxt(t.moni),
+      por: t.por || "",
+      cor: falta < 0 ? "#8E1B14" : "hsl(" + Math.round(120 * (1 - frac)) + ",65%,38%)",
+    };
+  }
   function agLabel(u) {
     return u.agDate ? dm(u.agDate) + " \xB7 " + (u.hora || u.periodo) : u.agenda || "A agendar";
   }
@@ -336,6 +374,7 @@ export function montar(__EU) {
           openId: null,
           toast: null,
           ret: null,
+          testeM: null,
           sched: null,
           exec: null,
           tab:
@@ -382,11 +421,197 @@ export function montar(__EU) {
         }),
       });
     }
+    podeTeste(c) {
+      return !!c && c.stage === 6 && !c.pending && (this.isAdmin() || podeMoverOsCliente(6, LAST, this.state.role));
+    }
+    abrirTeste(id, modo) {
+      var c = this.find(id);
+      if (!c) return;
+      if (this.soConsulta && this.soConsulta()) {
+        this.avisoConsulta();
+        return;
+      }
+      if (c.stage !== 6) {
+        this.showToast("err", "S\xF3 OS na etapa “Executado” podem ir para teste.");
+        return;
+      }
+      if (!this.podeTeste(c)) {
+        this.showToast("err", "Seu setor n\xE3o pode colocar a OS " + c.num + " em teste.");
+        return;
+      }
+      var t = c.teste || {},
+        dias = 7;
+      this.setState({
+        testeM: {
+          id: id,
+          modo: modo || "novo",
+          dias: String(dias),
+          ate: isoOf(addDays(modo === "prorrogar" && t.ate && t.ate > isoOf(TODAY) ? parseIso(t.ate) : TODAY, dias)),
+          motivo: modo === "prorrogar" ? t.motivo || "" : "",
+          err: "",
+          moni: c.moni && c.moni.conta ? this.moniTesteInicial(c) : null,
+        },
+      });
+      if (c.moni && c.moni.conta) this.carregarMoniTeste(id);
+    }
+    /* Cliente monitorado: conta e setores do Moni que estão em teste */
+    moniTesteInicial(c) {
+      var tm = c.teste && c.teste.moni,
+        base = Object.assign({}, c.moni),
+        contas = [base];
+      if (tm && tm.codigo && tm.codigo !== base.codigo) contas.push(tm);
+      return {
+        contas: contas,
+        codigo: tm && tm.codigo ? tm.codigo : base.codigo,
+        setores: [],
+        sel: tm && Array.isArray(tm.setores) ? tm.setores.map(function (s) { return s.setor; }) : [],
+        carregando: !0,
+        erro: "",
+      };
+    }
+    moniFetch(url) {
+      return fetch(url, { credentials: "same-origin", headers: { "x-sgo": "1" } }).then(function (r) {
+        return r.json().then(function (d) {
+          if (!r.ok) throw new Error((d && d.erro) || "Falha ao ler o Moni.");
+          return d;
+        });
+      });
+    }
+    setMoniTeste(id, p) {
+      var m = this.state.testeM;
+      if (!m || m.id !== id || !m.moni) return;
+      this.setState({ testeM: Object.assign({}, m, { moni: Object.assign({}, m.moni, p) }) });
+    }
+    carregarMoniTeste(id) {
+      var e = this,
+        c = this.find(id);
+      if (!c) return;
+      this.moniFetch("/api/moni-ficha/do-cliente?nome=" + encodeURIComponent(c.cliente || ""))
+        .then(function (d) {
+          var m = e.state.testeM;
+          if (!m || m.id !== id || !m.moni) return;
+          var contas = m.moni.contas.slice();
+          (d.itens || []).forEach(function (x) {
+            if (!contas.some(function (k) { return k.codigo === x.codigo; })) contas.push(x);
+          });
+          e.setMoniTeste(id, { contas: contas });
+        })
+        .catch(function () {});
+      this.carregarSetoresTeste(id, (this.state.testeM.moni || {}).codigo);
+    }
+    carregarSetoresTeste(id, codigo) {
+      var e = this;
+      if (!codigo) return this.setMoniTeste(id, { carregando: !1, setores: [] });
+      this.setMoniTeste(id, { carregando: !0, erro: "" });
+      this.moniFetch("/api/moni-ficha/setores?codigo=" + encodeURIComponent(codigo))
+        .then(function (d) {
+          var m = e.state.testeM;
+          if (!m || m.id !== id || !m.moni || m.moni.codigo !== codigo) return;
+          e.setMoniTeste(id, { carregando: !1, setores: d.setores || [] });
+        })
+        .catch(function (x) {
+          e.setMoniTeste(id, { carregando: !1, setores: [], erro: x.message || "Falha ao ler os setores no Moni." });
+        });
+    }
+    escolherContaTeste(codigo) {
+      var m = this.state.testeM;
+      if (!m || !m.moni) return;
+      codigo = Number(codigo);
+      this.setMoniTeste(m.id, { codigo: codigo, sel: [], setores: [] });
+      this.carregarSetoresTeste(m.id, codigo);
+    }
+    marcarSetorTeste(setor) {
+      var m = this.state.testeM;
+      if (!m || !m.moni) return;
+      var sel = m.moni.sel.indexOf(setor) >= 0
+        ? m.moni.sel.filter(function (s) { return s !== setor; })
+        : m.moni.sel.concat([setor]).sort(function (a, b) { return a - b; });
+      this.setMoniTeste(m.id, { sel: sel });
+    }
+    setTesteM(p) {
+      var m = Object.assign({}, this.state.testeM, p, { err: "" }),
+        c = this.find(m.id),
+        base = m.modo === "prorrogar" && c && c.teste && c.teste.ate && c.teste.ate > isoOf(TODAY) ? parseIso(c.teste.ate) : TODAY;
+      if ("dias" in p) {
+        var n = parseInt(p.dias, 10);
+        if (n > 0) m.ate = isoOf(addDays(base, n));
+      } else if ("ate" in p && p.ate) {
+        var d = diasEntre(isoOf(base), p.ate);
+        m.dias = d > 0 ? String(d) : "";
+      }
+      this.setState({ testeM: m });
+    }
+    salvarTeste() {
+      var m = this.state.testeM,
+        c = m && this.find(m.id),
+        role = this.state.role;
+      if (!c) return this.setState({ testeM: null });
+      var motivo = String(m.motivo || "").trim();
+      if (!m.ate || m.ate <= isoOf(TODAY))
+        return this.setState({ testeM: Object.assign({}, m, { err: "Informe um prazo final depois de hoje." }) });
+      if (motivo.length < 5)
+        return this.setState({
+          testeM: Object.assign({}, m, { err: "Descreva o motivo do teste: o que vai ser observado no cliente." }),
+        });
+      var prorroga = m.modo === "prorrogar" && c.teste,
+        txt = prorroga
+          ? "Teste prorrogado at\xE9 " + dm(m.ate) + (motivo !== (c.teste.motivo || "") ? " \xB7 " + motivo : "")
+          : "Executado → OS em teste at\xE9 " + dm(m.ate) + " (" + diasEntre(isoOf(TODAY), m.ate) + " dias) \xB7 " + motivo,
+        mm = m.moni,
+        conta = mm && mm.contas.find(function (k) { return k.codigo === mm.codigo; }),
+        tmOld = c.teste && c.teste.moni,
+        moniT = conta
+          ? {
+              empresa: conta.empresa,
+              empresaNome: conta.empresaNome || "",
+              codigo: conta.codigo,
+              conta: conta.conta,
+              particao: conta.particao || null,
+              nome: conta.nome || "",
+              setores: mm.sel.map(function (n) {
+                var s = mm.setores.find(function (x) { return x.setor === n; }) ||
+                  (tmOld && tmOld.codigo === conta.codigo && (tmOld.setores || []).find(function (x) { return x.setor === n; }));
+                return { setor: n, descricao: (s && s.descricao) || "" };
+              }),
+            }
+          : null,
+        teste = {
+          desde: prorroga ? c.teste.desde || isoOf(TODAY) : isoOf(TODAY),
+          ate: m.ate,
+          motivo: motivo,
+          por: EU && EU.nome ? EU.nome : role,
+          quando: nowLabel(),
+          moni: moniT,
+        };
+      if (moniT) txt += " \xB7 " + moniTesteTxt(moniT);
+      this.patch(c.id, function (o) {
+        return Object.assign({}, o, { teste: teste, hist: o.hist.concat([h(nowLabel(), role, txt)]) });
+      });
+      this.setState({ testeM: null });
+      this.showToast("ok", "OS " + c.num + (prorroga ? " com teste prorrogado at\xE9 " : " em teste at\xE9 ") + dm(m.ate) + ".");
+    }
+    tirarTeste(id) {
+      var c = this.find(id),
+        role = this.state.role;
+      if (!c || !c.teste) return;
+      if (!this.podeTeste(c)) {
+        this.showToast("err", "Seu setor n\xE3o pode mexer no teste da OS " + c.num + ".");
+        return;
+      }
+      this.patch(id, function (o) {
+        return Object.assign({}, o, {
+          teste: null,
+          hist: o.hist.concat([h(nowLabel(), role, "OS em teste → Executado (teste encerrado sem finalizar)")]),
+        });
+      });
+      this.showToast("ok", "OS " + c.num + " voltou para “Executado”.");
+    }
     applyMove(e, a, o, r, s, d) {
       var c = e.stage,
         m = e.itens,
         l = Object.assign({}, e, { stage: a, itens: m, pending: null }, s || {});
       (a !== 5 && (l.pausa = null),
+        a !== 6 && e.teste && ((l.testeFeito = Object.assign({}, e.teste, { saiu: isoOf(TODAY) })), (l.teste = null)),
         a < 4 && c >= 4 && ((l.agenda = "A reagendar"), (l.agDate = null), (l.hora = null)),
         a < 4 &&
           c >= 4 &&
@@ -1712,10 +1937,14 @@ export function montar(__EU) {
           e.stage < LAST &&
           e.stage !== 2 &&
           podeMoverOsCliente(e.stage, proximo, o),
-        T;
+        T,
+        tst = testeInfo(e),
+        podeT = !I && e.stage === 6 && a.podeTeste(e);
       return (
         I
           ? (T = "Travado")
+          : tst
+            ? (T = "Em teste")
           : e.stage === LAST
             ? (T = "No faturamento")
             : q
@@ -1731,6 +1960,27 @@ export function montar(__EU) {
                       : (T = "Com " + z),
         Object.assign({}, e, {
           agenda: agLabel(e),
+          emTeste: !!tst,
+          testeLabel: tst ? tst.label : "",
+          testeMotivo: tst ? tst.motivo : "",
+          testeMoni: tst ? tst.moniTxt : "",
+          testeCor: tst ? tst.cor : "",
+          testePct: tst ? Math.round(tst.frac * 100) : 0,
+          testeNivel: tst ? tst.nivel : "",
+          testeAte: tst ? tst.ate : "",
+          testeDesde: tst ? tst.desde : "",
+          testePor: tst ? tst.por : "",
+          canTeste: podeT && !tst,
+          canTesteEdit: podeT && !!tst,
+          colocarTeste: function () {
+            a.abrirTeste(e.id, "novo");
+          },
+          prorrogarTeste: function () {
+            a.abrirTeste(e.id, "prorrogar");
+          },
+          tirarTeste: function () {
+            a.tirarTeste(e.id);
+          },
           hasExtras: e.itens.some(function (S) {
             return S.st === "extra";
           }),
@@ -1806,6 +2056,7 @@ export function montar(__EU) {
           cls:
             "card" +
             (e.stage === LAST ? " card-done" : "") +
+            (tst ? " card-teste card-teste-" + tst.nivel : "") +
             (I
               ? " card-pending"
               : q
@@ -1840,7 +2091,9 @@ export function montar(__EU) {
                       ? e.tipo === "visita"
                         ? "Concluir visita"
                         : "Conferir e concluir"
-                      : "Avan\xE7ar",
+                      : e.stage === 6
+                        ? "Finalizar"
+                        : "Avan\xE7ar",
           nextName:
             e.stage === 1 && !c && !l
               ? STAGES[3].name
@@ -2273,6 +2526,70 @@ export function montar(__EU) {
             (t.empty = !0),
             (t.hasMore = !1)));
       })();
+      /* Coluna 7.1 · OS em teste: sai da coluna Executado, ordenada pelo prazo mais próximo */
+      (function () {
+        var ex = l[6],
+          todos = ex.cards,
+          normais = todos.filter(function (k) {
+            return !k.emTeste;
+          }),
+          teste = todos
+            .filter(function (k) {
+              return k.emTeste;
+            })
+            .sort(function (k, j) {
+              return k.testeAte < j.testeAte ? -1 : k.testeAte > j.testeAte ? 1 : 0;
+            }),
+          venc = teste.filter(function (k) {
+            return k.testeNivel === "venc";
+          }).length,
+          dropEx = ex.onDrop;
+        ex.cards = normais;
+        ex.count = normais.length;
+        ex.empty = normais.length === 0;
+        ex.lanes = [{ hasTitle: !1, cards: normais, emptyLane: !1 }];
+        ex.onDrop = function (g) {
+          g.preventDefault();
+          var C = e.dragId,
+            k = C && e.find(C);
+          if (k && k.stage === 6 && k.teste) {
+            e.dragId = null;
+            e.setState({ over: null });
+            e.tirarTeste(C);
+            return;
+          }
+          dropEx(g);
+        };
+        var p = e.state.over === "teste";
+        l.splice(7, 0, {
+          step: "7.1",
+          name: "OS em teste",
+          hint:
+            "Instalada no cliente em per\xEDodo de observa\xE7\xE3o. O prazo mais pr\xF3ximo do fim fica em cima." +
+            (venc ? " " + venc + " com prazo vencido." : ""),
+          moverLabel: "Ao fim do teste: Finalizar ou prorrogar",
+          count: teste.length,
+          cards: teste,
+          empty: teste.length === 0,
+          hasMore: !1,
+          lanes: [{ hasTitle: !1, cards: teste, emptyLane: !1 }],
+          _fin: !1,
+          cls: "col col-teste" + (p ? " col-over" : ""),
+          onDragOver: function (g) {
+            (g.preventDefault(), e.state.over !== "teste" && e.setState({ over: "teste" }));
+          },
+          onDrop: function (g) {
+            g.preventDefault();
+            var C = e.dragId;
+            e.dragId = null;
+            e.setState({ over: null });
+            if (!C) return;
+            var k = e.find(C);
+            if (k && k.stage === 6 && k.teste) return;
+            e.abrirTeste(C, "novo");
+          },
+        });
+      })();
       var papeisUi = EU_ADMIN ? ROLES : papeisDoUsuario(),
         v = papeisUi.map(function (t) {
           return {
@@ -2319,7 +2636,7 @@ export function montar(__EU) {
           I = STAGES[n.stage].mover,
           q = n.pending;
         M = Object.assign({}, z, {
-          stageName: STAGES[n.stage].name,
+          stageName: STAGES[n.stage].name + (z.emTeste ? " \xB7 OS em teste" : ""),
           tipoFull: tipoLabel(n),
           obsVal:
             e.state.obsEdit && e.state.obsEdit.id === n.id ? e.state.obsEdit.text : n.obs || "",
@@ -3470,6 +3787,81 @@ export function montar(__EU) {
         marcarCheck: function (ck, item, res, obs) {
           e.marcarCheck(n.id, ck, item, res, obs);
         },
+        hasTesteM: !!this.state.testeM,
+        testeM: (function () {
+          var m = e.state.testeM,
+            c = m && e.find(m.id);
+          if (!m || !c) return {};
+          var pr = m.modo === "prorrogar";
+          return Object.assign({}, m, {
+            num: c.num,
+            cliente: c.cliente,
+            title: pr ? "Prorrogar teste" : "Colocar OS em teste",
+            atual: pr && c.teste ? "Hoje o teste vai at\xE9 " + dm(c.teste.ate) + "." : "",
+            hasErr: !!m.err,
+            minAte: isoOf(addDays(TODAY, 1)),
+            atalhos: [7, 15, 30].map(function (n) {
+              return {
+                label: n + " dias",
+                on: String(n) === String(m.dias),
+                pick: function () {
+                  e.setTesteM({ dias: String(n) });
+                },
+              };
+            }),
+            ateLabel: m.ate ? "Termina em " + m.ate.split("-").reverse().join("/") : "",
+            hasMoni: !!m.moni,
+            moniV: m.moni
+              ? {
+                  codigo: String(m.moni.codigo || ""),
+                  contas: m.moni.contas.map(function (k) {
+                    return {
+                      v: String(k.codigo),
+                      label:
+                        "Conta " + k.conta + (k.particao ? "-" + k.particao : "") + " \xB7 " + (k.nome || "") +
+                        (k.empresaNome ? " \xB7 " + k.empresaNome : ""),
+                    };
+                  }),
+                  carregando: !!m.moni.carregando,
+                  erro: m.moni.erro || "",
+                  vazio: !m.moni.carregando && !m.moni.erro && !m.moni.setores.length,
+                  setores: m.moni.setores.map(function (x) {
+                    var on = m.moni.sel.indexOf(x.setor) >= 0;
+                    return {
+                      id: "tst-set-" + x.setor,
+                      label: "Setor " + x.setor + (x.descricao ? " \xB7 " + x.descricao : ""),
+                      equip: x.equipamento || "",
+                      on: on,
+                      toggle: function () {
+                        e.marcarSetorTeste(x.setor);
+                      },
+                    };
+                  }),
+                  resumo: m.moni.sel.length
+                    ? m.moni.sel.length + (m.moni.sel.length === 1 ? " setor marcado" : " setores marcados")
+                    : "Nenhum setor marcado \xB7 vale para a conta toda",
+                  onConta: function (g) {
+                    e.escolherContaTeste(g.target.value);
+                  },
+                }
+              : {},
+            onDias: function (g) {
+              e.setTesteM({ dias: g.target.value });
+            },
+            onAte: function (g) {
+              e.setTesteM({ ate: g.target.value });
+            },
+            onMotivo: function (g) {
+              e.setState({ testeM: Object.assign({}, e.state.testeM, { motivo: g.target.value, err: "" }) });
+            },
+            salvar: function () {
+              e.salvarTeste();
+            },
+            fechar: function () {
+              e.setState({ testeM: null });
+            },
+          });
+        })(),
         hasRet: !!T,
         ret: T || {},
         closeRet: function () {

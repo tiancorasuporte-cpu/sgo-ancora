@@ -434,6 +434,26 @@ export function QuadroOsView({ v }: { v: any }) {
                                               {t((s(_card7?.["cidade"]) + " · " + s(_card7?.["servico"])))}
                                             </span>
                                           </button>
+                                          {E(_card7?.["emTeste"]) ? (
+                                            <div className={"tst-box tst-" + s(_card7?.["testeNivel"])}>
+                                              <div className={"tst-top"}>
+                                                <span className={"tst-tag"}>{"Em teste"}</span>
+                                                <span className={"tst-prazo"} style={{ color: s(_card7?.["testeCor"]) }}>{t(_card7?.["testeLabel"])}</span>
+                                              </div>
+                                              <div className={"tst-bar"} role={"progressbar"} aria-label={"Tempo de teste decorrido"} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Number(_card7?.["testePct"]) || 0}>
+                                                <span style={{ width: (Number(_card7?.["testePct"]) || 0) + "%", background: s(_card7?.["testeCor"]) }} />
+                                              </div>
+                                              <div className={"tst-motivo"}>
+                                                <b>{"Observando: "}</b>
+                                                {t(_card7?.["testeMotivo"])}
+                                              </div>
+                                              {_card7?.["testeMoni"] ? (
+                                                <div className={"tst-moni"}>
+                                                  {t(_card7?.["testeMoni"])}
+                                                </div>
+                                              ) : null}
+                                            </div>
+                                          ) : null}
                                           <div className={"z1l"}>
                                             <span className={a(_card7?.["matCls"])}>
                                               <svg aria-hidden={"true"} width={"13"} height={"13"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"2"} strokeLinejoin={"round"}>
@@ -528,6 +548,16 @@ export function QuadroOsView({ v }: { v: any }) {
                                                   </svg>
                                                 </button>
                                               </>
+                                            ) : null}
+                                            {E(_card7?.["canTeste"]) ? (
+                                              <button className={"btn-ghost tst-btn"} onClick={fn(_card7?.["colocarTeste"])} aria-label={a("Colocar a OS " + s(_card7?.["num"]) + " em teste")}>
+                                                {"Em teste"}
+                                              </button>
+                                            ) : null}
+                                            {E(_card7?.["canTesteEdit"]) ? (
+                                              <button className={"btn-ghost tst-btn"} onClick={fn(_card7?.["prorrogarTeste"])} aria-label={a("Prorrogar o teste da OS " + s(_card7?.["num"]))}>
+                                                {"Prorrogar"}
+                                              </button>
                                             ) : null}
                                             {E(_card7?.["adminPending"]) ? (
                                               <>
@@ -982,6 +1012,49 @@ export function QuadroOsView({ v }: { v: any }) {
                       </div>
                     </>
                   ) : null}
+                  {E(v["open"]?.["emTeste"]) ? (
+                    <div className={"tst-box tst-det tst-" + s(v["open"]?.["testeNivel"])}>
+                      <div className={"tst-top"}>
+                        <span className={"tst-tag"}>{"OS em teste"}</span>
+                        <span className={"tst-prazo"} style={{ color: s(v["open"]?.["testeCor"]) }}>{t(v["open"]?.["testeLabel"])}</span>
+                      </div>
+                      <div className={"tst-bar"} aria-hidden={"true"}>
+                        <span style={{ width: (Number(v["open"]?.["testePct"]) || 0) + "%", background: s(v["open"]?.["testeCor"]) }} />
+                      </div>
+                      <div className={"tst-motivo"}>
+                        <b>{"O que está sendo observado: "}</b>
+                        {t(v["open"]?.["testeMotivo"])}
+                      </div>
+                      {v["open"]?.["testeMoni"] ? (
+                        <div className={"tst-moni"}>
+                          {t(v["open"]?.["testeMoni"])}
+                        </div>
+                      ) : null}
+                      <div className={"tst-meta"}>
+                        {t("De " + s(v["open"]?.["testeDesde"]).split("-").reverse().join("/") + " até " + s(v["open"]?.["testeAte"]).split("-").reverse().join("/") + (v["open"]?.["testePor"] ? " · por " + s(v["open"]?.["testePor"]) : ""))}
+                      </div>
+                      {E(v["open"]?.["canTesteEdit"]) ? (
+                        <div className={"tst-acoes"}>
+                          <button type={"button"} className={"btn-ghost"} onClick={fn(v["open"]?.["tirarTeste"])}>
+                            {"Tirar do teste"}
+                          </button>
+                          <button type={"button"} className={"btn-ghost"} onClick={fn(v["open"]?.["prorrogarTeste"])}>
+                            {"Prorrogar"}
+                          </button>
+                          <button type={"button"} className={"btn-dark"} onClick={fn(v["open"]?.["advance"])}>
+                            {"Finalizar OS"}
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : E(v["open"]?.["canTeste"]) ? (
+                    <div className={"tst-oferta"}>
+                      <span>{"Serviço executado. Vai ficar um período em observação no cliente?"}</span>
+                      <button type={"button"} className={"btn-ghost"} onClick={fn(v["open"]?.["colocarTeste"])}>
+                        {"Colocar em teste"}
+                      </button>
+                    </div>
+                  ) : null}
                   <div className={"z32"}>
                     <div className={"z33"}>
                       <span className={"flabel"}>
@@ -1341,6 +1414,109 @@ export function QuadroOsView({ v }: { v: any }) {
               </aside>
             </div>
           </>
+        ) : null}
+        {E(v["hasTesteM"]) ? (
+          <div className={"z3x"}>
+            <div role={"dialog"} aria-modal={"true"} aria-label={a(s(v["testeM"]?.["title"]) + " · OS " + s(v["testeM"]?.["num"]))} className={"z3y"}>
+              <div className={"z3z"}>
+                <div className={"z2w"}>
+                  <span className={"z40"}>{t("OS " + s(v["testeM"]?.["num"]))}</span>
+                  <span className={"z41"}>{t(v["testeM"]?.["title"])}</span>
+                </div>
+                <button className={"x-btn z2m"} onClick={fn(v["testeM"]?.["fechar"])} aria-label={"Cancelar"}>
+                  <svg aria-hidden={"true"} width={"20"} height={"20"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"2"} strokeLinecap={"round"}>
+                    <path d={"M6 6l12 12M18 6L6 18"} />
+                  </svg>
+                </button>
+              </div>
+              <div className={"z42"}>
+                <div className={"z43"}>
+                  {t(s(v["testeM"]?.["cliente"]) + (v["testeM"]?.["atual"] ? " · " + s(v["testeM"]?.["atual"]) : ""))}
+                </div>
+                <div className={"z44"}>
+                  <span className={"flabel"}>{v["testeM"]?.["modo"] === "prorrogar" ? "Prorrogar por" : "Prazo do teste"}</span>
+                  <div className={"tst-atalhos"}>
+                    {arr(v["testeM"]?.["atalhos"]).map((at: any, i: number) => (
+                      <button key={i} type={"button"} className={"tst-at" + (at?.on ? " tst-at-on" : "")} aria-pressed={!!at?.on} onClick={fn(at?.pick)}>
+                        {t(at?.label)}
+                      </button>
+                    ))}
+                  </div>
+                  <div className={"tst-datas"}>
+                    <label className={"flabel"} htmlFor={"tst-dias"}>
+                      {"Dias"}
+                      <input id={"tst-dias"} className={"field"} type={"number"} min={1} max={365} inputMode={"numeric"} value={s(v["testeM"]?.["dias"])} onChange={fn(v["testeM"]?.["onDias"])} />
+                    </label>
+                    <label className={"flabel"} htmlFor={"tst-ate"}>
+                      {"Termina em"}
+                      <input id={"tst-ate"} className={"field"} type={"date"} min={s(v["testeM"]?.["minAte"])} value={s(v["testeM"]?.["ate"])} onChange={fn(v["testeM"]?.["onAte"])} />
+                    </label>
+                  </div>
+                </div>
+                {E(v["testeM"]?.["hasMoni"]) ? (
+                  <div className={"z44 tst-moni-box"}>
+                    <label className={"flabel"} htmlFor={"tst-conta"}>
+                      {"Conta do Moni em teste"}
+                    </label>
+                    <select id={"tst-conta"} className={"field"} value={s(v["testeM"]?.["moniV"]?.["codigo"])} onChange={fn(v["testeM"]?.["moniV"]?.["onConta"])}>
+                      {arr(v["testeM"]?.["moniV"]?.["contas"]).map((o: any, i: number) => (
+                        <option key={i} value={a(o?.v)}>
+                          {t(o?.label)}
+                        </option>
+                      ))}
+                    </select>
+                    <span className={"flabel"} style={{ marginTop: 10 }}>
+                      {"Setores em teste"}
+                    </span>
+                    {E(v["testeM"]?.["moniV"]?.["carregando"]) ? (
+                      <div className={"tst-moni-msg"} role={"status"}>{"Buscando os setores no Moni…"}</div>
+                    ) : null}
+                    {v["testeM"]?.["moniV"]?.["erro"] ? (
+                      <div className={"tst-moni-msg tst-moni-err"} role={"alert"}>{t(v["testeM"]?.["moniV"]?.["erro"])}</div>
+                    ) : null}
+                    {E(v["testeM"]?.["moniV"]?.["vazio"]) ? (
+                      <div className={"tst-moni-msg"}>{"Essa conta não tem setores cadastrados no Moni."}</div>
+                    ) : null}
+                    {arr(v["testeM"]?.["moniV"]?.["setores"]).length ? (
+                      <div className={"tst-setores"}>
+                        {arr(v["testeM"]?.["moniV"]?.["setores"]).map((x: any) => (
+                          <label key={x?.id} className={"tst-setor" + (x?.on ? " tst-setor-on" : "")} htmlFor={x?.id}>
+                            <input id={x?.id} type={"checkbox"} checked={!!x?.on} onChange={fn(x?.toggle)} />
+                            <span>
+                              {t(x?.label)}
+                              {x?.equip ? <small>{t(x?.equip)}</small> : null}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    ) : null}
+                    {!E(v["testeM"]?.["moniV"]?.["carregando"]) ? (
+                      <div className={"tst-moni-msg"}>{t(v["testeM"]?.["moniV"]?.["resumo"])}</div>
+                    ) : null}
+                  </div>
+                ) : null}
+                <div className={"z44"}>
+                  <label className={"flabel"} htmlFor={"tst-motivo"}>
+                    {"Motivo do teste · o que vai ser observado"}
+                  </label>
+                  <textarea id={"tst-motivo"} className={"field z45"} rows={3} placeholder={"Ex.: acompanhar se o alarme para de disparar sozinho à noite depois da troca do sensor"} value={s(v["testeM"]?.["motivo"])} onChange={fn(v["testeM"]?.["onMotivo"])} />
+                </div>
+                {E(v["testeM"]?.["hasErr"]) ? (
+                  <div role={"alert"} className={"z4c"}>
+                    {t(v["testeM"]?.["err"])}
+                  </div>
+                ) : null}
+                <div className={"tst-acoes"}>
+                  <button type={"button"} className={"btn-ghost"} onClick={fn(v["testeM"]?.["fechar"])}>
+                    {"Cancelar"}
+                  </button>
+                  <button type={"button"} className={"btn-dark"} onClick={fn(v["testeM"]?.["salvar"])}>
+                    {v["testeM"]?.["modo"] === "prorrogar" ? "Prorrogar teste" : "Colocar em teste"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
         ) : null}
         {E(v["hasRet"]) ? (
           <>

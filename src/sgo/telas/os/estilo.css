@@ -123,3 +123,44 @@
 .tela-os .os-ck-falta{color:#B3261E;font-weight:600}
 .tela-os .os-on-na{background:#5A5A5A!important;color:#fff!important;border-color:#5A5A5A!important}
 .tela-os .os-ck-sec{margin:10px 0 2px;font:800 11px Inter,sans-serif;letter-spacing:.05em;text-transform:uppercase}
+/* Coluna 7.1 · OS em teste (cor do card acompanha o prazo: verde → amarelo → vermelho) */
+.tela-os .col-teste .col-bar{background:#C2410C}
+.tela-os .card-teste{border-left:5px solid #2E7D32}
+.tela-os .card-teste-warn{border-left-color:#C98A00;background:#FFFBEA}
+.tela-os .card-teste-red{border-left-color:#B3261E;background:#FFF1EF;box-shadow:0 0 0 1.5px #E3A29C}
+.tela-os .card-teste-venc{border-left-color:#8E1B14;background:#FBE1DE;box-shadow:0 0 0 2px #B3261E}
+.tela-os .tst-box{margin:8px 0 4px;display:flex;flex-direction:column;gap:6px}
+.tela-os .tst-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.tela-os .tst-tag{font:800 10.5px Inter,sans-serif;letter-spacing:.4px;text-transform:uppercase;padding:3px 8px;border-radius:999px;background:#141414;color:#FFD200}
+.tela-os .tst-prazo{font:700 12.5px Inter,sans-serif}
+.tela-os .tst-bar{height:6px;border-radius:3px;background:#E6E6E0;overflow:hidden}
+.tela-os .tst-bar span{display:block;height:100%;border-radius:3px;min-width:4px}
+.tela-os .tst-motivo{font:500 12.5px/1.35 Inter,sans-serif;color:#2A2A2A;overflow-wrap:anywhere}
+.tela-os .tst-motivo b{font-weight:700}
+.tela-os .tst-meta{font:500 12px Inter,sans-serif;color:#5A5A5A}
+.tela-os .tst-btn{min-height:34px;padding:0 10px;font-size:12.5px;white-space:nowrap}
+.tela-os .tst-det{border:1.5px solid #E0E0DA;border-left:5px solid #2E7D32;border-radius:12px;padding:12px 14px;background:#fff;margin:0 0 12px}
+.tela-os .tst-det.tst-warn{border-left-color:#C98A00;background:#FFFBEA}
+.tela-os .tst-det.tst-red{border-left-color:#B3261E;background:#FFF1EF}
+.tela-os .tst-det.tst-venc{border-left-color:#8E1B14;background:#FBE1DE}
+.tela-os .tst-acoes{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:4px}
+.tela-os .tst-acoes button{min-height:42px;padding:0 14px}
+.tela-os .tst-oferta{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border:1.5px dashed #C2410C;border-radius:12px;padding:10px 12px;margin:0 0 12px;font:600 13px Inter,sans-serif;background:#FFF8F0}
+.tela-os .tst-atalhos{display:flex;gap:6px;flex-wrap:wrap}
+.tela-os .tst-at{all:unset;box-sizing:border-box;cursor:pointer;min-height:38px;padding:0 14px;border-radius:19px;border:1.5px solid #BDBDB5;background:#fff;font:600 13px Inter,sans-serif;display:inline-flex;align-items:center}
+.tela-os .tst-at:hover{border-color:#141414}
+.tela-os .tst-at:focus-visible{outline:2px solid #141414;outline-offset:1px}
+.tela-os .tst-at-on{background:#141414;border-color:#141414;color:#FFD200}
+.tela-os .tst-datas{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px}
+.tela-os .tst-datas label{display:flex;flex-direction:column;gap:4px}
+.tela-os .tst-datas input[type=number]{width:90px}
+.tela-os .card .z1m:has(.tst-btn){flex-wrap:wrap;row-gap:6px}
+.tela-os .tst-moni{font:600 12px Inter,sans-serif;color:#141414;background:#F1F1EC;border-radius:6px;padding:4px 8px;overflow-wrap:anywhere}
+.tela-os .tst-moni-box{border:1.5px solid #E0E0DA;border-radius:10px;padding:10px 12px;background:#FAFAF7}
+.tela-os .tst-moni-msg{font:500 12.5px Inter,sans-serif;color:#5A5A5A;margin-top:6px}
+.tela-os .tst-moni-err{color:#B3261E}
+.tela-os .tst-setores{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px;max-height:220px;overflow-y:auto;margin-top:4px}
+.tela-os .tst-setor{display:flex;align-items:flex-start;gap:8px;min-height:40px;padding:8px 10px;border:1.5px solid #CFCFC8;border-radius:8px;background:#fff;font:600 13px Inter,sans-serif;cursor:pointer}
+.tela-os .tst-setor input{width:18px;height:18px;margin:0;accent-color:#141414;flex:none}
+.tela-os .tst-setor small{display:block;font:500 11.5px Inter,sans-serif;color:#5A5A5A}
+.tela-os .tst-setor-on{border-color:#141414;background:#FFF6CC}
