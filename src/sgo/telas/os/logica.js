@@ -401,6 +401,7 @@ export function montar(__EU) {
           cards: SEED,
           over: null,
           openId: null,
+          openAba: "detalhes",
           toast: null,
           ret: null,
           testeM: null,
@@ -2275,7 +2276,7 @@ export function montar(__EU) {
             a.reject(e.id);
           },
           open: function () {
-            a.setState({ openId: e.id });
+            a.setState({ openId: e.id, openAba: "detalhes" });
           },
           onDragStart: function (S) {
             if (a.soConsulta()) {
@@ -2885,7 +2886,7 @@ export function montar(__EU) {
                       : "Garantia negada: " + (fv.causaTxt || "") + " \xB7 cobrado do cliente" + (fv.constatacao ? " \xB7 " + fv.constatacao : "")
                     : "",
                   abrirOrigem: function () {
-                    if (e.find(v.origemId)) e.setState({ openId: v.origemId });
+                    if (e.find(v.origemId)) e.setState({ openId: v.origemId, openAba: "detalhes" });
                     else e.showToast("err", "A OS " + v.origemNum + " n\xE3o est\xE1 no quadro (veja no Hist\xF3rico de OS).");
                   },
                 };
@@ -2899,7 +2900,7 @@ export function montar(__EU) {
               return {
                 txt: "OS " + k.num + " \xB7 " + (VINC_NOME[k.tipo] || "") + (vincNegado(k) ? (k.tipo === "gar" ? " negada" : " negado") : "") + " \xB7 " + STAGES[k.stage].name,
                 abrir: function () {
-                  e.setState({ openId: k.id });
+                  e.setState({ openId: k.id, openAba: "detalhes" });
                 },
               };
             }),
@@ -3445,7 +3446,7 @@ export function montar(__EU) {
               mcls: "mev ev-" + b,
               aria: "OS " + t.num + ", " + stLabel + ", " + t.cliente + ", " + dm(t.agDate) + " " + p,
               open: function () {
-                e.setState({ openId: t.id });
+                e.setState({ openId: t.id, openAba: "detalhes" });
               },
             };
           })
@@ -3965,7 +3966,7 @@ export function montar(__EU) {
                 when:
                   i.prev < ze ? "previsto " + dm(i.prev) + " \xB7 atrasado" : "previsto para hoje",
                 open: function () {
-                  e.setState({ openId: t.id });
+                  e.setState({ openId: t.id, openAba: "detalhes" });
                 },
               });
           });
@@ -4011,8 +4012,37 @@ export function montar(__EU) {
         },
         hasOpen: !!M,
         open: M || {},
+        openAba: this.state.openAba || "detalhes",
+        isAbaDetalhes: (this.state.openAba || "detalhes") === "detalhes",
+        isAbaMoni: this.state.openAba === "moni",
+        isAbaChecklist: this.state.openAba === "checklist",
+        isAbaHistorico: this.state.openAba === "historico",
+        openAbas: (function () {
+          var ativa = e.state.openAba || "detalhes";
+          var nCk = n && Array.isArray(n.checks) ? n.checks.length : 0;
+          var temMoni = !!(n && n.moni && n.moni.conta);
+          var nHist = n && Array.isArray(n.hist) ? n.hist.length : 0;
+          return [
+            { id: "detalhes", label: "Etapa", extra: "" },
+            { id: "moni", label: "Moni", extra: temMoni ? "ok" : "" },
+            { id: "checklist", label: "Checklist", extra: nCk ? String(nCk) : "" },
+            { id: "historico", label: "Histórico", extra: nHist ? String(nHist) : "" },
+          ].map(function (t) {
+            return {
+              id: t.id,
+              label: t.label,
+              extra: t.extra,
+              hasExtra: !!t.extra,
+              on: ativa === t.id,
+              cls: "os-mod-tab" + (ativa === t.id ? " os-mod-tab-on" : ""),
+              pick: function () {
+                e.setState({ openAba: t.id });
+              },
+            };
+          });
+        })(),
         closeOpen: function () {
-          e.setState({ openId: null });
+          e.setState({ openId: null, openAba: "detalhes" });
         },
         pausarCom: function (m) {
           e.pausarOs(n.id, m);
@@ -4030,7 +4060,7 @@ export function montar(__EU) {
           e.definirEmpresaMensal(n.id, emp);
         },
         abrirOsId: function (id) {
-          if (id && e.find(id)) e.setState({ openId: id });
+          if (id && e.find(id)) e.setState({ openId: id, openAba: "detalhes" });
         },
         obsDoCheck: function (ck, obs) {
           e.obsDoCheck(n.id, ck, obs);

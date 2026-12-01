@@ -936,8 +936,26 @@ export function QuadroOsView({ v }: { v: any }) {
                   <OsMensal os={v["open"] ? { ...v["open"], definirEmpresaMensal: v["definirEmpresaMensal"], abrirOsId: v["abrirOsId"] } : undefined} />
                   <GeoLinha osId={s(v["open"]?.["id"])} />
                 </div>
-                <div className={"z2p"}>
-                  <div className={"z2q"} style={{ marginBottom: 12 }}>
+                <div className={"z2p os-mod-layout"}>
+                  <div className={"os-mod-tabs"} role={"tablist"} aria-label={"Módulos da OS"}>
+                    {arr(v["openAbas"]).map((_tab: any, _iTab: number) => (
+                      <Fragment key={chave(_tab, _iTab)}>
+                        <button
+                          type={"button"}
+                          role={"tab"}
+                          aria-selected={!!_tab?.["on"]}
+                          className={a(_tab?.["cls"])}
+                          onClick={fn(_tab?.["pick"])}
+                        >
+                          {t(_tab?.["label"])}
+                          {E(_tab?.["hasExtra"]) ? <span className={"os-mod-badge"}>{t(_tab?.["extra"])}</span> : null}
+                        </button>
+                      </Fragment>
+                    ))}
+                  </div>
+                  {E(v["isAbaMoni"]) ? (
+                  <div className={"os-mod-pane"} role={"tabpanel"}>
+                  <div className={"z2q"}>
                     <label className={"flabel"}>
                       {"Conta Moni"}
                     </label>
@@ -961,6 +979,10 @@ export function QuadroOsView({ v }: { v: any }) {
                       {"Dá para vincular em qualquer etapa. O técnico vê a conta no app."}
                     </div>
                   </div>
+                  </div>
+                  ) : null}
+                  {E(v["isAbaDetalhes"]) ? (
+                  <div className={"os-mod-pane"} role={"tabpanel"}>
                   <div className={"z2q"}>
                     <label className={"flabel"} htmlFor={"os-obs"}>
                       {"Problema no cliente / o que fazer"}
@@ -1493,30 +1515,6 @@ export function QuadroOsView({ v }: { v: any }) {
                     </>
                   ) : null}
                   <div className={"z35"}>
-                    <h3 className={"z36"}>
-                      {"Histórico"}
-                    </h3>
-                    <div className={"z3q"}>
-                      {arr(v["open"]?.["hist"]).map((_h23: any, _i23: number) => (
-                        <Fragment key={chave(_h23, _i23)}>
-                            <div className={"z3r"}>
-                              <span aria-hidden={"true"} className={"z3s"}>
-                              </span>
-                              <div className={"z2w"}>
-                                <span className={"z3t"}>
-                                  {t(_h23?.["acao"])}
-                                </span>
-                                <span className={"zr"}>
-                                  {t((s(_h23?.["quando"]) + " · " + s(_h23?.["quem"])))}
-                                </span>
-                              </div>
-                            </div>
-                        </Fragment>
-                      ))}
-                    </div>
-                  </div>
-                  <OsCampo os={{ ...(v["open"] || {}), pausarCom: v["pausarCom"], retomar: v["retomar"], definirSub: v["definirSub"], anexarCheck: v["anexarCheck"], obsDoCheck: v["obsDoCheck"], tirarCheck: v["tirarCheck"], marcarCheck: v["marcarCheck"] }} />
-                  <div className={"z35"}>
                     {E(v["open"]?.["canLev"]) ? (
                       <>
                         <button className={"btn-dark z3u"} onClick={fn(v["open"]?.["lev"])}>
@@ -1581,6 +1579,40 @@ export function QuadroOsView({ v }: { v: any }) {
                       </>
                     ) : null}
                   </div>
+                  </div>
+                  ) : null}
+                  {E(v["isAbaChecklist"]) ? (
+                  <div className={"os-mod-pane"} role={"tabpanel"}>
+                  <OsCampo os={{ ...(v["open"] || {}), pausarCom: v["pausarCom"], retomar: v["retomar"], definirSub: v["definirSub"], anexarCheck: v["anexarCheck"], obsDoCheck: v["obsDoCheck"], tirarCheck: v["tirarCheck"], marcarCheck: v["marcarCheck"] }} />
+                  </div>
+                  ) : null}
+                  {E(v["isAbaHistorico"]) ? (
+                  <div className={"os-mod-pane"} role={"tabpanel"}>
+                  <div className={"z35"}>
+                    <h3 className={"z36"}>
+                      {"Histórico"}
+                    </h3>
+                    <div className={"z3q"}>
+                      {arr(v["open"]?.["hist"]).map((_h23: any, _i23: number) => (
+                        <Fragment key={chave(_h23, _i23)}>
+                            <div className={"z3r"}>
+                              <span aria-hidden={"true"} className={"z3s"}>
+                              </span>
+                              <div className={"z2w"}>
+                                <span className={"z3t"}>
+                                  {t(_h23?.["acao"])}
+                                </span>
+                                <span className={"zr"}>
+                                  {t((s(_h23?.["quando"]) + " · " + s(_h23?.["quem"])))}
+                                </span>
+                              </div>
+                            </div>
+                        </Fragment>
+                      ))}
+                    </div>
+                  </div>
+                  </div>
+                  ) : null}
                 </div>
               </aside>
             </div>

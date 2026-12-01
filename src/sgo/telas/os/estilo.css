@@ -250,3 +250,18 @@
 .tela-os .mev.ev-exec{background:#0B6E4F;color:#F3FFF9}
 .tela-os .mev.ev-done{background:#ECECE7;color:#4A4A4A}
 .tela-os .z27 .cal-cell{min-height:48px!important;max-height:140px;overflow-y:auto}
+
+/* Painel da OS · módulos (abas) */
+.tela-os .z2p.os-mod-layout{display:flex!important;flex-direction:column!important;gap:14px!important;grid-template-columns:none!important}
+.tela-os .os-mod-tabs{display:flex;flex-wrap:wrap;gap:8px;padding-bottom:12px;border-bottom:1px solid #E6E6E0;position:sticky;top:0;background:#fff;z-index:2}
+.tela-os .os-mod-tab{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border-radius:999px;border:1.5px solid #D6D4CE;background:#F7F7F5;font:700 13px Inter,sans-serif;color:#3D3D3D}
+.tela-os .os-mod-tab:hover{border-color:#141414}
+.tela-os .os-mod-tab:focus-visible{outline:2px solid #141414;outline-offset:2px}
+.tela-os .os-mod-tab-on{background:#141414;border-color:#141414;color:#FFD200}
+.tela-os .os-mod-badge{font:800 10.5px Inter,sans-serif;min-width:20px;height:20px;padding:0 6px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;background:#FFD200;color:#141414}
+.tela-os .os-mod-tab-on .os-mod-badge{background:#FFD200;color:#141414}
+.tela-os .os-mod-pane{display:flex;flex-direction:column;gap:18px;min-width:0}
+@media (min-width:901px){
+.tela-os .z2p.os-mod-layout{display:flex!important;flex-direction:column!important;grid-template-columns:none!important}
+.tela-os .os-mod-pane .z32{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:14px!important}
+}
