@@ -415,6 +415,9 @@ export function montar(__EU) {
           calView: "week",
           cal: isoOf(TODAY),
           eqFilter: "all",
+          calQ: "",
+          calSit: "all",
+          calDiaLista: null,
           showAllFin: !1,
           conf: null,
           addx: null,
@@ -1231,7 +1234,7 @@ export function montar(__EU) {
             : " \xB7 t\xE9cnico a definir"),
         { agDate: e.date, periodo: r, hora: o, tecnico: c, tecnicoId: tecId(c), auxiliar: m },
       ),
-        this.setState({ sched: null, tab: "agenda", calView: "week", cal: e.date }));
+        this.setState({ sched: null }));
       var ir = e.junto && e.irmaId ? this.find(e.irmaId) : null;
       if (ir && ir.stage !== 3) ir = null;
       if (ir)
@@ -1250,7 +1253,7 @@ export function montar(__EU) {
           " para " +
           d +
           (c ? " com a " + c : "") +
-          ". Veja na aba Agendamento.",
+          ".",
       );
     }
     openLev(e) {
@@ -3423,9 +3426,23 @@ export function montar(__EU) {
         };
       }
       var V = this.state.eqFilter,
+        calQ = String(this.state.calQ || "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .toLowerCase(),
+        calSit = this.state.calSit || "all",
         He = this.state.cards
           .filter(function (t) {
-            return t.agDate ? (V === "all" ? !0 : V === "none" ? !t.tecnico : t.tecnico === V) : !1;
+            if (!t.agDate) return !1;
+            if (V === "none" ? !!t.tecnico : V !== "all" && t.tecnico !== V) return !1;
+            var st = t.stage >= 6 ? "done" : t.stage === 5 ? "exec" : "agendada";
+            if (calSit !== "all" && st !== calSit) return !1;
+            if (!calQ) return !0;
+            var blob = [t.num, t.cliente, t.cidade, t.tecnico, t.servico, t.obs]
+              .filter(Boolean)
+              .join(" ")
+              .toLowerCase();
+            return blob.indexOf(calQ) >= 0;
           })
           .map(function (t) {
             var i = calBandOf(t),
@@ -3446,7 +3463,7 @@ export function montar(__EU) {
               mcls: "mev ev-" + b,
               aria: "OS " + t.num + ", " + stLabel + ", " + t.cliente + ", " + dm(t.agDate) + " " + p,
               open: function () {
-                e.setState({ openId: t.id, openAba: "detalhes" });
+                e.setState({ openId: t.id, openAba: "detalhes", calDiaLista: null });
               },
             };
           })
@@ -3517,6 +3534,31 @@ export function montar(__EU) {
               : V === "none"
                 ? "Agendados que ainda n\xE3o t\xEAm t\xE9cnico (o t\xE9cnico \xE9 definido ao executar)"
                 : "Mostrando s\xF3 a " + V,
+          q: this.state.calQ || "",
+          onQ: function (t) {
+            e.setState({ calQ: t.target.value });
+          },
+          clearQ: function () {
+            e.setState({ calQ: "" });
+          },
+          sitFilters: [
+            { v: "all", label: "Todas" },
+            { v: "agendada", label: "Agendada" },
+            { v: "exec", label: "Em execução" },
+            { v: "done", label: "Executada" },
+          ].map(function (t) {
+            return {
+              label: t.label,
+              on: calSit === t.v ? "true" : "false",
+              cls: "seg-btn" + (calSit === t.v ? " seg-on" : ""),
+              pick: function () {
+                e.setState({ calSit: t.v });
+              },
+            };
+          }),
+          filtroTxt:
+            (calSit === "all" ? "" : calSit === "exec" ? "Em execução" : calSit === "done" ? "Executada" : "Agendada") +
+            (calQ ? (calSit === "all" ? "" : " · ") + "busca “" + (e.state.calQ || "").trim() + "”" : ""),
         };
       if (N) {
         var Y = mondayOf(K),
@@ -3597,9 +3639,14 @@ export function montar(__EU) {
               evs: be.slice(0, 3),
               hasMore: be.length > 3,
               more: be.length - 3,
+              expand: (function (t) {
+                return function () {
+                  e.setState({ calDiaLista: t });
+                };
+              })(oe),
               pick: (function (t) {
                 return function () {
-                  e.setState({ calView: "week", cal: t });
+                  e.setState({ calView: "week", cal: t, calDiaLista: null });
                 };
               })(oe),
             });
@@ -3608,7 +3655,24 @@ export function montar(__EU) {
           Fe.push({ days: Pe });
         }
         U.weeks = Fe;
+        if (e.state.calDiaLista) {
+          var diaIso = e.state.calDiaLista,
+            diaEvs = je(diaIso);
+          U.diaLista = {
+            iso: diaIso,
+            titulo: dm(diaIso),
+            count: diaEvs.length,
+            evs: diaEvs,
+            fechar: function () {
+              e.setState({ calDiaLista: null });
+            },
+            irSemana: function () {
+              e.setState({ calView: "week", cal: diaIso, calDiaLista: null });
+            },
+          };
+        }
       }
+      if (!U.diaLista) U.diaLista = null;
       var E = this.state.newOs,
         qe = null;
       if (E) {

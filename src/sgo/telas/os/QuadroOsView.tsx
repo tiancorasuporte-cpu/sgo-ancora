@@ -757,22 +757,50 @@ export function QuadroOsView({ v }: { v: any }) {
                   </div>
                 </div>
               </div>
-              <div className={"zv"}>
-                <span className={"flabel"}>
-                  {"Equipe"}
-                </span>
-                <div className={"seg zw"} role={"group"} aria-label={"Filtrar por técnico"}>
-                  {arr(v["cal"]?.["eqFilters"]).map((_f8: any, _i8: number) => (
-                    <Fragment key={chave(_f8, _i8)}>
+              <div className={"cal-toolbar"}>
+                <div className={"cal-toolbar-top"}>
+                  <div className={"cal-busca-wrap"}>
+                    <label className={"cal-sr"} htmlFor={"cal-q"}>
+                      {"Buscar na agenda"}
+                    </label>
+                    <input
+                      id={"cal-q"}
+                      className={"field cal-busca"}
+                      type={"search"}
+                      placeholder={"Buscar cliente, OS ou cidade…"}
+                      value={s(v["cal"]?.["q"])}
+                      onChange={fn(v["cal"]?.["onQ"])}
+                    />
+                    {s(v["cal"]?.["q"]) ? (
+                      <button type={"button"} className={"cal-busca-x"} onClick={fn(v["cal"]?.["clearQ"])} aria-label={"Limpar busca"}>
+                        {"×"}
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className={"seg"} role={"group"} aria-label={"Filtrar por situação"}>
+                    {arr(v["cal"]?.["sitFilters"]).map((_sf: any, _iSf: number) => (
+                      <Fragment key={chave(_sf, _iSf)}>
+                        <button className={a(_sf?.["cls"])} aria-pressed={a(_sf?.["on"])} onClick={fn(_sf?.["pick"])}>
+                          {t(_sf?.["label"])}
+                        </button>
+                      </Fragment>
+                    ))}
+                  </div>
+                </div>
+                <div className={"cal-toolbar-eq"}>
+                  <div className={"seg zw"} role={"group"} aria-label={"Filtrar por equipe"}>
+                    {arr(v["cal"]?.["eqFilters"]).map((_f8: any, _i8: number) => (
+                      <Fragment key={chave(_f8, _i8)}>
                         <button className={a(_f8?.["cls"])} aria-pressed={a(_f8?.["on"])} onClick={fn(_f8?.["pick"])}>
                           {t(_f8?.["label"])}
                         </button>
-                    </Fragment>
-                  ))}
+                      </Fragment>
+                    ))}
+                  </div>
+                  {v["cal"]?.["filtroTxt"] ? (
+                    <span className={"cal-toolbar-hint"}>{t(v["cal"]?.["filtroTxt"])}</span>
+                  ) : null}
                 </div>
-                <span className={"z22"}>
-                  {t(v["cal"]?.["eqSummary"])}
-                </span>
               </div>
               {E(v["cal"]?.["isWeek"]) ? (
                 <>
@@ -891,7 +919,7 @@ export function QuadroOsView({ v }: { v: any }) {
                                       ))}
                                       {E(_d17?.["hasMore"]) ? (
                                         <>
-                                          <button className={"mev z2g"} onClick={fn(_d17?.["pick"])}>
+                                          <button type={"button"} className={"mev z2g"} onClick={fn(_d17?.["expand"])}>
                                             {t(("+" + s(_d17?.["more"]) + " mais"))}
                                           </button>
                                         </>
@@ -905,6 +933,60 @@ export function QuadroOsView({ v }: { v: any }) {
                     </div>
                   </div>
                 </>
+              ) : null}
+              {E(v["cal"]?.["diaLista"]) ? (
+                <div className={"cal-dia-overlay"} onClick={fn(v["cal"]?.["diaLista"]?.["fechar"])}>
+                  <div
+                    role={"dialog"}
+                    aria-modal={"true"}
+                    aria-label={a("OS do dia " + s(v["cal"]?.["diaLista"]?.["titulo"]))}
+                    className={"cal-dia-panel"}
+                    onClick={(ev) => ev.stopPropagation()}
+                  >
+                    <div className={"cal-dia-head"}>
+                      <div className={"z2w"}>
+                        <span className={"z40"}>{t(v["cal"]?.["diaLista"]?.["titulo"])}</span>
+                        <span className={"z41"}>
+                          {t(s(v["cal"]?.["diaLista"]?.["count"]) + " OS neste dia")}
+                        </span>
+                      </div>
+                      <button type={"button"} className={"x-btn"} onClick={fn(v["cal"]?.["diaLista"]?.["fechar"])} aria-label={"Fechar"}>
+                        <svg aria-hidden={"true"} width={"20"} height={"20"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"2"} strokeLinecap={"round"}>
+                          <path d={"M6 6l12 12M18 6L6 18"} />
+                        </svg>
+                      </button>
+                    </div>
+                    <div className={"cal-dia-lista"}>
+                      {arr(v["cal"]?.["diaLista"]?.["evs"]).map((_evD: any, _iEvD: number) => (
+                        <Fragment key={chave(_evD, _iEvD)}>
+                          <button
+                            type={"button"}
+                            className={a((_evD?.["cls"] || "") + " cal-dia-item")}
+                            onClick={fn(_evD?.["open"])}
+                            aria-label={a(_evD?.["aria"])}
+                          >
+                            <span className={"cal-ev-top"}>
+                              <span className={"cal-ev-st"}>{t(_evD?.["st"])}</span>
+                              <span className={"cal-ev-meta"}>{t((s(_evD?.["time"]) + " · OS " + s(_evD?.["num"])))}</span>
+                            </span>
+                            <span className={"cal-ev-cli"}>{t(_evD?.["cliente"])}</span>
+                            <span className={"cal-ev-sub"}>
+                              {t(_evD?.["tec"] ? s(_evD?.["sub"]) + " · " + s(_evD?.["tec"]) : _evD?.["sub"])}
+                            </span>
+                          </button>
+                        </Fragment>
+                      ))}
+                    </div>
+                    <div className={"cal-dia-foot"}>
+                      <button type={"button"} className={"btn-ghost"} onClick={fn(v["cal"]?.["diaLista"]?.["fechar"])}>
+                        {"Fechar"}
+                      </button>
+                      <button type={"button"} className={"btn-dark"} onClick={fn(v["cal"]?.["diaLista"]?.["irSemana"])}>
+                        {"Ver na semana"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
               ) : null}
             </main>
           </>

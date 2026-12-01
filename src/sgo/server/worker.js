@@ -887,6 +887,8 @@ async function historicoOs(env, url) {
   const de = String(url.searchParams.get("de") || "");
   const ate = String(url.searchParams.get("ate") || "");
   const id = String(url.searchParams.get("id") || "");
+  const pagina = Math.max(1, parseInt(url.searchParams.get("pagina") || "1", 10) || 1);
+  const por = Math.min(50, Math.max(10, parseInt(url.searchParams.get("por") || "20", 10) || 20));
   if (id) {
     if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) return json({ erro: "Identificador inválido" }, 400);
     const row = await env.DB.prepare("SELECT id, num, stage, dados, atualizado_em FROM ordens_servico WHERE id = ?").bind(id).first();
@@ -895,8 +897,8 @@ async function historicoOs(env, url) {
     try { d = JSON.parse(row.dados || "{}"); } catch { d = {}; }
     return json({ os: detalheHistorico(d, row) });
   }
-  const { results } = await env.DB.prepare("SELECT id, num, stage, dados, atualizado_em FROM ordens_servico WHERE stage >= 7 ORDER BY atualizado_em DESC LIMIT 800").all();
-  const itens = [];
+  const { results } = await env.DB.prepare("SELECT id, num, stage, dados, atualizado_em FROM ordens_servico WHERE stage >= 7 ORDER BY atualizado_em DESC LIMIT 2000").all();
+  const todos = [];
   for (const row of results || []) {
     let d = {};
     try { d = JSON.parse(row.dados || "{}"); } catch { continue; }
@@ -908,10 +910,13 @@ async function historicoOs(env, url) {
       const blob = [item.num, item.cliente, item.cidade, item.servico, item.tecnico, item.tipo, item.sub].join(" ").toLowerCase();
       if (!blob.includes(q)) continue;
     }
-    itens.push(item);
-    if (itens.length >= 100) break;
+    todos.push(item);
   }
-  return json({ itens });
+  const total = todos.length;
+  const totPag = Math.max(1, Math.ceil(total / por) || 1);
+  const pag = Math.min(pagina, totPag);
+  const ini = (pag - 1) * por;
+  return json({ itens: todos.slice(ini, ini + por), total, pagina: pag, por });
 }
 async function rotaDocs(request, env, url, usuario) {
   const email = typeof usuario === "string" ? usuario : usuario && usuario.login;

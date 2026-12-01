@@ -59,26 +59,33 @@ function quando(ms: number) {
   return d.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 }
 
+const POR_PAGINA = 20;
+
 export function HistoricoOs() {
   const [q, setQ] = useState("");
   const [de, setDe] = useState("");
   const [ate, setAte] = useState("");
   const [itens, setItens] = useState<Resumo[]>([]);
+  const [total, setTotal] = useState(0);
+  const [pagina, setPagina] = useState(1);
   const [os, setOs] = useState<Detalhe | null>(null);
   const [aberta, setAberta] = useState<string | null>(null);
   const [erro, setErro] = useState("");
   const [ocupado, setOcupado] = useState(false);
 
-  async function buscar(extra?: { q?: string; de?: string; ate?: string }) {
+  async function buscar(extra?: { q?: string; de?: string; ate?: string; pagina?: number }) {
     const busca = extra?.q ?? q;
     const inicio = extra?.de ?? de;
     const fim = extra?.ate ?? ate;
+    const pag = Math.max(1, extra?.pagina ?? pagina);
     setOcupado(true);
     setErro("");
     const params = new URLSearchParams();
     if (busca.trim()) params.set("q", busca.trim());
     if (inicio) params.set("de", inicio);
     if (fim) params.set("ate", fim);
+    params.set("pagina", String(pag));
+    params.set("por", String(POR_PAGINA));
     try {
       const r = await apiDc(
         "GET",
@@ -88,7 +95,12 @@ export function HistoricoOs() {
         setErro(String(r.erro || "Não foi possível buscar o histórico."));
         return;
       }
-      setItens((r.itens as Resumo[]) || []);
+      const lista = (r.itens as Resumo[]) || [];
+      const tot = typeof r.total === "number" ? r.total : lista.length;
+      const pagOk = typeof r.pagina === "number" ? r.pagina : pag;
+      setItens(lista);
+      setTotal(tot);
+      setPagina(pagOk);
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível buscar o histórico.");
     } finally {
@@ -114,7 +126,15 @@ export function HistoricoOs() {
     }
     setDe(inicio);
     setAte(fim);
-    void buscar({ de: inicio, ate: fim });
+    setPagina(1);
+    void buscar({ de: inicio, ate: fim, pagina: 1 });
+  }
+
+  function irPagina(nova: number) {
+    const totPag = Math.max(1, Math.ceil(total / POR_PAGINA) || 1);
+    const alvo = Math.min(Math.max(1, nova), totPag);
+    setPagina(alvo);
+    void buscar({ pagina: alvo });
   }
 
   function fechar() {
@@ -150,10 +170,13 @@ export function HistoricoOs() {
   }, [aberta]);
 
   useEffect(() => {
-    void buscar({ q: "", de: "", ate: "" });
+    void buscar({ q: "", de: "", ate: "", pagina: 1 });
   }, []);
 
   const tipo = os ? TIPOS[os.tipo] || os.tipo : "";
+  const totPag = Math.max(1, Math.ceil(total / POR_PAGINA) || 1);
+  const ini = total === 0 ? 0 : (pagina - 1) * POR_PAGINA + 1;
+  const fim = Math.min(pagina * POR_PAGINA, total);
 
   return (
     <div className="tela-os ck-pagina">
@@ -172,7 +195,8 @@ export function HistoricoOs() {
         className="ck-card hist-busca"
         onSubmit={(e) => {
           e.preventDefault();
-          void buscar();
+          setPagina(1);
+          void buscar({ pagina: 1 });
         }}
       >
         <input
@@ -222,11 +246,11 @@ export function HistoricoOs() {
 
       <section className="ck-card">
         <h2>
-          {itens.length === 0
+          {total === 0
             ? "Nenhuma OS finalizada"
-            : itens.length === 1
+            : total === 1
               ? "1 OS finalizada"
-              : itens.length + " OS finalizadas"}
+              : total + " OS finalizadas"}
         </h2>
         <div className="hist-lista">
           {itens.map((item) => (
@@ -246,6 +270,34 @@ export function HistoricoOs() {
             </button>
           ))}
         </div>
+        {total > 0 ? (
+          <div className="hist-pag">
+            <span className="hist-pag-info">
+              Mostrando {ini}–{fim} de {total}
+              {totPag > 1 ? " · pág. " + pagina + "/" + totPag : ""}
+            </span>
+            {totPag > 1 ? (
+              <div className="hist-pag-btns">
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  disabled={ocupado || pagina <= 1}
+                  onClick={() => irPagina(pagina - 1)}
+                >
+                  Anterior
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  disabled={ocupado || pagina >= totPag}
+                  onClick={() => irPagina(pagina + 1)}
+                >
+                  Próxima
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </section>
 
       {aberta ? (

@@ -65,6 +65,11 @@
 .tela-os .hist-atalhos button{font:600 12px Inter,sans-serif;min-height:32px;padding:0 10px;border-radius:8px;border:1px solid #CFCFC8;background:#fff;cursor:pointer}
 .tela-os .hist-atalhos button:hover{border-color:#141414}
 .tela-os .hist-lista{display:flex;flex-direction:column;gap:8px}
+.tela-os .hist-pag{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid #E0E0DA}
+.tela-os .hist-pag-info{font:500 13px Inter,sans-serif;color:#5A5A5A}
+.tela-os .hist-pag-btns{display:flex;gap:8px}
+.tela-os .hist-pag-btns .btn-ghost{min-height:36px;padding:0 14px}
+.tela-os .hist-pag-btns .btn-ghost:disabled{opacity:.45;cursor:not-allowed}
 .tela-os .hist-linha{display:grid;grid-template-columns:110px minmax(0,1.4fr) minmax(0,1fr) minmax(0,.8fr) 150px;gap:12px;align-items:center;width:100%;text-align:left;background:#fff;border:1px solid #E0E0DA;border-radius:10px;padding:12px 14px;cursor:pointer;font:inherit;color:inherit}
 .tela-os .hist-linha:hover,.tela-os .hist-linha-on{border-color:#141414;background:#FFF6CC}
 .tela-os .hist-linha strong{font:700 14px Inter,sans-serif}
@@ -265,3 +270,24 @@
 .tela-os .z2p.os-mod-layout{display:flex!important;flex-direction:column!important;grid-template-columns:none!important}
 .tela-os .os-mod-pane .z32{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:14px!important}
 }
+
+/* Agenda · barra de filtros */
+.tela-os .cal-toolbar{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid #E0E0DA;border-radius:12px;background:#fff}
+.tela-os .cal-toolbar-top{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.tela-os .cal-busca-wrap{position:relative;flex:1 1 240px;min-width:200px;max-width:420px}
+.tela-os .cal-busca{width:100%;min-height:40px;padding-right:36px}
+.tela-os .cal-busca-x{all:unset;position:absolute;right:8px;top:50%;transform:translateY(-50%);width:28px;height:28px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font:700 18px Inter,sans-serif;color:#5A5A5A}
+.tela-os .cal-busca-x:hover{background:#F1F1EC;color:#141414}
+.tela-os .cal-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.tela-os .cal-toolbar-eq{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding-top:2px;border-top:1px solid #EEEEEA}
+.tela-os .cal-toolbar-hint{font:600 12px Inter,sans-serif;color:#5A5A5A}
+.tela-os .mday{max-height:160px;overflow:hidden}
+.tela-os .cal-dia-overlay{position:fixed;inset:0;background:rgba(20,20,20,.45);z-index:30;display:flex;align-items:center;justify-content:center;padding:20px}
+.tela-os .cal-dia-panel{width:min(480px,100%);max-height:min(80vh,640px);background:#fff;border-radius:16px;box-shadow:0 24px 64px #00000055;display:flex;flex-direction:column;overflow:hidden}
+.tela-os .cal-dia-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 18px;background:#141414;color:#fff;border-bottom:4px solid #FFD200}
+.tela-os .cal-dia-head .z40{color:#FFD200;font:700 13px Inter,sans-serif}
+.tela-os .cal-dia-head .z41{color:#fff;font:700 20px 'Barlow Semi Condensed',sans-serif;text-transform:uppercase}
+.tela-os .cal-dia-head .x-btn{color:#fff}
+.tela-os .cal-dia-lista{padding:14px;display:flex;flex-direction:column;gap:8px;overflow-y:auto;min-height:0}
+.tela-os .cal-dia-item{text-align:left}
+.tela-os .cal-dia-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 14px;border-top:1px solid #E6E6E0;background:#F7F7F5}
