@@ -140,38 +140,37 @@ function hasPaymentEvidence(record: Record<string, unknown>) {
   return false;
 }
 
-function interpretTituloOpen(record: Record<string, unknown>): {
-  open: boolean;
-  status: string | null;
-  closedAs: "RECEBIDO" | "CANCELADO";
-} {
+type TituloVerdict =
+  | { kind: "open"; status: string | null }
+  | { kind: "closed"; status: string | null; closedAs: "RECEBIDO" | "CANCELADO" }
+  /** Omie respondeu, mas sem status reconhecível: não prova aberto nem pago. */
+  | { kind: "unknown"; status: string | null };
+
+function interpretTituloOpen(record: Record<string, unknown>): TituloVerdict {
   const status = statusFromTituloRecord(record);
 
   if (isCancelledReceivableStatus(status)) {
-    return { open: false, status, closedAs: "CANCELADO" };
+    return { kind: "closed", status, closedAs: "CANCELADO" };
   }
   if (isPaidReceivableStatus(status) || isClosedReceivableStatus(status)) {
-    return { open: false, status, closedAs: "RECEBIDO" };
+    return { kind: "closed", status, closedAs: "RECEBIDO" };
   }
   if (hasPaymentEvidence(record)) {
-    return {
-      open: false,
-      status: status || "RECEBIDO",
-      closedAs: "RECEBIDO",
-    };
+    return { kind: "closed", status: status || "RECEBIDO", closedAs: "RECEBIDO" };
   }
   if (isOpenReceivableStatus(status)) {
-    return { open: true, status, closedAs: "RECEBIDO" };
+    return { kind: "open", status };
   }
-  // Status desconhecido/ausente: fail-closed (trata como não cobrável).
-  return {
-    open: false,
-    status: status || "RECEBIDO",
-    closedAs: "RECEBIDO",
-  };
+  return { kind: "unknown", status };
 }
 
-async function fetchTituloLive(app: OmieAppConfig, nCodTitulo: number) {
+type TituloLookup = { found: true; record: Record<string, unknown> } | { found: false };
+
+/**
+ * Busca 1 título na Omie. Erro de API (REDUNDANT, bloqueio, rede) sobe como exceção:
+ * antes virava "sem registro" e o título era gravado como RECEBIDO sem ter sido pago.
+ */
+async function fetchTituloLive(app: OmieAppConfig, nCodTitulo: number): Promise<TituloLookup> {
   // ContaReceber é a fonte mais confiável para 1 título.
   try {
     const cr = await omieCall<Record<string, unknown>>(
@@ -182,33 +181,65 @@ async function fetchTituloLive(app: OmieAppConfig, nCodTitulo: number) {
     );
     const flat = flattenTituloRecord(cr);
     const code = recordTituloCode(flat);
-    if (!code || code === nCodTitulo) return flat;
+    if (!code || code === nCodTitulo) return { found: true, record: flat };
   } catch {
-    // tenta PesquisarLancamentos abaixo
+    // tenta PesquisarLancamentos abaixo (se também falhar, o erro sobe)
   }
 
-  try {
-    const response = await omieCall<{
-      titulosEncontrados?: Record<string, unknown>[];
-    }>(app, "/financas/pesquisartitulos/", "PesquisarLancamentos", {
-      nPagina: 1,
-      nRegPorPagina: 5,
-      nCodTitulo,
-      cNatureza: "R",
-    });
-    const hits = response.titulosEncontrados ?? [];
-    for (const hit of hits) {
-      const flat = flattenTituloRecord(hit);
-      const code = recordTituloCode(flat);
-      if (code === nCodTitulo) return flat;
+  const response = await omieCall<{
+    titulosEncontrados?: Record<string, unknown>[];
+  }>(app, "/financas/pesquisartitulos/", "PesquisarLancamentos", {
+    nPagina: 1,
+    nRegPorPagina: 5,
+    nCodTitulo,
+    cNatureza: "R",
+  });
+  const hits = response.titulosEncontrados ?? [];
+  for (const hit of hits) {
+    const flat = flattenTituloRecord(hit);
+    const code = recordTituloCode(flat);
+    if (code === nCodTitulo) return { found: true, record: flat };
+  }
+  // Sem match explícito: se veio 1 e o filtro foi por código, usa.
+  if (hits.length === 1) return { found: true, record: flattenTituloRecord(hits[0]!) };
+
+  return { found: false };
+}
+
+/**
+ * A Omie recusa a 3ª consulta idêntica em 60s ("Consumo redundante detectado").
+ * Um envio manual consulta o mesmo título várias vezes (prévia, gate, link por telefone,
+ * pós-envio), então a resposta é reaproveitada por alguns segundos.
+ */
+const LIVE_OK_TTL_MS = 45_000;
+/** Erro fica guardado por menos tempo: não insiste na Omie, mas tenta de novo logo. */
+const LIVE_ERROR_TTL_MS = 15_000;
+const LIVE_CACHE_MAX = 500;
+
+type LiveCacheEntry = { expiresAt: number; lookup: Promise<TituloLookup> };
+const liveCache = new Map<string, LiveCacheEntry>();
+
+function fetchTituloLiveCached(app: OmieAppConfig, nCodTitulo: number): Promise<TituloLookup> {
+  const key = `${app.id}|${nCodTitulo}`;
+  const now = Date.now();
+  const hit = liveCache.get(key);
+  if (hit && hit.expiresAt > now) return hit.lookup;
+
+  if (liveCache.size >= LIVE_CACHE_MAX) {
+    for (const [entryKey, entry] of liveCache) {
+      if (entry.expiresAt <= now) liveCache.delete(entryKey);
     }
-    // Sem match explícito: se veio 1 e o filtro foi por código, usa.
-    if (hits.length === 1) return flattenTituloRecord(hits[0]!);
-  } catch {
-    return null;
   }
 
-  return null;
+  const entry: LiveCacheEntry = {
+    expiresAt: now + LIVE_OK_TTL_MS,
+    lookup: fetchTituloLive(app, nCodTitulo),
+  };
+  entry.lookup.catch(() => {
+    entry.expiresAt = Math.min(entry.expiresAt, Date.now() + LIVE_ERROR_TTL_MS);
+  });
+  liveCache.set(key, entry);
+  return entry.lookup;
 }
 
 export type LiveOpenCheck =
@@ -224,7 +255,9 @@ export type LiveOpenCheck =
 
 /**
  * Confirma na Omie se o título ainda está cobrável.
- * Fail-closed: erro de API / app ausente / sem código → não enviar.
+ * - `ok: false` = não deu para confirmar (erro de API, app ausente, sem código, título não
+ *   encontrado, status desconhecido). O automático não envia; nada é gravado no banco.
+ * - `open: false` só com prova da Omie (status pago/cancelado ou pagamento registrado).
  */
 export async function verifyDueItemOpenLive(item: DueItem): Promise<LiveOpenCheck> {
   const nCodTitulo = tituloCodeFromDueItem(item);
@@ -246,27 +279,32 @@ export async function verifyDueItemOpenLive(item: DueItem): Promise<LiveOpenChec
   }
 
   try {
-    const record = await fetchTituloLive(app, nCodTitulo);
-    if (!record) {
+    const lookup = await fetchTituloLiveCached(app, nCodTitulo);
+    if (!lookup.found) {
       return {
-        ok: true,
-        open: false,
-        status: "RECEBIDO",
+        ok: false,
+        error: "Título não encontrado na Omie para confirmar se está em aberto.",
         nCodTitulo,
-        closedAs: "RECEBIDO",
       };
     }
 
-    const interpreted = interpretTituloOpen(record);
-    if (interpreted.open) {
-      return { ok: true, open: true, status: interpreted.status, nCodTitulo };
+    const verdict = interpretTituloOpen(lookup.record);
+    if (verdict.kind === "open") {
+      return { ok: true, open: true, status: verdict.status, nCodTitulo };
+    }
+    if (verdict.kind === "closed") {
+      return {
+        ok: true,
+        open: false,
+        status: verdict.status,
+        nCodTitulo,
+        closedAs: verdict.closedAs,
+      };
     }
     return {
-      ok: true,
-      open: false,
-      status: interpreted.status,
+      ok: false,
+      error: `Status do título não reconhecido na Omie (${verdict.status?.trim() || "vazio"}).`,
       nCodTitulo,
-      closedAs: interpreted.closedAs,
     };
   } catch (error) {
     return {
@@ -275,6 +313,71 @@ export async function verifyDueItemOpenLive(item: DueItem): Promise<LiveOpenChec
       nCodTitulo,
     };
   }
+}
+
+export type WronglyClosedTitle = {
+  id: number;
+  omieAppName: string;
+  clientName: string | null;
+  documentNumber: string | null;
+  dueDate: string;
+  localStatus: string | null;
+  liveStatus: string;
+};
+
+/**
+ * Desfaz fechamentos indevidos: boletos gravados como pagos que a Omie ainda mostra em aberto
+ * (erro "Consumo redundante" da Omie era lido como pagamento). Reabre boleto + notas da parcela.
+ * Sem `apply`, só lista o que reabriria.
+ */
+export async function reopenWronglyClosedDueItems(options?: {
+  days?: number;
+  limit?: number;
+  apply?: boolean;
+  onProgress?: (done: number, total: number) => void;
+}) {
+  const { listRecentlyPaidBoletos, reopenDueItemsOfTitle } = await import("@/db/due-items");
+  const items = await listRecentlyPaidBoletos(options?.days ?? 7, options?.limit ?? 1000);
+  const wronglyClosed: WronglyClosedTitle[] = [];
+  const unconfirmed: Array<{ id: number; error: string }> = [];
+  let confirmedPaid = 0;
+  let reopenedRows = 0;
+
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index]!;
+    const live = await verifyDueItemOpenLive(item);
+    options?.onProgress?.(index + 1, items.length);
+
+    if (!live.ok) {
+      unconfirmed.push({ id: item.id, error: live.error });
+      continue;
+    }
+    if (!live.open) {
+      confirmedPaid += 1;
+      continue;
+    }
+
+    const liveStatus = live.status?.trim().toUpperCase() || "A VENCER";
+    wronglyClosed.push({
+      id: item.id,
+      omieAppName: item.omieAppName,
+      clientName: item.clientName,
+      documentNumber: item.documentNumber,
+      dueDate: item.dueDate,
+      localStatus: item.status,
+      liveStatus,
+    });
+    if (options?.apply && item.omieCode) {
+      reopenedRows += await reopenDueItemsOfTitle({
+        omieAppId: item.omieAppId,
+        omieCode: item.omieCode,
+        dueDate: item.dueDate,
+        status: liveStatus,
+      });
+    }
+  }
+
+  return { checked: items.length, confirmedPaid, unconfirmed, wronglyClosed, reopenedRows };
 }
 
 /**

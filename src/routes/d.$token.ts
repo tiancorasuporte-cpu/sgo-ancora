@@ -3,6 +3,8 @@ import { createFileRoute } from "@tanstack/react-router";
 // NFS-e/NF-e fazem várias idas à Omie (+ download). 8s estourava em produção
 // ("Renovação Omie excedeu 8000ms" → 503 no /d/*).
 const OMIE_REFRESH_MS = 25_000;
+// Consulta de 1 título (status). Se estourar, vale o status gravado no banco.
+const OMIE_STATUS_MS = 8_000;
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -65,8 +67,9 @@ export const Route = createFileRoute("/d/$token")({
               dueItemDoc = dueItem.documentNumber;
             }
 
-            // Se já sabemos que está pago/cancelado e a URL salva é efêmera, responde na hora
-            // (Omie não regenera PDF de título liquidado — evita timeout inútil).
+            // Banco diz pago/cancelado e a URL salva é efêmera: responde sem tentar o PDF
+            // (Omie não regenera PDF de título liquidado). Antes confirma o título na Omie —
+            // o banco já fechou título em aberto e o cliente recebia "já foi pago" à toa.
             if (looksLikeEphemeralOmieUrl(row.targetUrl)) {
               const earlyClosed = closedReceivablePublicMessage({
                 itemType: dueItemType,
@@ -74,8 +77,26 @@ export const Route = createFileRoute("/d/$token")({
                 documentNumber: dueItemDoc,
               });
               if (earlyClosed) {
-                await touchDocLink(row.token);
-                return plainResponse(earlyClosed, 410);
+                let openStatus: string | null = null;
+                if (dueItem) {
+                  try {
+                    const { verifyDueItemOpenLive } = await import("@/server/omie/receivable-live");
+                    const live = await withTimeout(
+                      verifyDueItemOpenLive(dueItem),
+                      OMIE_STATUS_MS,
+                      "Checagem de status Omie",
+                    );
+                    if (live.ok && live.open) openStatus = live.status?.trim() || "A VENCER";
+                  } catch (error) {
+                    console.warn("[doc-link] checagem de status Omie falhou", error);
+                  }
+                }
+                if (!openStatus) {
+                  await touchDocLink(row.token);
+                  return plainResponse(earlyClosed, 410);
+                }
+                // Omie confirma em aberto: ignora o status do banco e segue para renovar o PDF.
+                dueItemStatus = openStatus;
               }
             }
 

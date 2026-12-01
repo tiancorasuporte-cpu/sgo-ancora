@@ -426,6 +426,53 @@ export async function markStaleOpenDueItems(input: {
   return closedBoletos + closedFiscal + closedCompanions;
 }
 
+/** Status de título pago (cancelado fica de fora: não se reabre). */
+const PAID_STATUS_SQL_LIST = ["RECEBIDO", "BAIXADO", "LIQUIDADO", "PAGO"] as const;
+
+/** Boletos gravados como pagos nos últimos dias — para reconferir na Omie (fechamento indevido). */
+export async function listRecentlyPaidBoletos(days = 7, limit = 1000) {
+  const db = await getDb();
+  const safeDays = Math.max(1, Math.min(90, Math.floor(days)));
+  const lim = Math.max(1, Math.min(5000, Math.floor(limit)));
+  const rows = await db<DueItemRow[]>`
+    select *
+    from due_items
+    where item_type = 'boleto'
+      and omie_code is not null
+      and upper(trim(coalesce(status, ''))) in ${db(PAID_STATUS_SQL_LIST)}
+      and synced_at >= now() - (${safeDays}::int * interval '1 day')
+    order by synced_at desc, id desc
+    limit ${lim}
+  `;
+  return rows.map(toDueItem);
+}
+
+/**
+ * Reabre boleto + notas da mesma parcela que estavam como pagos, quando a Omie
+ * confirma que o título segue em aberto.
+ */
+export async function reopenDueItemsOfTitle(input: {
+  omieAppId: string;
+  omieCode: number;
+  dueDate: string;
+  status: string;
+}) {
+  const db = await getDb();
+  const status = input.status.trim().toUpperCase().slice(0, 80);
+  const due = input.dueDate.slice(0, 10);
+  if (!input.omieCode || !due || !status) return 0;
+  const rows = await db<{ id: number }[]>`
+    update due_items
+    set status = ${status}, synced_at = now()
+    where omie_app_id = ${input.omieAppId}
+      and omie_code = ${input.omieCode}
+      and due_date = ${due}::date
+      and upper(trim(coalesce(status, ''))) in ${db(PAID_STATUS_SQL_LIST)}
+    returning id
+  `;
+  return rows.length;
+}
+
 /** IDs em aberto (boletos primeiro) para reconciliação ao vivo na Omie. */
 export async function listOpenBoletosForLiveReconcile(limit = 80) {
   const db = await getDb();
