@@ -95,7 +95,7 @@ function mapDriver(row: Record<string, unknown>): FleetDriver {
 }
 
 const MAX_PHOTO_CHARS = 1_600_000;
-const MAX_THUMB_CHARS = 120_000;
+const MAX_THUMB_CHARS = 350_000;
 const PHOTO_MIME = /^data:image\/(jpeg|png|webp);base64,/;
 
 function assertFleetPhoto(value: string, max: number, label: string) {

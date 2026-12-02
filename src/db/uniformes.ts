@@ -110,7 +110,7 @@ type Db = Awaited<ReturnType<typeof getDb>>;
 type Row = Record<string, unknown>;
 
 const MAX_PHOTO_CHARS = 1_600_000;
-const MAX_THUMB_CHARS = 120_000;
+const MAX_THUMB_CHARS = 350_000;
 const MAX_SIGNATURE_CHARS = 600_000;
 
 function toNumber(value: unknown) {

@@ -40,25 +40,33 @@ function render(img: HTMLImageElement, maxSide: number, quality: number) {
   if (!ctx) throw new Error("Navegador sem suporte a imagens.");
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, width, height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   ctx.drawImage(img, 0, 0, width, height);
   return canvas.toDataURL("image/jpeg", quality);
 }
 
-/** Fotos de celular têm vários MB; reduzimos antes de enviar ao servidor. */
+/** Fotos de celular têm vários MB; reduzimos antes de enviar ao servidor.
+ *  A miniatura precisa cobrir o card do estoque em telas retina (~720px),
+ *  senão o CSS estica 240px e a peça fica borrada na grade. */
 export async function compressPhoto(file: File): Promise<CapturedPhoto> {
   if (!file.type.startsWith("image/")) throw new Error("Selecione um arquivo de imagem.");
   const img = await loadImage(file);
-  let foto = render(img, 1280, 0.8);
-  if (foto.length > 1_400_000) foto = render(img, 960, 0.7);
-  const thumb = render(img, 240, 0.7);
+  let foto = render(img, 1600, 0.86);
+  if (foto.length > 1_400_000) foto = render(img, 1280, 0.8);
+  if (foto.length > 1_400_000) foto = render(img, 960, 0.74);
+  let thumb = render(img, 720, 0.84);
+  if (thumb.length > 320_000) thumb = render(img, 560, 0.8);
   return { foto, thumb };
 }
 
 async function compressDataUrl(dataUrl: string): Promise<CapturedPhoto> {
   const img = await loadImageFromDataUrl(dataUrl);
-  let foto = render(img, 1280, 0.8);
-  if (foto.length > 1_400_000) foto = render(img, 960, 0.7);
-  const thumb = render(img, 240, 0.7);
+  let foto = render(img, 1600, 0.86);
+  if (foto.length > 1_400_000) foto = render(img, 1280, 0.8);
+  if (foto.length > 1_400_000) foto = render(img, 960, 0.74);
+  let thumb = render(img, 720, 0.84);
+  if (thumb.length > 320_000) thumb = render(img, 560, 0.8);
   return { foto, thumb };
 }
 
