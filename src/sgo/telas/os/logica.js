@@ -247,8 +247,9 @@ export function montar(__EU) {
     return (e.setDate(e.getDate() + u), isoOf(e));
   }
   function dm(u) {
+    if (!u || typeof u !== "string") return "";
     var e = u.split("-");
-    return e[2] + "/" + e[1];
+    return e.length >= 3 ? e[2] + "/" + e[1] : String(u);
   }
   /* OS em teste (coluna 7.1): a OS continua na etapa Executado (6) com u.teste = {desde, ate, dias, motivo, por, quando} */
   function diasEntre(de, ate) {
@@ -723,12 +724,18 @@ export function montar(__EU) {
       this.showToast("ok", "OS " + c.num + " voltou para “Executado”.");
     }
     applyMove(e, a, o, r, s, d) {
+      if (!e || e.id == null) return;
       var c = e.stage,
-        m = e.itens,
-        l = Object.assign({}, e, { stage: a, itens: m, pending: null }, s || {});
+        m = Array.isArray(e.itens) ? e.itens : [],
+        hist0 = Array.isArray(e.hist) ? e.hist : [],
+        l = Object.assign({}, e, { stage: a, itens: m, hist: hist0, pending: null }, s || {});
+      if (!Array.isArray(l.itens)) l.itens = [];
+      if (!Array.isArray(l.hist)) l.hist = hist0.slice();
       (a !== 5 && (l.pausa = null),
         a !== 6 && e.teste && ((l.testeFeito = Object.assign({}, e.teste, { saiu: isoOf(TODAY) })), (l.teste = null)),
-        a < 4 && c >= 4 && ((l.agenda = "A reagendar"), (l.agDate = null), (l.hora = null)),
+        a < 4 &&
+          c >= 4 &&
+          ((l.agenda = "A reagendar"), (l.agDate = null), (l.hora = null), (l.periodo = null)),
         a < 4 &&
           c >= 4 &&
           !(d && d.keepEquipe) &&
@@ -736,9 +743,9 @@ export function montar(__EU) {
         a < 5 &&
           c >= 5 &&
           ((l.itens = l.itens.map(function (v) {
-            return v.st === "campo" ? it(v.qtd, v.nome, "separado") : v;
+            return v && v.st === "campo" ? it(v.qtd, v.nome, "separado") : v;
           })),
-          (l.hist = e.hist.concat([
+          (l.hist = hist0.concat([
             h(
               nowLabel(),
               o,
@@ -749,7 +756,7 @@ export function montar(__EU) {
         c >= 6 &&
           a === 5 &&
           (l.itens = l.itens.map(function (v) {
-            return v.st === "aplicado" ? it(v.qtd, v.nome, "campo") : v;
+            return v && v.st === "aplicado" ? it(v.qtd, v.nome, "campo") : v;
           })),
         c === 1 && a !== 1 && ((l.fromCompras = !1), (l.fromTecnico = !1)),
         a !== 4 && !(s && "envio" in s) && (l.envio = null),
@@ -776,7 +783,7 @@ export function montar(__EU) {
           (l.co = null)),
         a === LAST && (l.finDate = isoOf(TODAY)),
         c === LAST && a !== LAST && ((l.finDate = null), (l.fech = null)),
-        (l.hist = e.hist.concat([h(nowLabel(), o, r)])),
+        (l.hist = (Array.isArray(e.hist) ? e.hist : hist0).concat([h(nowLabel(), o, r)])),
         this.patch(e.id, function () {
           return l;
         }));
@@ -799,7 +806,7 @@ export function montar(__EU) {
           return;
         }
         // Checklist ainda não é obrigatório para concluir a OS.
-        if (isDirect(o) && r === 3 && a < 3 && !o.itens.length) {
+        if (isDirect(o) && r === 3 && a < 3 && !(o.itens || []).length) {
           this.showToast(
             "err",
             "OS de manuten\xE7\xE3o, monitoramento ou or\xE7amento n\xE3o passa por separa\xE7\xE3o. Se o t\xE9cnico precisar de material, ele solicita dentro da OS durante a execu\xE7\xE3o.",
@@ -1074,22 +1081,27 @@ export function montar(__EU) {
     }
     retRequest() {
       var e = this.state.ret,
-        a = this.find(e.id),
-        o = this.state.role;
-      if (!e.motivo.trim()) {
+        a = e && this.find(e.id),
+        o = this.state.role,
+        to = e ? Number(e.to) : NaN;
+      if (!e || !a || !STAGES[a.stage] || !STAGES[to]) {
+        this.setState({ ret: null });
+        return;
+      }
+      if (!String(e.motivo || "").trim()) {
         this.setRet({ err: "Informe o motivo do retorno." });
         return;
       }
-      var r = { to: e.to, motivo: e.motivo.trim(), by: o, quando: nowLabel() },
+      var r = { to: to, motivo: e.motivo.trim(), by: o, quando: nowLabel() },
         s = this;
       (this.patch(a.id, function (d) {
         return Object.assign({}, d, {
           pending: r,
-          hist: d.hist.concat([
+          hist: (Array.isArray(d.hist) ? d.hist : []).concat([
             h(
               r.quando,
               o,
-              "Retorno solicitado: " + STAGES[d.stage].name + " \u2192 " + STAGES[e.to].name,
+              "Retorno solicitado: " + STAGES[d.stage].name + " \u2192 " + STAGES[to].name,
             ),
           ]),
         });
@@ -1102,9 +1114,14 @@ export function montar(__EU) {
     }
     retAuthorize() {
       var e = this.state.ret,
-        a = this.find(e.id),
-        o = this.state.role;
-      if (!e.motivo.trim()) {
+        a = e && this.find(e.id),
+        o = this.state.role,
+        to = e ? Number(e.to) : NaN;
+      if (!e || !a || !STAGES[a.stage] || !STAGES[to]) {
+        this.setState({ ret: null });
+        return;
+      }
+      if (!String(e.motivo || "").trim()) {
         this.setRet({ err: "Informe o motivo do retorno." });
         return;
       }
@@ -1114,12 +1131,12 @@ export function montar(__EU) {
       }
       (this.applyMove(
         a,
-        e.to,
+        to,
         o,
         "Retorno " +
           STAGES[a.stage].name +
           " \u2192 " +
-          STAGES[e.to].name +
+          STAGES[to].name +
           " \xB7 autorizado com senha do Administrador \xB7 " +
           e.motivo.trim(),
         null,
@@ -1131,22 +1148,27 @@ export function montar(__EU) {
           "OS " +
             a.num +
             " voltou para \u201C" +
-            STAGES[e.to].name +
+            STAGES[to].name +
             "\u201D (autorizado pelo Administrador).",
         ));
     }
     retAdmin() {
       var e = this.state.ret,
-        a = this.find(e.id),
-        o = e.motivo.trim();
+        a = e && this.find(e.id),
+        o = e ? String(e.motivo || "").trim() : "",
+        to = e ? Number(e.to) : NaN;
+      if (!e || !a || !STAGES[a.stage] || !STAGES[to]) {
+        this.setState({ ret: null });
+        return;
+      }
       (this.applyMove(
         a,
-        e.to,
+        to,
         ADMIN,
         "Retorno pelo Administrador: " +
           STAGES[a.stage].name +
           " \u2192 " +
-          STAGES[e.to].name +
+          STAGES[to].name +
           (o ? " \xB7 " + o : ""),
         null,
         { keepEquipe: !0 },
@@ -1154,7 +1176,7 @@ export function montar(__EU) {
         this.setState({ ret: null }),
         this.showToast(
           "ok",
-          "OS " + a.num + " voltou para \u201C" + STAGES[e.to].name + "\u201D.",
+          "OS " + a.num + " voltou para \u201C" + STAGES[to].name + "\u201D.",
         ));
     }
     approve(e) {
@@ -1883,8 +1905,8 @@ export function montar(__EU) {
             : "estoque da empresa";
       (this.patch(a.id, function (c) {
         return Object.assign({}, c, {
-          itens: c.itens.concat([s]),
-          hist: c.hist.concat([
+          itens: (Array.isArray(c.itens) ? c.itens : []).concat([s]),
+          hist: (Array.isArray(c.hist) ? c.hist : []).concat([
             h(
               nowLabel(),
               o,
@@ -1904,6 +1926,53 @@ export function montar(__EU) {
           "ok",
           s.qtd + " " + s.nome + " inclu\xEDdo no OS " + a.num + " (saiu do " + d + ").",
         ));
+    }
+    removerExtra(id, idx) {
+      var a = this.find(id),
+        o = this.state.role,
+        i = Number(idx);
+      if (!a || !Number.isInteger(i) || i < 0) return;
+      if (a.confPend) {
+        this.showToast("err", "Confer\xEAncia j\xE1 enviada ao t\xE9cnico. N\xE3o d\xE1 para alterar itens adicionais agora.");
+        return;
+      }
+      if (!(a.stage === 5 || a.stage === 6) && !(this.state.conf && this.state.conf.id === id)) {
+        this.showToast("err", "S\xF3 \xE9 poss\xEDvel remover item adicional durante a execu\xE7\xE3o ou na confer\xEAncia.");
+        return;
+      }
+      var itens = Array.isArray(a.itens) ? a.itens : [],
+        alvo = itens[i];
+      if (!alvo || alvo.st !== "extra") {
+        this.showToast("err", "Esse item n\xE3o \xE9 um adicional que possa ser removido.");
+        return;
+      }
+      var d =
+        alvo.origem === "tecnico"
+          ? "estoque do t\xE9cnico (" + (a.tecnico || "equipe") + ")"
+          : "estoque da empresa";
+      (this.patch(id, function (c) {
+        var lista = Array.isArray(c.itens) ? c.itens : [],
+          rem = lista[i];
+        if (!rem || rem.st !== "extra") return c;
+        return Object.assign({}, c, {
+          itens: lista.filter(function (_t, n) {
+            return n !== i;
+          }),
+          hist: (Array.isArray(c.hist) ? c.hist : []).concat([
+            h(
+              nowLabel(),
+              o,
+              "Item adicional removido (n\xE3o utilizado): " +
+                rem.qtd +
+                " " +
+                rem.nome +
+                " \xB7 " +
+                d,
+            ),
+          ]),
+        });
+      }),
+        this.showToast("ok", (alvo.qtd || "") + " " + alvo.nome + " removido da OS " + a.num + "."));
     }
     openConf(e) {
       var a = {};
@@ -2268,21 +2337,22 @@ export function montar(__EU) {
       var a = this,
         o = this.state.role,
         r = this.isAdmin(),
-        s = e.itens.length,
-        d = e.itens.filter(function (S) {
-          return S.st === "separado" || S.st === "chegou";
+        itens = Array.isArray(e.itens) ? e.itens : [],
+        s = itens.length,
+        d = itens.filter(function (S) {
+          return S && (S.st === "separado" || S.st === "chegou");
         }).length,
-        c = e.itens.filter(function (S) {
-          return S.st === "comprar";
+        c = itens.filter(function (S) {
+          return S && S.st === "comprar";
         }).length,
-        m = e.itens.filter(function (S) {
-          return S.st === "comprado";
+        m = itens.filter(function (S) {
+          return S && S.st === "comprado";
         }),
-        l = e.itens.filter(function (S) {
-          return S.st === "pendente" || S.st === "recebido";
+        l = itens.filter(function (S) {
+          return S && (S.st === "pendente" || S.st === "recebido");
         }).length,
-        v = e.itens.filter(function (S) {
-          return S.st === "recebido";
+        v = itens.filter(function (S) {
+          return S && S.st === "recebido";
         }).length,
         A = isoOf(TODAY),
         O =
@@ -2321,7 +2391,8 @@ export function montar(__EU) {
                   ? ((n = e.stage === 5 ? "Material com a equipe" : "Material conferido"),
                     (M = e.stage === 5 ? "chip" : "chip chip-ok"))
                   : ((n = "Materiais completos"), (M = "chip chip-ok"));
-      var z = STAGES[e.stage].mover,
+      var stageInfo = STAGES[e.stage] || STAGES[0],
+        z = stageInfo.mover,
         I = !!e.pending,
         q = e.stage === 4 && e.envio ? e.envio : null,
         proximo = e.stage < LAST ? e.stage + 1 : e.stage,
@@ -2335,7 +2406,10 @@ export function montar(__EU) {
           podeMoverOsCliente(e.stage, proximo, o),
         T,
         tst = testeInfo(e),
-        podeT = !I && e.stage === 6 && a.podeTeste(e);
+        podeT = !I && e.stage === 6 && a.podeTeste(e),
+        levItens = e.lev && Array.isArray(e.lev.itens) ? e.lev.itens : [],
+        pendingToName =
+          I && e.pending && STAGES[e.pending.to] ? STAGES[e.pending.to].name : "";
       return (
         I
           ? (T = "Travado")
@@ -2355,6 +2429,7 @@ export function montar(__EU) {
                       ? (T = "Com voc\xEA")
                       : (T = "Com " + z),
         Object.assign({}, e, {
+          itens: itens,
           agenda: agLabel(e),
           emTeste: !!tst,
           testeLabel: tst ? tst.label : "",
@@ -2377,12 +2452,12 @@ export function montar(__EU) {
           tirarTeste: function () {
             a.tirarTeste(e.id);
           },
-          hasExtras: e.itens.some(function (S) {
-            return S.st === "extra";
+          hasExtras: itens.some(function (S) {
+            return S && S.st === "extra";
           }),
           extrasLabel: (function () {
-            var S = e.itens.filter(function (L) {
-              return L.st === "extra";
+            var S = itens.filter(function (L) {
+              return L && L.st === "extra";
             }).length;
             return (
               "+" + S + (S === 1 ? " adicional" : " adicionais") + " \xB7 incluir no or\xE7amento"
@@ -2415,8 +2490,8 @@ export function montar(__EU) {
                 ? "Or\xE7amento no Comercial \xB7 " + e.ticketCom
                 : e.lev
                   ? "Or\xE7amento: " +
-                    e.lev.itens.length +
-                    (e.lev.itens.length === 1 ? " item levantado" : " itens levantados")
+                    levItens.length +
+                    (levItens.length === 1 ? " item levantado" : " itens levantados")
                   : "Or\xE7amento ainda n\xE3o inclu\xEDdo",
           tipoCls: "tipo tipo-" + e.tipo,
           fromComprasLabel: "Voltou de compras \xB7 separar " + v + (v === 1 ? " item" : " itens"),
@@ -2431,7 +2506,7 @@ export function montar(__EU) {
                 ? "Check-out " + hm(e.co) + " \xB7 " + dur(e.ci, e.co) + " no local"
                 : e.ci
                   ? "No local desde " + hm(e.ci)
-                  : e.itens.length
+                  : itens.length
                     ? "Com o material \xB7 aguardando check-in"
                     : "Aguardando check-in",
           siteCls:
@@ -2446,7 +2521,7 @@ export function montar(__EU) {
                     ? "chip-lock"
                     : "chip-info"),
           isPending: I,
-          pendingTo: I ? STAGES[e.pending.to].name : "",
+          pendingTo: pendingToName,
           adminPending: I && r,
           drag: I || a.soConsulta() ? "false" : "true",
           cls:
@@ -2829,8 +2904,8 @@ export function montar(__EU) {
                 ? [
                     (function () {
                       var g = b.filter(function (C) {
-                        return C.itens.some(function (k) {
-                          return k.st === "comprar";
+                        return (C.itens || []).some(function (k) {
+                          return k && k.st === "comprar";
                         });
                       });
                       return {
@@ -2845,8 +2920,8 @@ export function montar(__EU) {
                     })(),
                     (function () {
                       var g = b.filter(function (C) {
-                        return !C.itens.some(function (k) {
-                          return k.st === "comprar";
+                        return !(C.itens || []).some(function (k) {
+                          return k && k.st === "comprar";
                         });
                       });
                       return {
@@ -3032,10 +3107,11 @@ export function montar(__EU) {
         M = null;
       if (n) {
         var z = this.decorate(n),
-          I = STAGES[n.stage].mover,
+          stageOpen = STAGES[n.stage] || STAGES[0],
+          I = stageOpen.mover,
           q = n.pending;
         M = Object.assign({}, z, {
-          stageName: STAGES[n.stage].name + (z.emTeste ? " \xB7 OS em teste" : ""),
+          stageName: stageOpen.name + (z.emTeste ? " \xB7 OS em teste" : ""),
           tipoFull: tipoLabel(n),
           canEditMoni: true,
           moni: n.moni && n.moni.conta ? n.moni : null,
@@ -3081,12 +3157,12 @@ export function montar(__EU) {
           },
           hasRel: !!n.rel,
           relTexto: n.rel ? n.rel.texto : "",
-          relFotos: n.rel
+          relFotos: n.rel && Array.isArray(n.rel.fotos)
             ? n.rel.fotos.filter(function (t) {
                 return String(t).charAt(0) !== "/";
               })
             : [],
-          relFotosImg: n.rel
+          relFotosImg: n.rel && Array.isArray(n.rel.fotos)
             ? n.rel.fotos
                 .filter(function (t) {
                   return String(t).charAt(0) === "/";
@@ -3199,7 +3275,7 @@ export function montar(__EU) {
                 ? "Atendimento encerrado. A OS pode ser conclu\xEDda."
                 : n.ci
                   ? "T\xE9cnico no local. Ao sair, ele faz o check-out no app."
-                  : (n.itens.length
+                  : ((Array.isArray(n.itens) ? n.itens.length : 0)
                       ? "O t\xE9cnico j\xE1 pegou o material (pode estar levando para v\xE1rias OS), mas ainda n\xE3o chegou. "
                       : "OS sem material: foi direto para execu\xE7\xE3o. ") +
                     "O tempo de atendimento conta a partir do check-in no local.",
@@ -3230,7 +3306,9 @@ export function montar(__EU) {
               : "Enviada em " +
                 n.envio.quando +
                 ". O t\xE9cnico abre a OS no app, confere " +
-                (n.itens.length ? "os " + n.itens.length + " itens" : "os dados") +
+                ((Array.isArray(n.itens) ? n.itens.length : 0)
+                  ? "os " + n.itens.length + " itens"
+                  : "os dados") +
                 " e d\xE1 OK. S\xF3 ent\xE3o ela entra em execu\xE7\xE3o e o material sai do estoque."
             : "",
           appCls: n.envio && n.envio.div ? "appbox appbox-div" : "appbox",
@@ -3267,7 +3345,7 @@ export function montar(__EU) {
           },
           hasLev: !!n.lev,
           showMat: n.tipo !== "visita",
-          levItens: n.lev
+          levItens: n.lev && Array.isArray(n.lev.itens)
             ? n.lev.itens.map(function (t) {
                 return { qtd: t.qtd, nome: t.nome, obs: t.obs, hasObs: !!t.obs };
               })
@@ -3311,7 +3389,7 @@ export function montar(__EU) {
               : "\u2014",
           pendingBy: q ? q.by + " em " + q.quando : "",
           pendingMotivo: q ? q.motivo : "",
-          itens: n.itens.map(function (t, i) {
+          itens: (Array.isArray(n.itens) ? n.itens : []).map(function (t, i) {
             var b = !q && n.stage === 1 && (a === "Estoque" || o),
               p =
                 !q &&
@@ -3343,6 +3421,14 @@ export function montar(__EU) {
               waitReceive: !q && n.stage === 2 && t.st === "comprado" && !k,
               receive: function () {
                 e.receiveItem(n.id, i);
+              },
+              canRemoveExtra:
+                !q &&
+                t.st === "extra" &&
+                n.stage === 5 &&
+                (a === "Assist\xEAncia" || a === "Estoque" || o),
+              removeExtra: function () {
+                e.removerExtra(n.id, i);
               },
               editSep: b,
               sepOn: t.st === "separado" ? "true" : "false",
@@ -3399,7 +3485,7 @@ export function montar(__EU) {
               : a === "Estoque"
                 ? "Quando o material chegar, clique em \u201CChegou \xB7 dar entrada no estoque\u201D em cada item. Ao dar entrada no \xFAltimo, a OS volta para a Separa\xE7\xE3o."
                 : "Para cada item a comprar, informe a previs\xE3o de chegada e marque como comprado. O item fica aguardando chegada; na data prevista ele fica vermelho at\xE9 o Estoque confirmar a entrada.",
-          hist: n.hist.slice().reverse(),
+          hist: Array.isArray(n.hist) ? n.hist.slice().reverse() : [],
           canAddExtra:
             !q &&
             n.stage === 5 &&
@@ -3425,47 +3511,58 @@ export function montar(__EU) {
       var y = this.state.ret,
         T = null;
       if (y) {
-        for (var S = this.find(y.id), L = [], j = 0; j < S.stage; j++)
-          L.push({ v: String(j), label: j + 1 + ". " + STAGES[j].name });
-        T = {
-          num: S.num,
-          cliente: S.cliente,
-          fromName: STAGES[S.stage].name,
-          title: o ? "Voltar etapa" : "Solicitar retorno de etapa",
-          to: String(y.to),
-          options: L,
-          motivo: y.motivo,
-          senha: y.senha,
-          motivoLabel: o ? "Motivo (opcional)" : "Motivo do retorno",
-          isAdmin: o,
-          notAdmin: !o,
-          hasErr: !!y.err,
-          err: y.err,
-          onTo: function (t) {
-            e.setRet({ to: parseInt(t.target.value, 10), err: "" });
-          },
-          onMotivo: function (t) {
-            e.setRet({ motivo: t.target.value, err: "" });
-          },
-          onSenha: function (t) {
-            e.setRet({ senha: t.target.value, err: "" });
-          },
-          request: function () {
-            e.retRequest();
-          },
-          authorize: function () {
-            e.retAuthorize();
-          },
-          adminGo: function () {
-            e.retAdmin();
-          },
-        };
+        var S = this.find(y.id);
+        if (!S) {
+          Promise.resolve().then(function () {
+            if (e.state.ret && e.state.ret.id === y.id) e.setState({ ret: null });
+          });
+        } else {
+          for (var L = [], j = 0; j < S.stage; j++)
+            L.push({ v: String(j), label: j + 1 + ". " + STAGES[j].name });
+          T = {
+            num: S.num,
+            cliente: S.cliente,
+            fromName: STAGES[S.stage].name,
+            title: o ? "Voltar etapa" : "Solicitar retorno de etapa",
+            to: String(y.to),
+            options: L,
+            motivo: y.motivo,
+            senha: y.senha,
+            motivoLabel: o ? "Motivo (opcional)" : "Motivo do retorno",
+            isAdmin: o,
+            notAdmin: !o,
+            hasErr: !!y.err,
+            err: y.err,
+            onTo: function (t) {
+              e.setRet({ to: parseInt(t.target.value, 10), err: "" });
+            },
+            onMotivo: function (t) {
+              e.setRet({ motivo: t.target.value, err: "" });
+            },
+            onSenha: function (t) {
+              e.setRet({ senha: t.target.value, err: "" });
+            },
+            request: function () {
+              e.retRequest();
+            },
+            authorize: function () {
+              e.retAuthorize();
+            },
+            adminGo: function () {
+              e.retAdmin();
+            },
+          };
+        }
       }
       var D = this.state.sched,
         ce = null;
       if (D) {
         var ue = this.find(D.id);
-        ce = {
+        if (!ue) {
+          Promise.resolve().then(function () {
+            if (e.state.sched && e.state.sched.id === D.id) e.setState({ sched: null });
+          });
+        } else ce = {
           id: D.id,
           num: ue.num,
           cliente: ue.cliente,
@@ -3522,91 +3619,106 @@ export function montar(__EU) {
         var G = this.find(F.id),
           Ie = [],
           ee = 0;
-        G.itens.forEach(function (t, i) {
-          if (t.st === "campo") {
-            var b = parseInt(F.used[i], 10),
-              p = isNaN(b) ? null : qn(t) - b;
-            (p > 0 && (ee += p),
-              Ie.push({
-                nome: t.nome,
-                saiu: qn(t),
-                usado: F.used[i],
-                inputId: "cf-" + i,
-                devLabel:
-                  p === null ? "\u2014" : p < 0 ? "excedeu" : p === 0 ? "0" : p + " p/ estoque",
-                devCls:
-                  "st " +
-                  (p === null
-                    ? "st-pendente"
-                    : p < 0
-                      ? "st-late"
-                      : p > 0
-                        ? "st-chegou"
-                        : "st-separado"),
-                onUsado: function (w) {
-                  var g = Object.assign({}, e.state.conf.used);
-                  ((g[i] = w.target.value),
-                    e.setState({ conf: Object.assign({}, e.state.conf, { used: g, err: "" }) }));
-                },
-              }));
-          }
-        });
-        var Q = G.itens
-          .filter(function (t) {
-            return t.st === "extra";
-          })
-          .map(function (t) {
-            return {
-              qtd: t.qtd,
-              nome: t.nome,
-              origemLabel: origemLabel(t).replace("Adicional \xB7 ", ""),
-            };
+        if (!G) {
+          Promise.resolve().then(function () {
+            if (e.state.conf && e.state.conf.id === F.id) e.setState({ conf: null });
           });
-        de = {
-          num: G.num,
-          cliente: G.cliente,
-          equipe: G.tecnico || "Equipe",
-          rows: Ie,
-          extras: Q,
-          hasExtras: Q.length > 0,
-          noExtras: Q.length === 0,
-          resumoDev: ee
-            ? ee +
-              (ee === 1 ? " unidade volta" : " unidades voltam") +
-              " para o estoque da empresa."
-            : "Nada volta para o estoque da empresa.",
-          resumoExtra: Q.length
-            ? Q.length +
-              (Q.length === 1 ? " item adicional" : " itens adicionais") +
-              " para incluir no or\xE7amento/faturamento."
-            : "Sem itens adicionais.",
-          chkEst: !!F.chkEst,
-          chkTec: !!F.chkTec,
-          hasErr: !!F.err,
-          err: F.err,
-          onEst: function (t) {
-            e.setState({
-              conf: Object.assign({}, e.state.conf, { chkEst: t.target.checked, err: "" }),
-            });
-          },
-          onTec: function (t) {
-            e.setState({
-              conf: Object.assign({}, e.state.conf, { chkTec: t.target.checked, err: "" }),
-            });
-          },
-          addExtra: function () {
-            e.openAddx(G);
-          },
-          confirm: function () {
-            e.confirmConf();
-          },
-        };
+        } else {
+          (Array.isArray(G.itens) ? G.itens : []).forEach(function (t, i) {
+            if (t && t.st === "campo") {
+              var b = parseInt(F.used[i], 10),
+                p = isNaN(b) ? null : qn(t) - b;
+              (p > 0 && (ee += p),
+                Ie.push({
+                  nome: t.nome,
+                  saiu: qn(t),
+                  usado: F.used[i],
+                  inputId: "cf-" + i,
+                  devLabel:
+                    p === null ? "\u2014" : p < 0 ? "excedeu" : p === 0 ? "0" : p + " p/ estoque",
+                  devCls:
+                    "st " +
+                    (p === null
+                      ? "st-pendente"
+                      : p < 0
+                        ? "st-late"
+                        : p > 0
+                          ? "st-chegou"
+                          : "st-separado"),
+                  onUsado: function (w) {
+                    var g = Object.assign({}, e.state.conf.used);
+                    ((g[i] = w.target.value),
+                      e.setState({ conf: Object.assign({}, e.state.conf, { used: g, err: "" }) }));
+                  },
+                }));
+            }
+          });
+          var Q = (Array.isArray(G.itens) ? G.itens : [])
+            .map(function (t, idx) {
+              return t && t.st === "extra"
+                ? {
+                    idx: idx,
+                    qtd: t.qtd,
+                    nome: t.nome,
+                    origemLabel: origemLabel(t).replace("Adicional \xB7 ", ""),
+                    remove: function () {
+                      e.removerExtra(G.id, idx);
+                    },
+                  }
+                : null;
+            })
+            .filter(Boolean);
+          de = {
+            num: G.num,
+            cliente: G.cliente,
+            equipe: G.tecnico || "Equipe",
+            rows: Ie,
+            extras: Q,
+            hasExtras: Q.length > 0,
+            noExtras: Q.length === 0,
+            resumoDev: ee
+              ? ee +
+                (ee === 1 ? " unidade volta" : " unidades voltam") +
+                " para o estoque da empresa."
+              : "Nada volta para o estoque da empresa.",
+            resumoExtra: Q.length
+              ? Q.length +
+                (Q.length === 1 ? " item adicional" : " itens adicionais") +
+                " para incluir no or\xE7amento/faturamento."
+              : "Sem itens adicionais.",
+            chkEst: !!F.chkEst,
+            chkTec: !!F.chkTec,
+            hasErr: !!F.err,
+            err: F.err,
+            onEst: function (t) {
+              e.setState({
+                conf: Object.assign({}, e.state.conf, { chkEst: t.target.checked, err: "" }),
+              });
+            },
+            onTec: function (t) {
+              e.setState({
+                conf: Object.assign({}, e.state.conf, { chkTec: t.target.checked, err: "" }),
+              });
+            },
+            addExtra: function () {
+              e.openAddx(G);
+            },
+            confirm: function () {
+              e.confirmConf();
+            },
+          };
+        }
       }
       var B = this.state.addx,
         le = null;
       if (B) {
-        var De = this.find(B.id),
-          Be = [
+        var De = this.find(B.id);
+        if (!De) {
+          Promise.resolve().then(function () {
+            if (e.state.addx && e.state.addx.id === B.id) e.setState({ addx: null });
+          });
+        } else {
+          var Be = [
             {
               v: "empresa",
               label: "Estoque da empresa (\xC2ncora)",
@@ -3646,12 +3758,19 @@ export function montar(__EU) {
             e.confirmAddx();
           },
         };
+        }
       }
       var P = this.state.exec,
         me = null;
       if (P) {
         var R = this.find(P.id);
-        me = {
+        if (!R) {
+          Promise.resolve().then(function () {
+            if (e.state.exec && e.state.exec.id === P.id) e.setState({ exec: null });
+          });
+        } else {
+          var nItensExec = Array.isArray(R.itens) ? R.itens.length : 0;
+          me = {
           id: P.id,
           num: R.num,
           cliente: R.cliente,
@@ -3659,14 +3778,14 @@ export function montar(__EU) {
           agenda: agLabel(R),
           hasPre: !!P.pre,
           pre: P.pre,
-          nItens: R.itens.length,
+          nItens: nItensExec,
           saidaTxt:
             R.tipo === "visita"
               ? "A OS vai para o app do t\xE9cnico principal da equipe. Quando o t\xE9cnico der OK, ela entra em execu\xE7\xE3o. OS de or\xE7amento n\xE3o tem sa\xEDda de material."
-              : R.itens.length
+              : nItensExec
                 ? "A OS vai para o app do t\xE9cnico principal da equipe. O t\xE9cnico confere os " +
-                  R.itens.length +
-                  (R.itens.length === 1 ? " item" : " itens") +
+                  nItensExec +
+                  (nItensExec === 1 ? " item" : " itens") +
                   " e d\xE1 OK; s\xF3 ent\xE3o ela entra em execu\xE7\xE3o e o material sai do estoque para a equipe."
                 : "Esta OS n\xE3o tem material vinculado. Se o t\xE9cnico precisar de algum produto no local, ele solicita dentro da OS e ela volta para a Separa\xE7\xE3o.",
           hasErr: !!P.err,
@@ -3694,6 +3813,7 @@ export function montar(__EU) {
             e.confirmExec();
           },
         };
+        }
       }
       var V = this.state.eqFilter,
         calQ = String(this.state.calQ || "")
@@ -4362,8 +4482,10 @@ export function montar(__EU) {
         Z = [];
       this.state.cards.forEach(function (t) {
         t.stage === 2 &&
+          Array.isArray(t.itens) &&
           t.itens.forEach(function (i) {
-            i.st === "comprado" &&
+            i &&
+              i.st === "comprado" &&
               i.prev &&
               i.prev <= ze &&
               Z.push({

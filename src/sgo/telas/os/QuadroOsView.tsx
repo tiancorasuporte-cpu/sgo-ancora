@@ -59,12 +59,14 @@ function passaCard(card: any, filtro: FiltroCol) {
       .toLocaleLowerCase();
     if (!texto.includes(nome)) return false;
   }
-  if (!cardTemMaterial(card, filtro.material)) return false;
+  if (!cardTemMaterial(card, filtro.material || "")) return false;
+  // Data só filtra quem tem agDate. OS sem data (ex.: voltou de Agendado → Aguardando) continua visível.
   if (filtro.de || filtro.ate) {
     const dia = String(card?.agDate || "");
-    if (!dia) return false;
-    if (filtro.de && dia < filtro.de) return false;
-    if (filtro.ate && dia > filtro.ate) return false;
+    if (dia) {
+      if (filtro.de && dia < filtro.de) return false;
+      if (filtro.ate && dia > filtro.ate) return false;
+    }
   }
   if (filtro.pausada && !card?.pausa) return false;
   if (filtro.moni && !(card?.moni?.conta)) return false;
@@ -352,7 +354,7 @@ export function QuadroOsView({ v }: { v: any }) {
                   {arr(v["cols"]).map((_col5: any, _i5: number) => {
                     const fid = String(_col5?.["step"] ?? _i5);
                     const filtro = filtros[fid] || FILTRO_VAZIO;
-                    const filtrando = !!(filtro.nome.trim() || filtro.material.trim() || filtro.de || filtro.ate || filtro.pausada || filtro.moni || filtro.atendimento);
+                    const filtrando = !!(filtro.nome.trim() || (filtro.material || "").trim() || filtro.de || filtro.ate || filtro.pausada || filtro.moni || filtro.atendimento);
                     const visiveis = arr(_col5?.["lanes"]).reduce((n: number, lane: any) => n + arr(lane?.["cards"]).filter((card: any) => passaCard(card, filtro)).length, 0);
                     return (
                     <Fragment key={chave(_col5, _i5)}>
@@ -1545,6 +1547,19 @@ export function QuadroOsView({ v }: { v: any }) {
                                     <span className={a(_it20?.["cls"])}>
                                       {t(_it20?.["label"])}
                                     </span>
+                                    {E(_it20?.["canRemoveExtra"]) ? (
+                                      <button
+                                        type={"button"}
+                                        className={"x-btn z58"}
+                                        onClick={fn(_it20?.["removeExtra"])}
+                                        aria-label={a("Remover " + s(_it20?.["nome"]))}
+                                        title={"Remover item não utilizado"}
+                                      >
+                                        <svg aria-hidden={"true"} width={"16"} height={"16"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"2"} strokeLinecap={"round"}>
+                                          <path d={"M6 6l12 12M18 6L6 18"} />
+                                        </svg>
+                                      </button>
+                                    ) : null}
                                   </div>
                                   {E(_it20?.["editSep"]) ? (
                                     <>
@@ -2316,7 +2331,7 @@ export function QuadroOsView({ v }: { v: any }) {
                       ))}
                     </div>
                     <span className={"z3b"}>
-                      {"Usou mais do que saiu? Lance a diferença como item adicional abaixo, informando de qual estoque saiu."}
+                      {"Usou mais do que saiu? Lance a diferença como item adicional. Se lançou algo que não usou, remova na lista abaixo."}
                     </span>
                   </div>
                   <div className={"z2q"}>
@@ -2343,6 +2358,17 @@ export function QuadroOsView({ v }: { v: any }) {
                                   <span className={"st st-extra"}>
                                     {t(_ex30?.["origemLabel"])}
                                   </span>
+                                  <button
+                                    type={"button"}
+                                    className={"x-btn z58"}
+                                    onClick={fn(_ex30?.["remove"])}
+                                    aria-label={a("Remover " + s(_ex30?.["nome"]))}
+                                    title={"Remover item não utilizado"}
+                                  >
+                                    <svg aria-hidden={"true"} width={"18"} height={"18"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"2"} strokeLinecap={"round"}>
+                                      <path d={"M6 6l12 12M18 6L6 18"} />
+                                    </svg>
+                                  </button>
                                 </div>
                             </Fragment>
                           ))}
