@@ -278,8 +278,8 @@ function desenharEditor(){
     '<div class="f span4"><label class="flabel" for="c-obs">Observações para o cliente</label><textarea class="field" id="c-obs"'+dis+'>'+esc(E.obs)+"</textarea></div></div></div></section>";
   // documento
   h+='<section class="card"><div class="card-h"><span class="card-t">Documento para o cliente</span><button class="btn ghost" type="button" id="bt-doc">Visualizar · PDF · imprimir</button></div><div class="card-b"><div class="cks">'+
-    '<label class="ck"><input type="checkbox" id="o-itens"'+(E.ocultarItens?" checked":"")+dis+'><span>Ocultar valores dos itens<small>O documento mostra os itens e só os totais (produtos e mensal).</small></span></label>'+
-    '<label class="ck"><input type="checkbox" id="o-total"'+(E.ocultarTotal?" checked":"")+dis+'><span>Ocultar valor total<small>Esconde o total dos produtos e o valor mensal. Com as duas marcadas, o documento sai sem nenhum valor.</small></span></label></div></div></section>';
+    '<label class="ck"><input type="checkbox" id="o-itens"'+(E.ocultarItens||(E.comodato&&E.comodato.ativo)?" checked":"")+(E.comodato&&E.comodato.ativo?" disabled":dis)+'><span>Ocultar valores dos itens<small>O documento mostra os itens e só os totais (produtos e mensal).</small></span></label>'+
+    '<label class="ck"><input type="checkbox" id="o-total"'+(E.ocultarTotal&&!(E.comodato&&E.comodato.ativo)?" checked":"")+(E.comodato&&E.comodato.ativo?" disabled":dis)+'><span>Ocultar valor total<small>Esconde o total dos produtos e o valor mensal. Com as duas marcadas, o documento sai sem nenhum valor.</small></span></label>'+(E.comodato&&E.comodato.ativo?'<span class="dica">Comodato: o documento sai sempre sem os valores dos itens e com o valor total mensal.</span>':"")+'</div></div></section>';
   // barra
   h+='<div class="barra"><div><div class="tt" id="b-tot">'+barraTot(E)+'</div><div class="st" id="b-st"></div></div><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">';
   if(E.id){
@@ -349,7 +349,7 @@ function ligarEditor(){
   var mad=$("#m-add");if(mad)mad.onchange=function(){var v=(S.svcs||[]).find(function(x){return String(x.id)===mad.value});if(!v)return;E.mensal.itens.push({servico_id:v.id,codigo:v.codigo,descricao:v.descricao,unidade:v.unidade||"MÊS",qtd:1,preco:+v.preco_venda||0,desc:0,obs:""});desenharEditor();toast("Adicionado: "+v.descricao,2200);var s=$("#m-add");if(s)s.focus()};
   var mpz=$("#m-prazo");if(mpz)mpz.oninput=function(){E.mensal.prazo_meses=mpz.value.replace(/\D+/g,"").slice(0,3);marcar()};
   var mini=$("#m-ini");if(mini)mini.oninput=function(){E.mensal.inicio=mini.value;marcar()};
-  var ca=$("#c-ativo");if(ca)ca.onchange=function(){E.comodato.ativo=ca.checked;if(ca.checked)E.empresaDoc="angela";desenharEditor()};
+  var ca=$("#c-ativo");if(ca)ca.onchange=function(){E.comodato.ativo=ca.checked;if(ca.checked){E.empresaDoc="angela";E.ocultarItens=true;E.ocultarTotal=false}desenharEditor()};
   var cpct=$("#c-pct");if(cpct){cpct.oninput=function(){E.comodato.pct_mes=cpct.value;totais()};cpct.onblur=function(){E.comodato.pct_mes=n2(Math.max(1,num(cpct.value)||1));cpct.value=E.comodato.pct_mes;totais()}};
   var cmes=$("#c-meses");if(cmes)cmes.oninput=function(){E.comodato.meses=cmes.value.replace(/\D+/g,"").slice(0,3);totais()};
   var cdep=$("#c-dep");if(cdep){cdep.oninput=function(){E.comodato.pct_depreciacao=cdep.value;totais()};cdep.onblur=function(){E.comodato.pct_depreciacao=n2(Math.max(10,num(cdep.value)||10));cdep.value=E.comodato.pct_depreciacao;totais()}};
@@ -406,11 +406,13 @@ function carregarEmpresasDoc(){
   }).catch(function(){});
 }
 function docDados(E){
-  if(E.comodato&&E.comodato.ativo)E.empresaDoc="angela";
+  if(E.comodato&&E.comodato.ativo){E.empresaDoc="angela";E.ocultarItens=true;E.ocultarTotal=false}
   var c=E.cli||{},T=calc(E),Mt=calcM(E),M=E.mensal.ativo?{itens:E.mensal.itens,total:Mt,prazo:E.mensal.prazo_meses,inicio:E.mensal.inicio}:null,CC=calcC(E),Co=E.comodato&&E.comodato.ativo?CC:null,emp=empDoc(E.empresaDoc);
   var cond=[["Validade da proposta",dataBR(E.validade)],["Forma de pagamento",E.pagamento],["Prazo de execução",E.prazo],["Garantia",E.garantia]].concat(M&&M.prazo?[["Prazo contratual",M.prazo+" meses"]]:[]).concat(M&&M.inicio?[["Início da cobrança mensal",M.inicio]]:[]);
-  if(Co)cond=cond.concat([["Comodato (meses)",String(Co.meses)],["Mensalidade comodato",brl(Co.mensalidade)]]);
-  return{M:M,C:Co,num:E.num||"(rascunho — não salvo)",emissao:E.criado_em?new Date(E.criado_em).toLocaleDateString("pt-BR"):new Date().toLocaleDateString("pt-BR"),validade:dataBR(E.validade),resp:E.criado_nome||"",c:c,itens:E.itens,T:T,oi:E.ocultarItens,ot:E.ocultarTotal,emp:emp,cond:cond.filter(function(x){return x[1]}),ref:E.ref,obs:E.obs};
+  /* Comodato + "Ocultar valores dos itens": some o total dos produtos e aparece o total mensal (comodato + serviço mensal) */
+  var mc=!!(Co&&E.ocultarItens&&!E.ocultarTotal);
+  if(Co)cond=cond.concat([["Comodato (meses)",String(Co.meses)]].concat(mc?[]:[["Mensalidade comodato",brl(Co.mensalidade)]]));
+  return{mc:mc,totMensal:mc?r2(num(Co.mensalidade)+(M?num(M.total):0)):0,M:M,C:Co,num:E.num||"(rascunho — não salvo)",emissao:E.criado_em?new Date(E.criado_em).toLocaleDateString("pt-BR"):new Date().toLocaleDateString("pt-BR"),validade:dataBR(E.validade),resp:E.criado_nome||"",c:c,itens:E.itens,T:T,oi:E.ocultarItens,ot:E.ocultarTotal,emp:emp,cond:cond.filter(function(x){return x[1]}),ref:E.ref,obs:E.obs};
 }
 function lnTot(i){return r2(num(i.qtd)*num(i.preco)*(1-num(i.desc)/100))}
 function docHTML(D){
@@ -420,13 +422,17 @@ function docHTML(D){
   if(D.itens.length){if(D.M)h+='<div class="pt-sec">Produtos e serviços</div>';
   h+='<table class="pt"'+(D.M?' style="margin-top:6px"':"")+'><thead><tr><th style="width:34px">Item</th><th>Código</th><th>Descrição</th><th>Un.</th><th style="text-align:right">Qtd</th>'+(D.oi?"":'<th style="text-align:right">Valor unit.</th><th style="text-align:right">Desc.</th><th style="text-align:right">Total</th>')+"</tr></thead><tbody>"+
     D.itens.map(function(i,k){return"<tr><td>"+(k+1)+"</td><td>"+esc(i.codigo)+"</td><td>"+esc(i.descricao)+(i.obs?'<span class="o">'+esc(i.obs)+"</span>":"")+"</td><td>"+esc(i.unidade)+'</td><td style="text-align:right">'+qtdTxt(i.qtd)+"</td>"+(D.oi?"":'<td style="text-align:right;white-space:nowrap">'+brl(i.preco)+'</td><td style="text-align:right">'+(num(i.desc)?n2(i.desc)+"%":"—")+'</td><td style="text-align:right;white-space:nowrap">'+brl(r2(num(i.qtd)*num(i.preco)*(1-num(i.desc)/100)))+"</td>")+"</tr>"}).join("")+"</tbody></table>";
-  if(!D.ot){h+='<div class="ptot"><div>'+(!D.oi&&D.T.desc?'<div class="l"><span>Subtotal</span><b>'+brl(D.T.sub)+'</b></div><div class="l"><span>Desconto</span><b>− '+brl(D.T.desc)+"</b></div>":"")+'<div class="g" style="display:flex;justify-content:space-between;gap:20px"><span>'+(D.M?"Total dos produtos e serviços":"Valor total")+"</span><span>"+brl(D.T.total)+"</span></div></div></div>"}}
+  if(!D.ot&&!D.mc){h+='<div class="ptot"><div>'+(!D.oi&&D.T.desc?'<div class="l"><span>Subtotal</span><b>'+brl(D.T.sub)+'</b></div><div class="l"><span>Desconto</span><b>− '+brl(D.T.desc)+"</b></div>":"")+'<div class="g" style="display:flex;justify-content:space-between;gap:20px"><span>'+(D.M?"Total dos produtos e serviços":"Valor total")+"</span><span>"+brl(D.T.total)+"</span></div></div></div>"}}
   if(D.M){
     h+='<div class="pt-sec">Serviço mensal</div><table class="pt" style="margin-top:6px"><thead><tr><th style="width:34px">Item</th><th>Código</th><th>Descrição</th><th>Un.</th><th style="text-align:right">Qtd</th>'+(D.oi?"":'<th style="text-align:right">Valor mensal</th><th style="text-align:right">Desc.</th><th style="text-align:right">Total mensal</th>')+"</tr></thead><tbody>"+
       D.M.itens.map(function(i,k){return"<tr><td>"+(k+1)+"</td><td>"+esc(i.codigo)+"</td><td>"+esc(i.descricao)+(i.obs?'<span class="o">'+esc(i.obs)+"</span>":"")+"</td><td>"+esc(i.unidade||"MÊS")+'</td><td style="text-align:right">'+qtdTxt(i.qtd)+"</td>"+(D.oi?"":'<td style="text-align:right;white-space:nowrap">'+brl(i.preco)+'</td><td style="text-align:right">'+(num(i.desc)?n2(i.desc)+"%":"—")+'</td><td style="text-align:right;white-space:nowrap">'+brl(lnTot(i))+"</td>")+"</tr>"}).join("")+"</tbody></table>";
-    if(!D.ot)h+='<div class="ptot"><div><div class="g" style="display:flex;justify-content:space-between;gap:20px"><span>Valor mensal</span><span>'+brl(D.M.total)+"</span></div>"+(D.M.prazo?'<div class="l" style="justify-content:flex-end;color:#555">Contrato de '+esc(D.M.prazo)+" meses</div>":"")+"</div></div>";
+    if(!D.ot&&!D.mc)h+='<div class="ptot"><div><div class="g" style="display:flex;justify-content:space-between;gap:20px"><span>Valor mensal</span><span>'+brl(D.M.total)+"</span></div>"+(D.M.prazo?'<div class="l" style="justify-content:flex-end;color:#555">Contrato de '+esc(D.M.prazo)+" meses</div>":"")+"</div></div>";
   }
-  if(D.C&&!D.ot){
+  if(D.mc){
+    var vm=function(rot,sub,v){return'<div style="display:flex;justify-content:space-between;gap:16px;padding:8px 6px;border-bottom:1px solid #e6e6e0"><span>'+esc(rot)+(sub?' <span style="color:#777">('+esc(sub)+")</span>":"")+'</span><b style="white-space:nowrap">'+brl(v)+" /mês</b></div>"};
+    h+='<div class="pt-sec">Valores mensais</div><div style="margin-top:6px">'+vm("Comodato dos equipamentos",D.C.meses?"contrato de "+D.C.meses+" meses":"",D.C.mensalidade)+(D.M?vm("Serviço mensal",D.M.itens.map(function(i){return i.descricao}).join(", "),D.M.total):"")+"</div>";
+    h+='<div class="ptot"><div><div class="g" style="display:flex;justify-content:space-between;gap:20px"><span>Valor total mensal</span><span>'+brl(D.totMensal)+' /mês</span></div><div class="l" style="justify-content:flex-end;color:#555">'+(D.M?"comodato "+brl(D.C.mensalidade)+" + serviço mensal "+brl(D.M.total):"comodato dos equipamentos")+(D.C.meses?" · contrato de "+esc(String(D.C.meses))+" meses":"")+"</div></div></div>";
+  }else if(D.C&&!D.ot){
     h+='<div class="pt-sec">Comodato (Angela)</div>';
     h+='<div class="ptot"><div><div class="g" style="display:flex;justify-content:space-between;gap:20px"><span>Mensalidade comodato</span><span>'+brl(D.C.mensalidade)+"</span></div>"+(D.C.meses?'<div class="l" style="justify-content:flex-end;color:#555">Contrato de '+esc(String(D.C.meses))+" meses</div>":"")+"</div></div>";
   }
@@ -440,7 +446,7 @@ function documento(E,daLista,soLeitura){
   else if(!E.empresaDoc)E.empresaDoc="ancora";
   var comodatoTrava=!!(E.comodato&&E.comodato.ativo);
   o=document.createElement("div");o.id="ov";o.className="ov";o.setAttribute("role","dialog");o.setAttribute("aria-label","Documento do orçamento");
-  var pinta=function(){var D=docDados(E);o.innerHTML='<div class="ovbar"><span class="t">'+esc(D.num)+'</span><div class="cks emp-doc" role="radiogroup" aria-label="Empresa no orçamento"><span class="emp-doc-l">Empresa:</span>'+EMPRESAS_DOC.map(function(e){return'<label class="ck"><input type="radio" name="v-emp" value="'+e.id+'"'+(E.empresaDoc===e.id?" checked":"")+(comodatoTrava&&e.id!=="angela"?" disabled":"")+'><span>'+esc(e.label)+"</span></label>"}).join("")+(comodatoTrava?'<span class="dica">Comodato → Angela</span>':"")+'</div><div class="cks"><label class="ck"><input type="checkbox" id="v-oi"'+(E.ocultarItens?" checked":"")+'><span>Ocultar valores dos itens</span></label><label class="ck"><input type="checkbox" id="v-ot"'+(E.ocultarTotal?" checked":"")+'><span>Ocultar valor total</span></label></div><button class="btn adv" type="button" id="v-pdf">Baixar PDF</button><button class="btn ghost" type="button" id="v-print">Imprimir</button><button class="btn ghost" type="button" id="v-close">Fechar</button></div><div class="paper">'+docHTML(D)+"</div>";
+  var pinta=function(){var D=docDados(E);o.innerHTML='<div class="ovbar"><span class="t">'+esc(D.num)+'</span><div class="cks emp-doc" role="radiogroup" aria-label="Empresa no orçamento"><span class="emp-doc-l">Empresa:</span>'+EMPRESAS_DOC.map(function(e){return'<label class="ck"><input type="radio" name="v-emp" value="'+e.id+'"'+(E.empresaDoc===e.id?" checked":"")+(comodatoTrava&&e.id!=="angela"?" disabled":"")+'><span>'+esc(e.label)+"</span></label>"}).join("")+(comodatoTrava?'<span class="dica">Comodato → Angela</span>':"")+'</div><div class="cks"><label class="ck"><input type="checkbox" id="v-oi"'+(E.ocultarItens?" checked":"")+(comodatoTrava?" disabled":"")+'><span>Ocultar valores dos itens</span></label><label class="ck"><input type="checkbox" id="v-ot"'+(E.ocultarTotal?" checked":"")+(comodatoTrava?" disabled":"")+'><span>Ocultar valor total</span></label></div><button class="btn adv" type="button" id="v-pdf">Baixar PDF</button><button class="btn ghost" type="button" id="v-print">Imprimir</button><button class="btn ghost" type="button" id="v-close">Fechar</button></div><div class="paper">'+docHTML(D)+"</div>";
     $("#v-close").onclick=function(){if(soLeitura){if(history.length>1)history.back();else window.close();return}o.remove()};$("#v-print").onclick=function(){window.print()};$("#v-pdf").onclick=function(){baixarPDF(docDados(E),this)};
     $("#v-oi").onchange=function(){E.ocultarItens=this.checked;sync();pinta()};$("#v-ot").onchange=function(){E.ocultarTotal=this.checked;sync();pinta()};
     o.querySelectorAll('input[name="v-emp"]').forEach(function(r){r.onchange=function(){if(comodatoTrava){E.empresaDoc="angela";pinta();return}E.empresaDoc=r.value;pinta()}});
@@ -496,13 +502,20 @@ function baixarPDF(D,bt,paraAnexo){
       tabela(D.itens,["Valor unit.","Desc.","Total"]);
       if(!D.ot){
         if(!D.oi&&D.T.desc){J.setFont("helvetica","normal");J.setFontSize(9.5);J.setTextColor.apply(J,P);J.text("Subtotal",W-M-60,y);J.text(T(brl(D.T.sub)),W-M,y,{align:"right"});y+=5;J.text("Desconto",W-M-60,y);J.text(T("- "+brl(D.T.desc)),W-M,y,{align:"right"});y+=3}
-        caixa(D.M?"TOTAL PRODUTOS E SERVIÇOS":"VALOR TOTAL",brl(D.T.total))}
+        if(!D.mc)caixa(D.M?"TOTAL PRODUTOS E SERVIÇOS":"VALOR TOTAL",brl(D.T.total))}
     }
     if(D.M){
       secao("Serviço mensal");
       tabela(D.M.itens,["Valor mensal","Desc.","Total mensal"]);
-      if(!D.ot)caixa("VALOR MENSAL",brl(D.M.total),D.M.prazo?"Contrato de "+D.M.prazo+" meses":"")}
-    if(D.C&&!D.ot){
+      if(!D.ot&&!D.mc)caixa("VALOR MENSAL",brl(D.M.total),D.M.prazo?"Contrato de "+D.M.prazo+" meses":"")}
+    if(D.mc){
+      secao("Valores mensais");
+      var lm=[["Comodato dos equipamentos"+(D.C.meses?" (contrato de "+D.C.meses+" meses)":""),brl(D.C.mensalidade)+" /mês"]];
+      if(D.M)lm.push(["Serviço mensal ("+D.M.itens.map(function(i){return i.descricao}).join(", ")+")",brl(D.M.total)+" /mês"]);
+      J.autoTable({startY:y,margin:{left:M,right:M},theme:"plain",styles:{fontSize:9,cellPadding:{top:1.8,bottom:1.8,left:1.5,right:1.5},textColor:P,lineColor:[230,230,224],lineWidth:{bottom:0.2}},columnStyles:{1:{halign:"right",fontStyle:"bold",cellWidth:42}},body:lm.map(function(r){return[T(r[0]),T(r[1])]})});
+      y=J.lastAutoTable.finalY+4;
+      caixa("VALOR TOTAL MENSAL",brl(D.totMensal),(D.M?"comodato "+brl(D.C.mensalidade)+" + serviço mensal "+brl(D.M.total):"comodato dos equipamentos")+(D.C.meses?" · contrato de "+D.C.meses+" meses":""))}
+    else if(D.C&&!D.ot){
       secao("Comodato (Angela)");
       caixa("MENSALIDADE COMODATO",brl(D.C.mensalidade),D.C.meses?"Contrato de "+D.C.meses+" meses":"")}
     if(D.cond.length){J.autoTable({startY:y,margin:{left:M,right:M},theme:"plain",styles:{fontSize:8.8,cellPadding:1},columnStyles:{0:{textColor:G,cellWidth:45},1:{fontStyle:"bold",textColor:P}},body:D.cond.map(function(r){return[T(r[0]),T(r[1])]})});y=J.lastAutoTable.finalY+4}
