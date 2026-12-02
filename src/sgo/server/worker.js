@@ -1331,6 +1331,23 @@ function mover(card, to, quando, quem, acao, extra, opts) {
     upd.fromTecnico = false;
   }
   if (to !== 4 && !(extra && "envio" in extra)) upd.envio = null;
+  // Retorno para Agendado com equipe + material: recria envio para a OS voltar no app do técnico.
+  if (
+    to === 4 &&
+    from > 4 &&
+    upd.tecnicoId &&
+    (upd.itens || []).length &&
+    !(extra && "envio" in extra) &&
+    !upd.envio
+  ) {
+    upd.envio = {
+      equipe: upd.tecnico,
+      tecnicoId: upd.tecnicoId,
+      quando: quando,
+      troca: "",
+      div: null,
+    };
+  }
   if (to < 5) {
     if (card.ci) upd.visitas = (card.visitas || []).concat([{ ci: card.ci, co: card.co || null, fim: Date.now() }]);
     upd.ci = null;

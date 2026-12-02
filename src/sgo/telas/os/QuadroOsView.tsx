@@ -18,6 +18,7 @@ ligarComplementosOs();
 type FiltroCol = {
   aberto: boolean;
   nome: string;
+  material: string;
   de: string;
   ate: string;
   pausada: boolean;
@@ -27,12 +28,26 @@ type FiltroCol = {
 const FILTRO_VAZIO: FiltroCol = {
   aberto: false,
   nome: "",
+  material: "",
   de: "",
   ate: "",
   pausada: false,
   moni: false,
   atendimento: false,
 };
+
+function cardTemMaterial(card: any, busca: string) {
+  const q = busca.trim().toLocaleLowerCase();
+  if (!q) return true;
+  const itens = Array.isArray(card?.itens) ? card.itens : [];
+  return itens.some((it: any) => {
+    const texto = [it?.nome, it?.codigo, it?.pid]
+      .filter(Boolean)
+      .join(" ")
+      .toLocaleLowerCase();
+    return texto.includes(q);
+  });
+}
 
 function passaCard(card: any, filtro: FiltroCol) {
   const nome = filtro.nome.trim().toLocaleLowerCase();
@@ -43,6 +58,7 @@ function passaCard(card: any, filtro: FiltroCol) {
       .toLocaleLowerCase();
     if (!texto.includes(nome)) return false;
   }
+  if (!cardTemMaterial(card, filtro.material)) return false;
   if (filtro.de || filtro.ate) {
     const dia = String(card?.agDate || "");
     if (!dia) return false;
@@ -335,7 +351,7 @@ export function QuadroOsView({ v }: { v: any }) {
                   {arr(v["cols"]).map((_col5: any, _i5: number) => {
                     const fid = String(_col5?.["step"] ?? _i5);
                     const filtro = filtros[fid] || FILTRO_VAZIO;
-                    const filtrando = !!(filtro.nome.trim() || filtro.de || filtro.ate || filtro.pausada || filtro.moni || filtro.atendimento);
+                    const filtrando = !!(filtro.nome.trim() || filtro.material.trim() || filtro.de || filtro.ate || filtro.pausada || filtro.moni || filtro.atendimento);
                     const visiveis = arr(_col5?.["lanes"]).reduce((n: number, lane: any) => n + arr(lane?.["cards"]).filter((card: any) => passaCard(card, filtro)).length, 0);
                     return (
                     <Fragment key={chave(_col5, _i5)}>
@@ -388,6 +404,15 @@ export function QuadroOsView({ v }: { v: any }) {
                                   />
                                 </label>
                                 <label>
+                                  {"Material"}
+                                  <input
+                                    type={"search"}
+                                    value={filtro.material}
+                                    placeholder={"Nome ou código do item"}
+                                    onChange={(e) => mudarFiltro(fid, { material: e.target.value })}
+                                  />
+                                </label>
+                                <label>
                                   {"De"}
                                   <input
                                     type={"date"}
@@ -430,7 +455,7 @@ export function QuadroOsView({ v }: { v: any }) {
                                   </button>
                                 </div>
                                 {filtrando ? (
-                                  <button type={"button"} className={"btn-ghost"} onClick={() => mudarFiltro(fid, { nome: "", de: "", ate: "", pausada: false, moni: false, atendimento: false })}>
+                                  <button type={"button"} className={"btn-ghost"} onClick={() => mudarFiltro(fid, { nome: "", material: "", de: "", ate: "", pausada: false, moni: false, atendimento: false })}>
                                     {"Limpar"}
                                   </button>
                                 ) : null}

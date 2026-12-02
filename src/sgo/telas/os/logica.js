@@ -524,11 +524,14 @@ export function montar(__EU) {
           servico: (nome + " \xB7 " + problema).slice(0, 140),
           stage: 3,
           agenda: "A agendar",
-          tecnico: null,
+          // Mantém a equipe da OS original para, ao reagendar, a OS voltar no app do técnico.
+          tecnico: c.tecnico || null,
+          tecnicoId: c.tecnicoId || (c.tecnico ? tecId(c.tecnico) : null),
+          auxiliar: c.auxiliar || null,
           pending: null,
           itens: [],
           vinculo: vinc,
-          hist: [h(nowLabel(), role, "OS de " + nome.toLowerCase() + " aberta a partir da OS " + c.num + " \xB7 " + problema + " \xB7 direto para agendamento")],
+          hist: [h(nowLabel(), role, "OS de " + nome.toLowerCase() + " aberta a partir da OS " + c.num + " \xB7 " + problema + " \xB7 direto para agendamento" + (c.tecnico ? " \xB7 equipe " + c.tecnico : ""))],
         };
       this.setState({ cards: this.state.cards.concat([nova]), vincM: null, openId: null });
       this.showToast("ok", "OS de " + nome.toLowerCase() + " " + num + " aberta, vinculada \xE0 OS " + c.num + ", em \u201CAguardando agendamento\u201D.");
@@ -749,6 +752,20 @@ export function montar(__EU) {
           })),
         c === 1 && a !== 1 && ((l.fromCompras = !1), (l.fromTecnico = !1)),
         a !== 4 && !(s && "envio" in s) && (l.envio = null),
+        // Retorno para Agendado com equipe + material: recria envio para a OS voltar no app do técnico.
+        a === 4 &&
+          c > 4 &&
+          l.tecnicoId &&
+          (l.itens || []).length &&
+          !(s && "envio" in s) &&
+          !l.envio &&
+          (l.envio = {
+            equipe: l.tecnico,
+            tecnicoId: l.tecnicoId,
+            quando: nowLabel(),
+            troca: "",
+            div: null,
+          }),
         a < 5 &&
           (e.ci &&
             (l.visitas = (e.visitas || []).concat([
@@ -1104,6 +1121,8 @@ export function montar(__EU) {
           STAGES[e.to].name +
           " \xB7 autorizado com senha do Administrador \xB7 " +
           e.motivo.trim(),
+        null,
+        { keepEquipe: !0 },
       ),
         this.setState({ ret: null }),
         this.showToast(
@@ -1128,6 +1147,8 @@ export function montar(__EU) {
           " \u2192 " +
           STAGES[e.to].name +
           (o ? " \xB7 " + o : ""),
+        null,
+        { keepEquipe: !0 },
       ),
         this.setState({ ret: null }),
         this.showToast(
@@ -1152,6 +1173,8 @@ export function montar(__EU) {
             " \xB7 " +
             o.motivo +
             ")",
+          null,
+          { keepEquipe: !0 },
         ),
           this.showToast(
             "ok",
