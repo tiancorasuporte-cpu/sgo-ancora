@@ -224,16 +224,21 @@
 
   function iniciar() {
     var st = document.createElement("style"); st.textContent = CSS; document.head.appendChild(st);
+    // O botão "Como usar" é montado pelo React (SgoShell). Aqui só expomos abrir()
+    // e, se a casca antiga ainda não tiver o botão, criamos um de reserva.
     var b = document.getElementById("btn-ajuda");
     if (!b) {
-      var conta = document.querySelector(".band .conta") || document.querySelector(".topbar .conta"); if (!conta) return;
+      var conta = document.querySelector(".band .conta") || document.querySelector(".topbar .conta"); if (!conta) {
+        window.sgoAjuda = { abrir: abrir };
+        return;
+      }
       b = document.createElement("button"); b.type = "button"; b.id = "btn-ajuda"; b.className = "btn-ajuda";
+      b.innerHTML = '<span class="q" aria-hidden="true">?</span><span class="tx">Como usar</span>';
+      b.setAttribute("aria-haspopup", "dialog");
+      b.title = "Tutorial de uso do SGO e manuais em PDF";
+      b.addEventListener("click", abrir);
       conta.parentNode.insertBefore(b, conta);
     }
-    b.innerHTML = '<span class="q" aria-hidden="true">?</span><span class="tx">Como usar</span>';
-    b.setAttribute("aria-haspopup", "dialog");
-    b.title = "Tutorial de uso do SGO e manuais em PDF";
-    b.addEventListener("click", abrir);
     window.sgoAjuda = { abrir: abrir };
     if (/[?&]ajuda=1/.test(location.search)) abrir();
   }

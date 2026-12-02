@@ -18,6 +18,7 @@ import {
 
 import { api, avisar, esc, nivelPerm, type EntradaMenu, type GrupoMenu, type ItemMenu, type SgoEu } from "@/sgo/lib/api";
 import { ICONES, PERMISSAO_DA_ROTA, ROTAS } from "@/sgo/lib/rotas";
+import { AvisosBell } from "@/sgo/components/AvisosBell";
 import { GeradorPdfOrcamento } from "@/sgo/components/GeradorPdfOrcamento";
 import { BUSCA_POR_ROTA, ROTA_DO_ITEM_BASE } from "@/sgo/lib/telas";
 import moduloUsuarios from "@/sgo/telas/usuarios/modulo.js?raw";
@@ -552,8 +553,26 @@ export function SgoShell({ children }: { children: ReactNode }) {
               </div>
             ) : null}
             <div className="band-actions">
-              {/* preenchido pela central de ajuda (/ajuda/app.js) */}
-              <button type="button" id="btn-ajuda" className="btn-ajuda" />
+              {/* Conteúdo no React: o /ajuda/app.js só registra window.sgoAjuda.abrir
+                  (antes o script preenchia o botão e o React apagava no próximo render). */}
+              <button
+                type="button"
+                id="btn-ajuda"
+                className="btn-ajuda"
+                title="Tutorial de uso do SGO e manuais em PDF"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  const w = window as unknown as { sgoAjuda?: { abrir?: () => void } };
+                  if (w.sgoAjuda?.abrir) w.sgoAjuda.abrir();
+                  else avisar("A central de ajuda ainda está carregando. Tente de novo em instantes.");
+                }}
+              >
+                <span className="q" aria-hidden="true">
+                  ?
+                </span>
+                <span className="tx">Como usar</span>
+              </button>
+              <AvisosBell eu={eu} />
               <div className="conta">
                 <button
                   ref={contaBtn}

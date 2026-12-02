@@ -8,6 +8,7 @@ import { Fragment } from "react";
 
 import { E, a, arr, chave, css, fn, s, t } from "@/sgo/lib/dc";
 
+import { CampoLocal } from "./CampoLocal";
 import { ContaMoniResumo, ContaMoniTicket } from "./ContaMoniTicket";
 import { VincResumo, VincTicket } from "./VincTicket";
 
@@ -507,8 +508,7 @@ export function TicketsView({ v }: { v: any }) {
                               <label className={"flabel"} htmlFor={"tk-texto"}>
                                 {t(v["form"]?.["textLabel"])}
                               </label>
-                              <textarea id={"tk-texto"} className={"field z21"} rows={"4"} placeholder={a(v["form"]?.["textPh"])} value={s(v["form"]?.["text"])} onChange={fn(v["form"]?.["onText"])} onPaste={fn(v["form"]?.["onPaste"])}>
-                              </textarea>
+                              <CampoLocal id={"tk-texto"} className={"field z21"} rows={4} placeholder={a(v["form"]?.["textPh"])} value={s(v["form"]?.["text"])} resetKey={s(v["form"]?.["formKey"])} onChange={fn(v["form"]?.["onText"])} onPaste={fn(v["form"]?.["onPaste"])} />
                               <span className={"z2f"}>
                                 {"Dica: Ctrl+V cola print da área de transferência."}
                               </span>
@@ -595,14 +595,14 @@ export function TicketsView({ v }: { v: any }) {
         {E(v["hasNew"]) ? (
           <>
             <div className={"z26"}>
-              <div role={"dialog"} aria-modal={"true"} aria-label={"Novo ticket"} className={"z27"}>
+              <div role={"dialog"} aria-modal={"true"} aria-label={a(v["nt"]?.["titulo"] || "Novo ticket")} className={"z27"}>
                 <div className={"z28"}>
                   <div className={"z1j"}>
                     <span className={"z29"}>
                       {t((s(v["nt"]?.["num"]) + " · aberto por " + s(v["nt"]?.["por"])))}
                     </span>
                     <span className={"z2a"}>
-                      {"Novo ticket"}
+                      {t(v["nt"]?.["titulo"] || "Novo ticket")}
                     </span>
                   </div>
                   <button className={"x-btn z2b"} onClick={fn(v["closeNew"])} aria-label={"Cancelar"}>
@@ -668,8 +668,7 @@ export function TicketsView({ v }: { v: any }) {
                     <label className={"flabel"} htmlFor={"nt-desc"}>
                       {"Descrição"}
                     </label>
-                    <textarea id={"nt-desc"} className={"field z21"} rows={"3"} placeholder={"O que foi relatado? (Ctrl+V cola print)"} value={s(v["nt"]?.["desc"])} onChange={fn(v["nt"]?.["onDesc"])} onPaste={fn(v["nt"]?.["onPaste"])}>
-                    </textarea>
+                    <CampoLocal id={"nt-desc"} className={"field z21"} rows={3} placeholder={"O que foi relatado? (Ctrl+V cola print)"} value={s(v["nt"]?.["desc"])} resetKey={s(v["nt"]?.["formKey"])} onChange={fn(v["nt"]?.["onDesc"])} onPaste={fn(v["nt"]?.["onPaste"])} />
                   </div>
                   <div className={"z15"}>
                     <span className={"flabel"}>
@@ -743,7 +742,7 @@ export function TicketsView({ v }: { v: any }) {
                       {"Cancelar"}
                     </button>
                     <button className={"btn-adv"} onClick={fn(v["nt"]?.["confirm"])}>
-                      {"Abrir ticket"}
+                      {t(v["nt"]?.["isEdit"] ? "Salvar alterações" : "Abrir ticket")}
                     </button>
                   </div>
                 </div>

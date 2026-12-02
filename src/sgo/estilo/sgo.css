@@ -9,8 +9,12 @@
 /* ---- ajustes da versão React ---- */
 /* telas que eram páginas inteiras (iframe) agora ficam dentro da área de conteúdo */
 .page .tela-tickets .z0,.page .tela-os .z0{min-height:calc(100vh - 150px)!important}
-/* botão "Como usar" é criado pela central de ajuda */
-.btn-ajuda:empty{display:none}
+/* botão "Como usar" (faixa preta); o painel em si vem de /ajuda/app.js */
+.btn-ajuda{font:600 13px Inter,sans-serif;min-height:40px;padding:0 14px 0 8px;border-radius:20px;border:1.5px solid #FFD200;background:#141414;color:#fff;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+.btn-ajuda:hover{background:#262626}
+.btn-ajuda:focus-visible{outline:2px solid #FFD200;outline-offset:2px}
+.btn-ajuda .q{width:24px;height:24px;border-radius:50%;background:#FFD200;color:#141414;display:inline-flex;align-items:center;justify-content:center;font:800 14px Inter,sans-serif;flex:none}
+@media (max-width:900px){.btn-ajuda .tx{display:none}.btn-ajuda{padding:0 8px}}
 /* busca na faixa preta (entre título e conta) */
 .band-search{flex:1 1 260px;max-width:440px;min-width:180px;margin:0 8px}
 .band .band-search svg{color:#BDBDBD;top:12px}
@@ -60,6 +64,26 @@ body.modo-consulta .btn-adv,body.modo-consulta [data-salvar],body.modo-consulta 
 .senha-olho:hover{background:#F3F3EF;color:#141414}
 .senha-olho:focus-visible{outline:2px solid #141414;outline-offset:1px}
 .senha-olho[aria-pressed="true"]{color:#141414}
+/* sino de avisos dos tickets (faixa preta, ao lado da conta) */
+.avisos{position:relative}
+.avisos-btn{all:unset;box-sizing:border-box;position:relative;width:40px;height:40px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:#fff}
+.avisos-btn:hover{background:#262626}
+.avisos-btn:focus-visible{outline:2px solid #FFD200;outline-offset:2px}
+.avisos-badge{position:absolute;top:4px;right:4px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#FFD200;color:#141414;font:800 10px Inter,sans-serif;display:inline-flex;align-items:center;justify-content:center}
+.avisos-menu{position:absolute;right:0;top:calc(100% + 8px);width:min(360px,92vw);background:#fff;color:#141414;border-radius:12px;box-shadow:0 12px 36px #0000003d,0 0 0 1px #0000000f;z-index:50;overflow:hidden}
+.avisos-topo{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid #EFEFEA;background:#F7F7F3}
+.avisos-topo strong{font:700 13px Inter,sans-serif}
+.avisos-limpo{all:unset;cursor:pointer;font:600 12px Inter,sans-serif;color:#3D3D3D;text-decoration:underline}
+.avisos-limpo:hover{color:#141414}
+.avisos-vazio{margin:0;padding:18px 14px;font:500 13.5px Inter,sans-serif;color:#5A5A5A}
+.avisos-lista{list-style:none;margin:0;padding:6px;max-height:360px;overflow:auto;display:flex;flex-direction:column;gap:2px}
+.avisos-item{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;width:100%;padding:10px 12px;border-radius:8px;cursor:pointer}
+.avisos-item:hover,.avisos-item:focus-visible{background:#FFF6CC}
+.avisos-novo{background:#FFFBEA}
+.avisos-item-tit{font:700 13px Inter,sans-serif}
+.avisos-item-txt{font:400 12.5px Inter,sans-serif;color:#3D3D3D;line-height:1.35}
+.avisos-item-quando{font:500 11.5px Inter,sans-serif;color:#5A5A5A}
+
 /* impressão disparada por uma tela isolada (proposta, relatório): só a tela sai no papel */
 @media print{
 html.sgo-imprimindo-tela .band,html.sgo-imprimindo-tela .side,html.sgo-imprimindo-tela .topbar,html.sgo-imprimindo-tela #btn-ajuda{display:none!important}

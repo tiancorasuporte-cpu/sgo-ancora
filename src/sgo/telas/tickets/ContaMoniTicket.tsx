@@ -114,7 +114,9 @@ export function ContaMoniTicket({
     }
     document.addEventListener("sgo-busca", aoEscolher, true);
     return () => document.removeEventListener("sgo-busca", aoEscolher, true);
-  });
+    // Listener de documento: só precisa ligar/desligar uma vez.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Nome digitado à mão (sem escolher na lista): procura conta com o mesmo nome no Moni.
   useEffect(() => {
@@ -160,7 +162,7 @@ export function ContaMoniTicket({
     ...contas,
     ...achadas.filter((a) => !contas.some((c) => mesma(c, a))),
   ];
-  const cartao = (c: ContaMoni, i: number) => {
+  const cartao = (c: ContaMoni) => {
     const sel = mesma(escolhida, c);
     return (
       <label
@@ -183,7 +185,6 @@ export function ContaMoniTicket({
           onChange={() => onMoni?.(soConta(c))}
           style={{ width: 18, height: 18, marginTop: 2, accentColor: "#141414", flex: "none" }}
           aria-label={`Conta ${c.conta} · ${c.nome}`}
-          autoFocus={i === 0 && !escolhida && contas.length > 1}
         />
         <span style={{ minWidth: 0 }}>
           <span style={{ fontWeight: 700 }}>
