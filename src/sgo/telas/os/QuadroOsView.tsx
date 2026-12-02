@@ -2842,6 +2842,14 @@ export function QuadroOsView({ v }: { v: any }) {
                     </div>
                     <div >
                       <div className={"flabel"}>
+                        {t(v["rep"]?.["docLabel"] || "CPF/CNPJ")}
+                      </div>
+                      <div className={"z5q"}>
+                        {t(v["rep"]?.["documento"] || "—")}
+                      </div>
+                    </div>
+                    <div >
+                      <div className={"flabel"}>
                         {"Cidade"}
                       </div>
                       <div className={"z5q"}>

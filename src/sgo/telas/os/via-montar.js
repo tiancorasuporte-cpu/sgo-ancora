@@ -27,6 +27,14 @@ if (typeof window !== "undefined") {
     if (c.tipo === "visita") return "Visita técnica / orçamento";
     return "Instalação";
   }
+  function docCampo(c) {
+    var raw = String(c.documento || c.cpf || c.cnpj || "").trim();
+    var d = raw.replace(/\D+/g, "");
+    if (!raw) return { label: "CPF/CNPJ", valor: "—" };
+    if (d.length === 14) return { label: "CNPJ", valor: d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") };
+    if (d.length === 11) return { label: "CPF", valor: d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4") };
+    return { label: "CPF/CNPJ", valor: raw };
+  }
 
   function visitas(c) {
     var v = (c.fech && c.fech.visitas && c.fech.visitas.length ? c.fech.visitas : (c.visitas || [])).filter(function (x) { return x && x.ci; });
@@ -97,8 +105,10 @@ if (typeof window !== "undefined") {
     var h = '<div class="folha">';
     h += '<div class="top"><img src="/img/logo-ancora.png" alt=""><div class="emp"><b>ÂNCORA SEGURANÇA</b><span>Portaria remota · monitoramento · segurança eletrônica</span></div>' +
       '<div class="os"><span class="k">Via do cliente</span><div class="n">OS Nº ' + esc(c.num) + '</div><div class="d">Finalizada em ' + esc(quando) + '</div></div></div>';
+    var doc = docCampo(c);
     h += '<section><h2>Cliente e serviço</h2><div class="g">' +
       '<div><div class="l">Cliente</div><div class="v">' + esc(c.cliente || "—") + '</div></div>' +
+      '<div><div class="l">' + esc(doc.label) + '</div><div class="v">' + esc(doc.valor) + '</div></div>' +
       '<div><div class="l">Cidade</div><div class="v">' + esc(c.cidade || "—") + '</div></div>' +
       '<div><div class="l">Tipo de atendimento</div><div class="v">' + esc(tipoTxt(c)) + '</div></div>' +
       '<div style="grid-column:span 2"><div class="l">Serviço</div><div class="v">' + esc(c.servico || "—") + '</div></div>' +

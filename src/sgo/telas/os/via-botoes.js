@@ -42,6 +42,18 @@ if (typeof window !== "undefined") {
     var desc = Math.min(allSub, Math.max(0, Number(d && d.desconto) || 0));
     return { itens: lista, desconto: allSub > 0 ? Math.round(desc * (prodSub / allSub) * 100) / 100 : 0 };
   }
+  function comDocumento(c) {
+    if (c.documento || c.cpf || c.cnpj) return Promise.resolve(c);
+    if (!c.id) return Promise.resolve(c);
+    return fetch("/api/geo/os?id=" + encodeURIComponent(c.id), { credentials: "same-origin", headers: { "x-sgo": "1" } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (!j || !j.documento) return c;
+        if (!c.documento) c.documento = j.documento;
+        return Object.assign({}, c, { documento: j.documento });
+      })
+      .catch(function () { return c; });
+  }
   function comPrecos(c) {
     if ((c.produtosOrc && c.produtosOrc.length) || (c.produtosVia && c.produtosVia.length)) return Promise.resolve(c);
     var id = c.orcamento && c.orcamento.id, num = (c.orcamento && c.orcamento.num) || c.orc;
@@ -56,8 +68,11 @@ if (typeof window !== "undefined") {
       })
       .catch(function () { return c; });
   }
+  function prepararVia(c) {
+    return comDocumento(c).then(comPrecos);
+  }
   function imprimir(c) {
-    comPrecos(c).then(function (k) {
+    prepararVia(c).then(function (k) {
       var fr = frame(k);
       esperaImagens(fr.contentWindow.document).then(function () {
         setTimeout(function () {
@@ -70,7 +85,7 @@ if (typeof window !== "undefined") {
     var txt = bt.innerHTML;
     bt.disabled = true; bt.lastChild.textContent = "Gerando PDF…";
     var nome = window.sgoVia.nomeArquivo(c);
-    comPrecos(c).then(function (k) { return window.sgoVia.baixarPdf(k); })
+    prepararVia(c).then(function (k) { return window.sgoVia.baixarPdf(k); })
       .then(function () { aviso("PDF salvo: " + nome); })
       .catch(function (e) { alert("Não foi possível gerar o PDF: " + e.message + ". Use “Imprimir” e escolha “Salvar como PDF”."); })
       .then(function () { bt.disabled = false; bt.innerHTML = txt; });

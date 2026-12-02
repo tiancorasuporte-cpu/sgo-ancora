@@ -2932,9 +2932,39 @@ export function montar(__EU) {
             }),
           printRep: function () {
             e.setState({ rep: { id: n.id, mode: "print" } });
+            if (!n.documento) {
+              fetch("/api/geo/os?id=" + encodeURIComponent(n.id), {
+                credentials: "same-origin",
+                headers: { "x-sgo": "1" },
+              })
+                .then(function (r) {
+                  return r.ok ? r.json() : null;
+                })
+                .then(function (j) {
+                  if (!j || !j.documento) return;
+                  n.documento = j.documento;
+                  e.setState({ rep: { id: n.id, mode: "print" } });
+                })
+                .catch(function () {});
+            }
           },
           exportRep: function () {
             e.setState({ rep: { id: n.id, mode: "pdf" } });
+            if (!n.documento) {
+              fetch("/api/geo/os?id=" + encodeURIComponent(n.id), {
+                credentials: "same-origin",
+                headers: { "x-sgo": "1" },
+              })
+                .then(function (r) {
+                  return r.ok ? r.json() : null;
+                })
+                .then(function (j) {
+                  if (!j || !j.documento) return;
+                  n.documento = j.documento;
+                  e.setState({ rep: { id: n.id, mode: "pdf" } });
+                })
+                .catch(function () {});
+            }
           },
           hasSite: n.stage >= 5 && n.stage < LAST && (n.stage === 5 || !!n.co),
           ciTxt: n.ci ? hm(n.ci) : "\u2014",
@@ -3894,6 +3924,28 @@ export function montar(__EU) {
             hm(se.getTime()),
           status: STAGES[f.stage].name,
           cliente: f.cliente,
+          documento: (function () {
+            var raw = String(f.documento || f.cpf || f.cnpj || "").trim();
+            var d = raw.replace(/\D+/g, "");
+            if (!raw) return "—";
+            if (d.length === 14)
+              return d.replace(
+                /^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,
+                "$1.$2.$3/$4-$5",
+              );
+            if (d.length === 11)
+              return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4");
+            return raw;
+          })(),
+          docLabel: (function () {
+            var d = String(f.documento || f.cpf || f.cnpj || "").replace(
+              /\D+/g,
+              "",
+            );
+            if (d.length === 14) return "CNPJ";
+            if (d.length === 11) return "CPF";
+            return "CPF/CNPJ";
+          })(),
           cidade: f.cidade,
           servico: f.servico,
           hasObs: !!f.obs,
