@@ -109,7 +109,11 @@ function ligar() {
 }
 $$(".seg button").forEach(function (b) { b.onclick = function () { S.v = b.dataset.v; $$(".seg button").forEach(function (z) { z.classList.toggle("on", z === b); z.setAttribute("aria-pressed", z === b); }); desenhar(); }; });
 var tq; $("#q").oninput = function () { clearTimeout(tq); tq = setTimeout(function () { S.q = $("#q").value.trim(); desenhar(); }, 150); };
-$("#b-imp").onclick = function () { window.print(); };
+$("#b-imp").onclick = function () {
+  var hoje = new Date().toLocaleDateString("pt-BR"), at = $("#atual").textContent.replace("Valores atualizados em ", "");
+  $("#pdata").innerHTML = "<span>Emitida em</span><b>" + hoje + "</b>" + (at ? "<small>Valores de " + esc(at) + "</small>" : "");
+  window.print();
+};
 $("#b-custo").onclick = function () { S.custo = !S.custo; this.classList.toggle("on", S.custo); this.textContent = S.custo ? "Esconder custo e margem" : "Mostrar custo e margem"; desenhar(); };
 api("/api/precos").then(function (d) {
   S.d = d; $("#b-custo").hidden = !d.verCusto;

@@ -89,8 +89,53 @@ button{cursor:pointer}
 .erro{background:#FDE2E1;color:#8E1B1B;font-weight:600;border-radius:10px;padding:12px}
 mark{background:#FFF1A6;border-radius:3px;padding:0 1px}
 @media (max-width:900px){.pag{padding:12px}.calc{grid-template-columns:1fr}.hero h1{font-size:28px}}
+.ph,.pf{display:none}
+/* impressão: folha A4 nas cores da Âncora (preto + amarelo), sem botões, busca, calculadora nem custo */
 @media print{
-  .sgo-corpo{background:#fff}.barra,.calc,.cp,.toast{display:none!important}
-  .hero{background:#fff;color:#141414;border:2px solid #141414;border-bottom:5px solid #FFD200}.hero p,.hero .n span{color:#3d3d3d}.hero .n{background:#F3F3EF}.hero .n b{color:#141414}
-  .card{break-inside:avoid;box-shadow:0 0 0 1px #ccc;animation:none}.grade{grid-template-columns:repeat(3,1fr)}
+  @page{size:A4 portrait;margin:10mm 9mm 12mm}
+  *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+  :host,.sgo-corpo{background:#fff!important;font-size:11px}
+  .barra,.calc,.cp,.toast,.hero,.adm{display:none!important}
+  .pag{padding:0;max-width:none;gap:10px}
+  .card{animation:none!important;transition:none}
+  /* cabeçalho */
+  .ph{display:flex;align-items:center;gap:14px;background:#141414;color:#fff;border-radius:12px;padding:10px 16px;border-bottom:5px solid #FFD200}
+  .ph img{width:58px;height:58px;object-fit:contain;flex:none}
+  .ph .pt{flex:1;display:flex;flex-direction:column;gap:2px}
+  .ph .k{font:700 9.5px var(--ff);letter-spacing:.8px;text-transform:uppercase;color:#FFD200}
+  .ph b{font:800 26px var(--fd);text-transform:uppercase;line-height:1;letter-spacing:.3px}
+  .ph .pt span{font-size:10.5px;color:#cfcfc8}
+  .ph .pd{display:flex;flex-direction:column;align-items:flex-end;gap:1px;background:#FFD200;color:#141414;border-radius:9px;padding:7px 12px}
+  .ph .pd span{font:700 8.5px var(--ff);letter-spacing:.6px;text-transform:uppercase}
+  .ph .pd b{font:800 15px var(--fd);letter-spacing:0;text-transform:none}
+  .ph .pd small{font-size:8.5px}
+  .ph .pd:empty{display:none}
+  /* seções */
+  .sec{gap:7px;break-inside:auto}
+  .sech{gap:9px;break-after:avoid}
+  .sech .ic{width:28px;height:28px;border-radius:8px}
+  .sech .ic svg{width:16px;height:16px}
+  .sech h2{font-size:16px}
+  .sech .s{font-size:9.5px}
+  .sech .ln{height:3px;background:#FFD200;border-radius:2px}
+  .cat{font-size:9.5px;margin-top:2px;break-after:avoid}
+  /* cartões */
+  .grade{grid-template-columns:repeat(3,1fr);gap:8px}
+  .card{break-inside:avoid;box-shadow:none;border:1px solid #D8D8D2;border-top:4px solid var(--cor,#141414);border-radius:10px;padding:9px 10px 8px;gap:5px;transform:none!important}
+  .ctop{gap:8px}
+  .cic{width:28px;height:28px;border-radius:8px}
+  .cic svg{width:16px;height:16px}
+  .cnome{font-size:11.5px}
+  .ccod{font-size:8.5px}
+  .preco .rs{font-size:11px}
+  .preco b,.mo .preco b{font-size:24px;letter-spacing:-.3px}
+  .preco .por{font-size:9.5px}
+  .def{font-size:10px;padding:4px 7px}
+  .inc{font-size:9.5px;gap:2px}
+  .inc li:before{width:11px;height:11px;background-size:8px}
+  .cfoot{padding-top:5px}
+  .ub{font-size:8px;padding:2px 6px}
+  mark{background:none;padding:0}
+  /* rodapé */
+  .pf{display:block;margin-top:6px;padding-top:6px;border-top:3px solid #FFD200;font-size:8.5px;color:#5a5a5a;text-align:center}
 }
