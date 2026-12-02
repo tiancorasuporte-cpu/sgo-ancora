@@ -10,6 +10,7 @@ import { E, a, arr, chave, css, fn, s, t } from "@/sgo/lib/dc";
 import { ligarComplementosOs } from "@/sgo/telas/os/complementos";
 import { GeoLinha } from "@/sgo/telas/os/GeoLinha";
 import { ContaMoniResumo, ContaMoniTicket } from "@/sgo/telas/tickets/ContaMoniTicket";
+import { CampoLocal } from "@/sgo/telas/tickets/CampoLocal";
 import { OsMensal } from "./OsMensal";
 import { ExcluirOs, OsCampo } from "@/sgo/telas/os/OsCampo";
 
@@ -858,7 +859,10 @@ export function QuadroOsView({ v }: { v: any }) {
                                   <Fragment key={chave(_ev11, _i11)}>
                                       <button className={a((_ev11?.["cls"] || "") + " cal-ev")} onClick={fn(_ev11?.["open"])} aria-label={a(_ev11?.["aria"])}>
                                         <span className={"cal-ev-top"}>
-                                          <span className={"cal-ev-st"}>{t(_ev11?.["st"])}</span>
+                                          <span className={"cal-ev-tags"}>
+                                            <span className={"cal-ev-st"}>{t(_ev11?.["st"])}</span>
+                                            {E(_ev11?.["hasTag"]) ? <span className={a("cal-ev-tag " + s(_ev11?.["tagCls"]))}>{t(_ev11?.["tag"])}</span> : null}
+                                          </span>
                                           <span className={"cal-ev-meta"}>{t(("OS " + s(_ev11?.["num"])))}</span>
                                         </span>
                                         <span className={"cal-ev-cli"}>
@@ -888,7 +892,10 @@ export function QuadroOsView({ v }: { v: any }) {
                                         <Fragment key={chave(_ev14, _i14)}>
                                             <button className={a((_ev14?.["cls"] || "") + " cal-ev")} onClick={fn(_ev14?.["open"])} aria-label={a(_ev14?.["aria"])}>
                                               <span className={"cal-ev-top"}>
-                                                <span className={"cal-ev-st"}>{t(_ev14?.["st"])}</span>
+                                                <span className={"cal-ev-tags"}>
+                                                  <span className={"cal-ev-st"}>{t(_ev14?.["st"])}</span>
+                                                  {E(_ev14?.["hasTag"]) ? <span className={a("cal-ev-tag " + s(_ev14?.["tagCls"]))}>{t(_ev14?.["tag"])}</span> : null}
+                                                </span>
                                                 <span className={"cal-ev-meta"}>{t((s(_ev14?.["time"]) + " · OS " + s(_ev14?.["num"])))}</span>
                                               </span>
                                               <span className={"cal-ev-cli"}>
@@ -901,7 +908,9 @@ export function QuadroOsView({ v }: { v: any }) {
                                         </Fragment>
                                       ))}
                                       {E(_cell13?.["hasMore"]) ? (
-                                        <span className={"cal-more"}>{t("+" + s(_cell13?.["more"]) + " nesta faixa")}</span>
+                                        <button type={"button"} className={"cal-more"} onClick={fn(_cell13?.["expand"])} aria-expanded={a(_cell13?.["expanded"])}>
+                                          {t(_cell13?.["moreLabel"])}
+                                        </button>
                                       ) : null}
                                     </div>
                                 </Fragment>
@@ -991,7 +1000,10 @@ export function QuadroOsView({ v }: { v: any }) {
                             aria-label={a(_evD?.["aria"])}
                           >
                             <span className={"cal-ev-top"}>
-                              <span className={"cal-ev-st"}>{t(_evD?.["st"])}</span>
+                              <span className={"cal-ev-tags"}>
+                                <span className={"cal-ev-st"}>{t(_evD?.["st"])}</span>
+                                {E(_evD?.["hasTag"]) ? <span className={a("cal-ev-tag " + s(_evD?.["tagCls"]))}>{t(_evD?.["tag"])}</span> : null}
+                              </span>
                               <span className={"cal-ev-meta"}>{t((s(_evD?.["time"]) + " · OS " + s(_evD?.["num"])))}</span>
                             </span>
                             <span className={"cal-ev-cli"}>{t(_evD?.["cliente"])}</span>
@@ -2490,8 +2502,7 @@ export function QuadroOsView({ v }: { v: any }) {
                     <label className={"flabel"} htmlFor={"nos-desc"}>
                       {t(v["newOs"]?.["descLabel"])}
                     </label>
-                    <textarea id={"nos-desc"} className={"field z45"} rows={"3"} placeholder={a(v["newOs"]?.["descPh"])} value={s(v["newOs"]?.["desc"])} onChange={fn(v["newOs"]?.["onDesc"])}>
-                    </textarea>
+                    <CampoLocal id={"nos-desc"} className={"field z45"} rows={3} placeholder={a(v["newOs"]?.["descPh"])} value={s(v["newOs"]?.["desc"])} resetKey={s(v["newOs"]?.["formKey"])} onChange={fn(v["newOs"]?.["onDesc"])} />
                     {E(v["newOs"]?.["descHint"]) ? (
                       <div className={"z56"} style={{ marginTop: 6 }}>
                         {t(v["newOs"]?.["descHint"])}

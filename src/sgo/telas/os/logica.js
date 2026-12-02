@@ -418,6 +418,7 @@ export function montar(__EU) {
           calQ: "",
           calSit: "all",
           calDiaLista: null,
+          calBandExpand: null,
           showAllFin: !1,
           conf: null,
           addx: null,
@@ -3717,7 +3718,22 @@ export function montar(__EU) {
             var i = calBandOf(t),
               b = t.stage >= 6 ? "done" : t.stage === 5 ? "exec" : "agendado",
               p = t.hora || t.periodo || "",
-              stLabel = b === "exec" ? "Em execu\xE7\xE3o" : b === "done" ? "Executada" : "Agendada";
+              stLabel = b === "exec" ? "Em execu\xE7\xE3o" : b === "done" ? "Executada" : "Agendada",
+              tag = "",
+              tagCls = "";
+            if (t.pausa) {
+              tag = "Pausada";
+              tagCls = "cal-tag-pausa";
+            } else if (t.co) {
+              tag = "Check-out " + hm(t.co) + (t.ci ? " \xB7 " + dur(t.ci, t.co) : "");
+              tagCls = "cal-tag-out";
+            } else if (t.ci) {
+              tag = "No local \xB7 " + hm(t.ci);
+              tagCls = "cal-tag-in";
+            } else if (t.stage === 5) {
+              tag = "Aguardando check-in";
+              tagCls = "cal-tag-wait";
+            }
             return {
               date: t.agDate,
               slot: i,
@@ -3728,9 +3744,12 @@ export function montar(__EU) {
               tec: t.tecnico || "",
               sub: tipoShort(t) + (t.cidade ? " \xB7 " + t.cidade : ""),
               st: stLabel,
+              hasTag: !!tag,
+              tag: tag,
+              tagCls: tagCls,
               cls: "ev ev-" + b,
               mcls: "mev ev-" + b,
-              aria: "OS " + t.num + ", " + stLabel + ", " + t.cliente + ", " + dm(t.agDate) + " " + p,
+              aria: "OS " + t.num + ", " + stLabel + (tag ? ", " + tag : "") + ", " + t.cliente + ", " + dm(t.agDate) + " " + p,
               open: function () {
                 e.setState({ openId: t.id, openAba: "detalhes", calDiaLista: null });
               },
@@ -3755,13 +3774,13 @@ export function montar(__EU) {
           weekOn: N ? "true" : "false",
           monthOn: N ? "false" : "true",
           toWeek: function () {
-            e.setState({ calView: "week" });
+            e.setState({ calView: "week", calBandExpand: null });
           },
           toMonth: function () {
-            e.setState({ calView: "month" });
+            e.setState({ calView: "month", calBandExpand: null });
           },
           today: function () {
-            e.setState({ cal: pe });
+            e.setState({ cal: pe, calBandExpand: null });
           },
           prevLabel: N ? "Semana anterior" : "M\xEAs anterior",
           nextLabel: N ? "Pr\xF3xima semana" : "Pr\xF3ximo m\xEAs",
@@ -3770,14 +3789,14 @@ export function montar(__EU) {
             (e.state.calView === "week"
               ? t.setDate(t.getDate() - 7)
               : (t = new Date(t.getFullYear(), t.getMonth() - 1, 1)),
-              e.setState({ cal: isoOf(t) }));
+              e.setState({ cal: isoOf(t), calBandExpand: null }));
           },
           next: function () {
             var t = parseIso(e.state.cal);
             (e.state.calView === "week"
               ? t.setDate(t.getDate() + 7)
               : (t = new Date(t.getFullYear(), t.getMonth() + 1, 1)),
-              e.setState({ cal: isoOf(t) }));
+              e.setState({ cal: isoOf(t), calBandExpand: null }));
           },
           dows: DOWS,
           eqFilters: [{ v: "all", label: "Todas" }]
@@ -3877,11 +3896,24 @@ export function montar(__EU) {
               var todos = t.evs.filter(function (i) {
                 return i.slot === band.id;
               });
+              var chaveExpand = t.iso + "|" + band.id;
+              var expandido = e.state.calBandExpand === chaveExpand;
               return {
-                cls: t.cellCls + (todos.some(function (x) { return /ev-exec/.test(x.cls); }) ? " cal-cell-busy" : ""),
-                evs: todos.slice(0, CAL_LIM),
+                cls: t.cellCls + (todos.some(function (x) { return /ev-exec/.test(x.cls); }) ? " cal-cell-busy" : "") + (expandido ? " cal-cell-open" : ""),
+                evs: expandido ? todos : todos.slice(0, CAL_LIM),
                 hasMore: todos.length > CAL_LIM,
                 more: todos.length - CAL_LIM,
+                moreLabel: expandido
+                  ? "Recolher"
+                  : "+" + (todos.length - CAL_LIM) + " nesta faixa",
+                expanded: expandido ? "true" : "false",
+                expand: (function (chave) {
+                  return function () {
+                    e.setState({
+                      calBandExpand: e.state.calBandExpand === chave ? null : chave,
+                    });
+                  };
+                })(chaveExpand),
                 total: todos.length,
               };
             }),
@@ -3959,6 +3991,7 @@ export function montar(__EU) {
           cliente: E.cliente,
           cidade: E.cidade,
           desc: E.desc,
+          formKey: E.k,
           descLabel: E.tipo === "prev"
             ? "O que ser\xE1 feito na preventiva"
             : ne

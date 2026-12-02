@@ -407,6 +407,11 @@ export async function atenderSgo(request: Request): Promise<Response> {
     const r = await atenderPreventivas(request);
     if (r) return r;
   }
+  if (new URL(request.url).pathname.startsWith("/api/ticket-recorrencias")) {
+    const { atenderTicketRecorrencias } = await import("./ticket-recorrencias");
+    const r = await atenderTicketRecorrencias(request);
+    if (r) return r;
+  }
   if (new URL(request.url).pathname.startsWith("/api/moni-ficha")) {
     const { atenderMoniFicha } = await import("./moni-ficha");
     const r = await atenderMoniFicha(request);

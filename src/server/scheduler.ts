@@ -122,6 +122,10 @@ export function startScheduler() {
   void import("@/sgo/server/moni-agenda").then((m) => m.iniciarAgendaMoni()).catch((e) => console.warn("[scheduler] agenda Moni", e));
   // SGO: no começo do mês abre as OS de manutenção preventiva do mês (confere uma vez por dia).
   void import("@/sgo/server/preventivas").then((m) => m.iniciarAgendaPreventivas()).catch((e) => console.warn("[scheduler] preventivas", e));
+  // SGO: tickets recorrentes (diária/semanal/mensal) — confere uma vez por dia.
+  void import("@/sgo/server/ticket-recorrencias")
+    .then((m) => m.iniciarAgendaTicketRecorrencias())
+    .catch((e) => console.warn("[scheduler] ticket-recorrencias", e));
   if (isSchedulerStarted()) {
     void ensureWahaWebhook();
     return;

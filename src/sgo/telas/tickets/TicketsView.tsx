@@ -191,7 +191,22 @@ export function TicketsView({ v }: { v: any }) {
                       <span className={a(v["sel"]?.["prioCls"])}>
                         {t(("Prioridade " + s(v["sel"]?.["prio"])))}
                       </span>
+                      {E(v["sel"]?.["hasRec"]) ? (
+                        <span className={"badge tk-rec-chip"}>
+                          {t(v["sel"]?.["recChip"])}
+                        </span>
+                      ) : null}
                     </div>
+                    {E(v["sel"]?.["recAtiva"]) ? (
+                      <div className={"tk-rec-bar"}>
+                        <span className={"tk-rec-bar-txt"}>
+                          {"Esta série abre tickets automaticamente."}
+                        </span>
+                        <button type={"button"} className={"btn-ghost tk-rec-off"} onClick={fn(v["sel"]?.["desativarRec"])}>
+                          {"Desativar recorrência"}
+                        </button>
+                      </div>
+                    ) : null}
                     <div className={"zz"}>
                       {t(v["sel"]?.["catNome"])}
                     </div>
@@ -687,6 +702,61 @@ export function TicketsView({ v }: { v: any }) {
                       {"O assunto já sugere os setores; ajuste se precisar envolver mais alguém."}
                     </span>
                   </div>
+                  {!E(v["nt"]?.["isEdit"]) ? (
+                    <div className={"tk-rec-box"}>
+                      <button
+                        type={"button"}
+                        className={a("tk-rec-toggle" + (v["nt"]?.["recorrente"] ? " tk-rec-on" : ""))}
+                        aria-pressed={a(v["nt"]?.["recorrente"] ? "true" : "false")}
+                        onClick={fn(v["nt"]?.["onRecorrente"])}
+                      >
+                        <span className={"tk-rec-mark"} aria-hidden={"true"}>
+                          {t(v["nt"]?.["recorrente"] ? "✓" : "")}
+                        </span>
+                        <span>{"Recorrente"}</span>
+                      </button>
+                      {E(v["nt"]?.["recorrente"]) ? (
+                        <div className={"tk-rec-fields"}>
+                          <div className={"z18"}>
+                            <label className={"flabel"} htmlFor={"nt-rec-freq"}>
+                              {"Frequência"}
+                            </label>
+                            <select id={"nt-rec-freq"} className={"field"} value={s(v["nt"]?.["recFreq"])} onChange={fn(v["nt"]?.["onRecFreq"])}>
+                              <option value={"diaria"}>{"1× por dia"}</option>
+                              <option value={"semanal"}>{"1× por semana"}</option>
+                              <option value={"mensal"}>{"1× por mês"}</option>
+                            </select>
+                          </div>
+                          <div className={"z18"}>
+                            <label className={"flabel"} htmlFor={"nt-rec-inicio"}>
+                              {"Início"}
+                            </label>
+                            <input id={"nt-rec-inicio"} className={"field"} type={"date"} value={s(v["nt"]?.["recInicio"])} onChange={fn(v["nt"]?.["onRecInicio"])} />
+                          </div>
+                          <div className={"z18"}>
+                            <label className={"flabel"} htmlFor={"nt-rec-fim"}>
+                              {"Término"}
+                            </label>
+                            <select id={"nt-rec-fim"} className={"field"} value={v["nt"]?.["recSemFim"] ? "1" : "0"} onChange={fn(v["nt"]?.["onRecSemFim"])}>
+                              <option value={"1"}>{"Sem fim (desativar depois)"}</option>
+                              <option value={"0"}>{"Após N vezes"}</option>
+                            </select>
+                          </div>
+                          {!E(v["nt"]?.["recSemFim"]) ? (
+                            <div className={"z18"}>
+                              <label className={"flabel"} htmlFor={"nt-rec-qtd"}>
+                                {"Quantidade"}
+                              </label>
+                              <input id={"nt-rec-qtd"} className={"field"} type={"number"} min={1} max={1000} value={s(v["nt"]?.["recQtd"])} onChange={fn(v["nt"]?.["onRecQtd"])} />
+                            </div>
+                          ) : null}
+                          <span className={"z2f"}>
+                            {"Todo dia/semana/mês o sistema abre um ticket igual a este automaticamente."}
+                          </span>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                   <div className={"z15"}>
                     <label className={"flabel"} htmlFor={"nt-files"}>
                       {"Prints / anexos (opcional)"}
@@ -741,8 +811,8 @@ export function TicketsView({ v }: { v: any }) {
                     <button className={"btn-ghost z2h"} onClick={fn(v["closeNew"])}>
                       {"Cancelar"}
                     </button>
-                    <button className={"btn-adv"} onClick={fn(v["nt"]?.["confirm"])}>
-                      {t(v["nt"]?.["isEdit"] ? "Salvar alterações" : "Abrir ticket")}
+                    <button className={"btn-adv"} onClick={fn(v["nt"]?.["confirm"])} disabled={!!v["nt"]?.["recEnviando"]}>
+                      {t(v["nt"]?.["confirmLabel"] || (v["nt"]?.["isEdit"] ? "Salvar alterações" : "Abrir ticket"))}
                     </button>
                   </div>
                 </div>

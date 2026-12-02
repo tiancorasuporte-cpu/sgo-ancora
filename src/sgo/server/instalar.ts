@@ -47,6 +47,8 @@ async function instalar() {
   await garantirMoniVinculos(sql);
   const { garantirPreventivas } = await import("./preventivas");
   await garantirPreventivas(sql);
+  const { garantirTicketRecorrencias } = await import("./ticket-recorrencias");
+  await garantirTicketRecorrencias(sql);
   await copiarArquivosIniciais();
   await atualizarAjuda();
 }
