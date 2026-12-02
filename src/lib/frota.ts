@@ -23,7 +23,9 @@ import {
   listDailyKmReadings,
   listOpenReadings,
   listReminders,
+  listVehicleDriverLinks,
   listVehicleHistory,
+  resolveFleetDriverId,
   saveFleetDriver,
   saveFleetVehicle,
   saveReminder,
@@ -49,6 +51,7 @@ export const getFrotaBootstrapFn = createServerFn({ method: "GET" }).handler(asy
   const { user } = await auth();
   await boot();
   const currentDriver = await ensureFleetDriverForUser({ id: user.id, name: user.name });
+  const vehicleDrivers = await listVehicleDriverLinks();
   const [vehicles, drivers, fuels, expenses, services, payments, stations, suppliers, reminders] =
     await Promise.all([
       listFleetVehicles(false),
@@ -72,10 +75,27 @@ export const getFrotaBootstrapFn = createServerFn({ method: "GET" }).handler(asy
     defaultVehicleId,
     vehicles,
     drivers,
+    vehicleDriverPreferred: vehicleDrivers.preferredByVehicle,
+    vehicleDriverLinks: vehicleDrivers.links,
     catalog: { fuels, expenses, services, payments, stations, suppliers },
     reminders,
   };
 });
+
+export const resolveFleetDriverFn = createServerFn({ method: "POST" })
+  .validator((input) =>
+    z
+      .object({
+        value: z.union([z.number(), z.string()]).nullable().optional(),
+      })
+      .parse(input ?? {}),
+  )
+  .handler(async ({ data }) => {
+    await auth();
+    await boot();
+    const id = await resolveFleetDriverId(data.value ?? null);
+    return { id };
+  });
 
 export const getFrotaHistoryFn = createServerFn({ method: "GET" })
   .validator((input) => z.object({ vehicleId: z.number().int().positive() }).parse(input ?? {}))

@@ -235,6 +235,104 @@ export async function listFleetDrivers(activeOnly = true) {
   return rows.map(mapDriver);
 }
 
+/** Motoristas (técnicos) ligados a cada veículo via user_vehicles. */
+export async function listVehicleDriverLinks() {
+  const db = await getDb();
+  // Defesa: se a migração ainda não criou a tabela, não derruba a tela da frota.
+  const [hasUv] = (await db`
+    select exists (
+      select 1 from information_schema.tables
+      where table_schema = 'public' and table_name = 'user_vehicles'
+    ) as exists
+  `) as Array<{ exists: boolean }>;
+  if (!hasUv?.exists) {
+    return { links: [] as Array<{ vehicleId: number; driverId: number }>, preferredByVehicle: {} as Record<number, number> };
+  }
+  const rows = (await db`
+    select
+      uv.vehicle_id,
+      u.id as user_id,
+      u.name as user_name,
+      u.default_vehicle_id,
+      fd.id as driver_id
+    from user_vehicles uv
+    join users u on u.id = uv.user_id and u.active = true
+    left join fleet_drivers fd on fd.user_id = u.id
+    order by
+      uv.vehicle_id asc,
+      case when u.default_vehicle_id = uv.vehicle_id then 0 else 1 end,
+      lower(u.name) asc
+  `) as Array<Record<string, unknown>>;
+
+  const links: Array<{ vehicleId: number; driverId: number }> = [];
+  const preferredByVehicle: Record<number, number> = {};
+  const ensured = new Map<number, number>();
+
+  for (const r of rows) {
+    const vehicleId = num(r["vehicle_id"]);
+    const userId = num(r["user_id"]);
+    let driverId = r["driver_id"] == null ? 0 : num(r["driver_id"]);
+    if (!driverId) {
+      const cached = ensured.get(userId);
+      if (cached) driverId = cached;
+      else {
+        const d = await ensureFleetDriverForUser({
+          id: userId,
+          name: str(r["user_name"]),
+        });
+        driverId = d.id;
+        ensured.set(userId, driverId);
+      }
+    }
+    links.push({ vehicleId, driverId });
+    if (preferredByVehicle[vehicleId] == null) preferredByVehicle[vehicleId] = driverId;
+  }
+
+  return { links, preferredByVehicle };
+}
+
+/** Achou ou cria motorista só pelo nome (texto livre, sem usuário). */
+export async function ensureFleetDriverByName(name: string) {
+  const db = await getDb();
+  const n = name.trim();
+  if (!n) throw new Error("Informe o nome do motorista.");
+  const [existing] = (await db`
+    select * from fleet_drivers
+    where lower(trim(name)) = lower(${n})
+    order by active desc, id asc
+    limit 1
+  `) as Array<Record<string, unknown>>;
+  if (existing) {
+    const id = num(existing["id"]);
+    if (!existing["active"]) {
+      await db`update fleet_drivers set active = true where id = ${id}`;
+    }
+    return mapDriver({ ...existing, active: true });
+  }
+  const [row] = (await db`
+    insert into fleet_drivers (name, active)
+    values (${n}, true)
+    returning *
+  `) as Array<Record<string, unknown>>;
+  return mapDriver(row!);
+}
+
+export async function resolveFleetDriverId(value: number | string | null | undefined) {
+  if (value == null || value === "") return null;
+  if (typeof value === "number" || /^\d+$/.test(String(value).trim())) {
+    const id = Number(value);
+    if (!Number.isFinite(id) || id <= 0) return null;
+    const db = await getDb();
+    const [row] = (await db`
+      select id from fleet_drivers where id = ${id} limit 1
+    `) as Array<{ id: number }>;
+    return row ? num(row.id) : null;
+  }
+  const name = String(value).trim();
+  if (!name || name === "— sem motorista —") return null;
+  return (await ensureFleetDriverByName(name)).id;
+}
+
 export async function listFleetCatalog(kind: string) {
   const db = await getDb();
   const rows = (await db`

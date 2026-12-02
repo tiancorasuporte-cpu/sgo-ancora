@@ -42,6 +42,7 @@ import {
   getFrotaReportFn,
   getRefuelingAttachmentsFn,
   listOpenReadingsFn,
+  resolveFleetDriverFn,
   saveFleetDriverFn,
   saveFleetReminderFn,
   saveFleetVehicleFn,
@@ -144,6 +145,10 @@ function FrotaPage() {
 
   const [vehicles, setVehicles] = useState(boot.vehicles);
   const [drivers, setDrivers] = useState(boot.drivers);
+  const [vehicleDriverPreferred, setVehicleDriverPreferred] = useState(
+    boot.vehicleDriverPreferred,
+  );
+  const [vehicleDriverLinks, setVehicleDriverLinks] = useState(boot.vehicleDriverLinks);
   const [reminders, setReminders] = useState(boot.reminders);
   const [currentDriverId, setCurrentDriverId] = useState(boot.currentDriverId);
   const [vehicleId, setVehicleId] = useState<number | null>(() => {
@@ -197,6 +202,8 @@ function FrotaPage() {
     const next = await getFrotaBootstrapFn();
     setVehicles(next.vehicles);
     setDrivers(next.drivers);
+    setVehicleDriverPreferred(next.vehicleDriverPreferred);
+    setVehicleDriverLinks(next.vehicleDriverLinks);
     setReminders(next.reminders);
     setCurrentDriverId(next.currentDriverId);
     if (vehicleId == null) {
@@ -581,6 +588,8 @@ function FrotaPage() {
           type={formType}
           vehicles={vehicles}
           drivers={drivers}
+          vehicleDriverPreferred={vehicleDriverPreferred}
+          vehicleDriverLinks={vehicleDriverLinks}
           catalog={boot.catalog}
           defaultVehicleId={vehicleId}
           defaultDriverId={currentDriverId}
@@ -833,16 +842,27 @@ function DailyKmPanel({
                     </span>
                     {row.usageReason || row.reason || "—"}
                   </p>
-                  <p className="text-label-md text-on-surface-variant">
-                    {[
-                      row.driverName ? `Motorista: ${row.driverName}` : null,
-                      row.monitorOperatorOpen ? `Op. abert.: ${row.monitorOperatorOpen}` : null,
-                      row.monitorOperatorClose ? `Op. fech.: ${row.monitorOperatorClose}` : null,
-                      row.createdByName ? `Lançado por: ${row.createdByName}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
+                  <div className="space-y-2xs text-label-md">
+                    <p>
+                      <span className="text-on-surface-variant">Motorista: </span>
+                      {row.driverName || "—"}
+                    </p>
+                    {row.monitorOperatorOpen ? (
+                      <p>
+                        <span className="text-on-surface-variant">Op. abertura: </span>
+                        {row.monitorOperatorOpen}
+                      </p>
+                    ) : null}
+                    {row.monitorOperatorClose ? (
+                      <p>
+                        <span className="text-on-surface-variant">Op. fechamento: </span>
+                        {row.monitorOperatorClose}
+                      </p>
+                    ) : null}
+                    {row.createdByName ? (
+                      <p className="text-on-surface-variant">Lançado por: {row.createdByName}</p>
+                    ) : null}
+                  </div>
                   <div className="mt-sm flex gap-xs">
                     <button
                       type="button"
@@ -877,7 +897,12 @@ function DailyKmPanel({
                   <th className="px-md py-sm">KM abert.</th>
                   <th className="px-md py-sm">KM fech.</th>
                   <th className="px-md py-sm">KM do dia</th>
-                  <th className="px-md py-sm">Motorista / operadores</th>
+                  <th className="px-md py-sm">
+                    Motorista
+                    <span className="block font-normal normal-case tracking-normal opacity-80">
+                      e operadores
+                    </span>
+                  </th>
                   <th className="px-md py-sm">Motivo</th>
                   <th className="px-md py-sm">Ações</th>
                 </tr>
@@ -920,15 +945,24 @@ function DailyKmPanel({
                     <td className="px-md py-sm font-semibold text-primary">
                       {row.kmDay != null ? `+${formatKm(row.kmDay)}` : "—"}
                     </td>
-                    <td className="px-md py-sm text-on-surface-variant max-w-[12rem]">
-                      <div className="line-clamp-3">
-                        {[
-                          row.driverName,
-                          row.monitorOperatorOpen ? `Op.A: ${row.monitorOperatorOpen}` : null,
-                          row.monitorOperatorClose ? `Op.F: ${row.monitorOperatorClose}` : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ") || "—"}
+                    <td className="px-md py-sm max-w-[14rem]">
+                      <div className="space-y-2xs text-body-sm leading-snug">
+                        <div>
+                          <span className="text-on-surface-variant">Motorista: </span>
+                          <span className="font-medium text-on-surface">{row.driverName || "—"}</span>
+                        </div>
+                        {row.monitorOperatorOpen ? (
+                          <div>
+                            <span className="text-on-surface-variant">Op. abertura: </span>
+                            <span className="text-on-surface">{row.monitorOperatorOpen}</span>
+                          </div>
+                        ) : null}
+                        {row.monitorOperatorClose ? (
+                          <div>
+                            <span className="text-on-surface-variant">Op. fechamento: </span>
+                            <span className="text-on-surface">{row.monitorOperatorClose}</span>
+                          </div>
+                        ) : null}
                       </div>
                     </td>
                     <td className="px-md py-sm max-w-[14rem]">
@@ -1885,10 +1919,12 @@ function DriversPanel({
 
 function Field({
   label,
+  hint,
   children,
   className,
 }: {
   label: string;
+  hint?: string;
   children: React.ReactNode;
   className?: string;
 }) {
@@ -1896,6 +1932,7 @@ function Field({
     <label className={cn("grid min-w-0 gap-xs text-label-sm", className)}>
       <span className="text-on-surface-variant">{label}</span>
       {children}
+      {hint ? <span className="text-body-sm text-on-surface-variant">{hint}</span> : null}
     </label>
   );
 }
@@ -1903,10 +1940,22 @@ function Field({
 const inputClass =
   "w-full rounded-lg border border-outline-variant bg-surface px-md py-sm text-body-md";
 
+function preferredDriverForVehicle(
+  vehicleId: number,
+  preferred: Record<number, number>,
+  fallback: number | null,
+) {
+  const linked = preferred[vehicleId];
+  if (linked) return linked;
+  return fallback ?? "";
+}
+
 function EntryFormDialog({
   type,
   vehicles,
   drivers,
+  vehicleDriverPreferred,
+  vehicleDriverLinks,
   catalog,
   defaultVehicleId,
   defaultDriverId,
@@ -1916,6 +1965,8 @@ function EntryFormDialog({
   type: FleetEntryType;
   vehicles: Vehicle[];
   drivers: Driver[];
+  vehicleDriverPreferred: Record<number, number>;
+  vehicleDriverLinks: Array<{ vehicleId: number; driverId: number }>;
   catalog: Boot["catalog"];
   defaultVehicleId: number | null;
   defaultDriverId: number | null;
@@ -1925,9 +1976,12 @@ function EntryFormDialog({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [vehicleId, setVehicleId] = useState(defaultVehicleId ?? vehicles[0]?.id ?? 0);
-  const [driverId, setDriverId] = useState<number | "">(
-    defaultDriverId ?? drivers.find((d) => d.active)?.id ?? drivers[0]?.id ?? "",
-  );
+  /** id numérico (string) ou nome digitado livremente. */
+  const [driverValue, setDriverValue] = useState(() => {
+    const vid = defaultVehicleId ?? vehicles[0]?.id ?? 0;
+    const pref = preferredDriverForVehicle(vid, vehicleDriverPreferred, defaultDriverId);
+    return pref === "" ? "" : String(pref);
+  });
   const [occurredAt, setOccurredAt] = useState(nowLocalInput());
   const [odometer, setOdometer] = useState(() => {
     const v = vehicles.find((x) => x.id === (defaultVehicleId ?? vehicles[0]?.id ?? 0));
@@ -2013,8 +2067,11 @@ function EntryFormDialog({
     setBusy(true);
     setErr(null);
     const iso = new Date(occurredAt).toISOString();
-    const driver = driverId === "" ? null : Number(driverId);
     try {
+      const resolved = await resolveFleetDriverFn({
+        data: { value: driverValue.trim() ? driverValue.trim() : null },
+      });
+      const driver = resolved.id;
       if (type === "refueling") {
         const total = parseMoney(amount);
         const ppl = parseMoney(pricePerLiter);
@@ -2189,6 +2246,12 @@ function EntryFormDialog({
               onChange={(v) => {
                 const id = Number(v) || 0;
                 setVehicleId(id);
+                const pref = preferredDriverForVehicle(
+                  id,
+                  vehicleDriverPreferred,
+                  defaultDriverId,
+                );
+                setDriverValue(pref === "" ? "" : String(pref));
                 if (type === "reading") {
                   const next = vehicles.find((x) => x.id === id);
                   if (next) setOdometer(String(next.currentOdometer || ""));
@@ -2224,21 +2287,38 @@ function EntryFormDialog({
             />
           </Field>
           {type !== "reminder" ? (
-            <Field label="Motorista">
+            <Field
+              label="Motorista"
+              hint="Técnico vinculado ao veículo, ou digite o nome"
+            >
               <SuggestInput
-                value={driverId === "" ? "" : String(driverId)}
-                onChange={(v) => setDriverId(v ? Number(v) : "")}
-                freeText={false}
-                placeholder="Digite o nome do motorista…"
-                emptyLabel="Nenhum motorista encontrado"
-                options={[
-                  { value: "", label: "— sem motorista —" },
-                  ...drivers.map((d) => ({
-                    value: String(d.id),
-                    label: d.name,
-                    hint: d.userId ? "Usuário do sistema" : d.phone,
-                  })),
-                ]}
+                value={driverValue}
+                onChange={setDriverValue}
+                freeText
+                placeholder="Técnico do veículo ou digite o nome…"
+                emptyLabel="Digite o nome do motorista"
+                options={(() => {
+                  const linkedIds = new Set(
+                    vehicleDriverLinks
+                      .filter((l) => l.vehicleId === vehicleId)
+                      .map((l) => l.driverId),
+                  );
+                  const linked = drivers.filter((d) => linkedIds.has(d.id) && d.active);
+                  const others = drivers.filter((d) => d.active && !linkedIds.has(d.id));
+                  return [
+                    { value: "", label: "— sem motorista —" },
+                    ...linked.map((d) => ({
+                      value: String(d.id),
+                      label: d.name,
+                      hint: "Técnico do veículo",
+                    })),
+                    ...others.map((d) => ({
+                      value: String(d.id),
+                      label: d.name,
+                      hint: d.userId ? "Usuário do sistema" : d.phone,
+                    })),
+                  ];
+                })()}
               />
             </Field>
           ) : null}

@@ -66,7 +66,7 @@ let ready: Promise<void> | undefined;
 let readyForVersion: number | undefined;
 
 /** Bump quando adicionar migração real em migrateSchema. Evita ~200 roundtrips a cada boot. */
-const SCHEMA_VERSION = 15;
+const SCHEMA_VERSION = 16;
 
 export function resetSchemaReady() {
   ready = undefined;
@@ -163,7 +163,9 @@ async function migrateSchema() {
     (await columnExists("assist_os", "moni_conta_codigo")) &&
     (await columnExists("tickets", "moni_conta_codigo")) &&
     (await columnExists("assist_os", "lt_numero")) &&
-    (await tableExists("assist_lt_items"))
+    (await tableExists("assist_lt_items")) &&
+    (await tableExists("user_vehicles")) &&
+    (await tableExists("fleet_drivers"))
   ) {
     return;
   }

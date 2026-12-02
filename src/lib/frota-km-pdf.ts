@@ -98,20 +98,23 @@ export async function downloadFrotaKmPdf(input: FrotaKmExcelInput) {
         "KM fech.",
         "KM dia",
         "Motorista",
-        "Operadores / Motivo",
+        "Operadores",
+        "Motivo",
       ],
     ],
     body:
       input.rows.length > 0
         ? input.rows.map((row) => {
             const ops = [
-              row.monitorOperatorOpen ? `Abert.: ${row.monitorOperatorOpen}` : null,
-              row.monitorOperatorClose ? `Fech.: ${row.monitorOperatorClose}` : null,
-              row.usageReason ? `Uso: ${row.usageReason}` : null,
-              !row.monitorOperatorOpen && !row.usageReason && row.reason ? row.reason : null,
+              row.monitorOperatorOpen ? `Abertura: ${row.monitorOperatorOpen}` : null,
+              row.monitorOperatorClose ? `Fechamento: ${row.monitorOperatorClose}` : null,
             ]
               .filter(Boolean)
-              .join(" · ");
+              .join("\n");
+            const motivo =
+              row.usageReason ||
+              (!row.monitorOperatorOpen && row.reason ? row.reason : null) ||
+              "—";
             return [
               profileLabel(row.profile),
               formatDateBr(row.openedAt ?? row.occurredAt),
@@ -126,9 +129,10 @@ export async function downloadFrotaKmPdf(input: FrotaKmExcelInput) {
               row.kmDay == null ? "—" : formatKm(row.kmDay),
               clean(row.driverName || "—"),
               clean(ops || "—"),
+              clean(motivo),
             ];
           })
-        : [["—", "Nenhum lançamento no filtro.", "", "", "", "", "", "", ""]],
+        : [["—", "Nenhum lançamento no filtro.", "", "", "", "", "", "", "", ""]],
   });
 
   const pageCount = doc.getNumberOfPages();
