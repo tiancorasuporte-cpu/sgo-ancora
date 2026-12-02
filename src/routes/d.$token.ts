@@ -101,18 +101,28 @@ export const Route = createFileRoute("/d/$token")({
             }
 
             try {
-              const refreshed = await withTimeout(
+              // Consulta com memória curta: clique repetido (ou logo após o envio) não vai à Omie de novo.
+              // A Omie recusa consulta repetida e, insistindo, bloqueia a chave da empresa por 30 min.
+              const outcome = await withTimeout(
                 (async () => {
                   const { listOmieApps } = await import("@/server/omie/client");
-                  const { resolveDueItemPdfWithStatus } = await import("@/server/omie/documents");
+                  const { resolveDueItemPdfCached } = await import("@/server/omie/doc-pdf-cache");
                   if (!dueItem) return null;
                   const app = listOmieApps().find((entry) => entry.id === dueItem.omieAppId);
                   if (!app) return null;
-                  return resolveDueItemPdfWithStatus(app, dueItem);
+                  return resolveDueItemPdfCached(app, dueItem);
                 })(),
                 OMIE_REFRESH_MS,
                 "Renovação Omie",
               );
+              const refreshed = outcome?.result ?? null;
+              if (outcome && outcome.source === "omie" && !refreshed?.link && !refreshed?.document) {
+                console.warn("[doc-link] Omie não devolveu o PDF", {
+                  token: row.token,
+                  dueItemId: row.dueItemId,
+                  status: refreshed?.status ?? null,
+                });
+              }
 
               if (refreshed) {
                 omieStatus = refreshed.status;
@@ -165,7 +175,8 @@ export const Route = createFileRoute("/d/$token")({
             }
           }
 
-          // Sem refresh: se a URL salva já é Omie efêmera, avisa em vez de 302 morto.
+          // Sem refresh: a URL salva é da Omie e pode ter expirado. Confere se ainda abre —
+          // se abrir, entrega o PDF gravado no envio; só avisa quando ela morreu de fato.
           if (looksLikeEphemeralOmieUrl(row.targetUrl) && row.dueItemId) {
             await touchDocLink(row.token);
 
@@ -177,6 +188,11 @@ export const Route = createFileRoute("/d/$token")({
             });
             if (closedMsg) {
               return plainResponse(closedMsg, 410);
+            }
+
+            const { isSavedDocumentUrlAlive } = await import("@/server/omie/doc-pdf-cache");
+            if (await isSavedDocumentUrlAlive(row.targetUrl)) {
+              return Response.redirect(row.targetUrl, 302);
             }
 
             return plainResponse(

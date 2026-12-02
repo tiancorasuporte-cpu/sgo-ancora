@@ -12,6 +12,7 @@ import {
   queuePendingDueItems,
 } from "@/db/waba-pending";
 import { formatDisplayDate, listOmieApps } from "@/server/omie/client";
+import { resolveDueItemPdfCached } from "@/server/omie/doc-pdf-cache";
 import { resolveDueItemPdfWithStatus } from "@/server/omie/documents";
 import {
   preferPayableDocsPerTitle,
@@ -112,7 +113,9 @@ async function resolveItemDocumentLink(
     console.warn("[waba-cobranca] título pago; envio manual liberado", dueItemId, live.status);
   }
 
-  const result = await resolveDueItemPdfWithStatus(app, item);
+  // Com memória curta: o mesmo título enviado a vários telefones faz uma consulta só, e o clique
+  // logo depois do envio reaproveita a resposta (a Omie bloqueia a chave por consulta repetida).
+  const { result } = await resolveDueItemPdfCached(app, item);
   let target =
     result.link?.trim() ||
     (result.document?.url ? result.document.url.trim() : "") ||
