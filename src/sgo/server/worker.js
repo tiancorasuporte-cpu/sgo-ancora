@@ -1702,6 +1702,57 @@ async function localDoCliente(env, c) {
   localClienteCache.set(chave, { ate: agora + 60_000, valor });
   return valor;
 }
+/** Prints/imagens do ticket (timeline) para o app do técnico enxergar na O.S. */
+function anexosImagemDeDados(dados) {
+  const out = [];
+  const seen = new Set();
+  const push = (a) => {
+    if (!a || typeof a !== "object") return;
+    let url = typeof a.url === "string" ? a.url : "";
+    if (!url && a.data && String(a.mime || "").indexOf("image/") === 0) {
+      url = "data:" + a.mime + ";base64," + a.data;
+    }
+    if (!url) return;
+    const mime = String(a.mime || "");
+    const nome = String(a.name || "anexo");
+    const isImg =
+      url.indexOf("data:image/") === 0 ||
+      mime.indexOf("image/") === 0 ||
+      /\.(png|jpe?g|gif|webp)$/i.test(nome) ||
+      /\/fotos\/.+\.jpg$/i.test(url);
+    if (!isImg) return;
+    const key = url.slice(0, 96) + "|" + nome;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ name: nome.slice(0, 120), url, mime: (mime || "image/jpeg").slice(0, 80) });
+  };
+  const tl = Array.isArray(dados && dados.tl) ? dados.tl : [];
+  for (const ev of tl) {
+    const ax = Array.isArray(ev && ev.anexos) ? ev.anexos : [];
+    for (const a of ax) {
+      push(a);
+      if (out.length >= 12) return out;
+    }
+  }
+  const diretos = Array.isArray(dados && dados.anexos) ? dados.anexos : [];
+  for (const a of diretos) {
+    push(a);
+    if (out.length >= 12) return out;
+  }
+  return out;
+}
+async function anexosDoTicketNum(env, ticketNum) {
+  const num = String(ticketNum || "").trim();
+  if (!num) return [];
+  try {
+    const row = await env.DB.prepare("SELECT dados FROM tickets WHERE num = ?").bind(num).first();
+    if (!row || !row.dados) return [];
+    const d = typeof row.dados === "string" ? JSON.parse(row.dados) : row.dados;
+    return anexosImagemDeDados(d);
+  } catch {
+    return [];
+  }
+}
 async function listar(env, u) {
   const uid = Number(u.id);
   // Evita falso positivo do LIKE ("tecnicoId":5 bater em 50/51): filtra no JSON e confirma em minha().
@@ -1718,6 +1769,7 @@ async function listar(env, u) {
     `%"tecnicoId": ${uid}%`
   ).all();
   const docs = [];
+  const cacheTk = new Map();
   for (const r of results) {
     let c;
     try { c = JSON.parse(r.dados); } catch { continue; }
@@ -1726,7 +1778,13 @@ async function listar(env, u) {
     const dono = idTecIgual(c.tecnicoId, uid) || (c.envio && idTecIgual(c.envio.tecnicoId, uid));
     if (!dono) continue;
     const local = await localDoCliente(env, c);
-    docs.push({ versao: r.versao, dados: Object.assign({}, c, local) });
+    let anexos = anexosImagemDeDados(c);
+    if (!anexos.length && c.ticket) {
+      const tk = String(c.ticket);
+      if (!cacheTk.has(tk)) cacheTk.set(tk, await anexosDoTicketNum(env, tk));
+      anexos = cacheTk.get(tk) || [];
+    }
+    docs.push({ versao: r.versao, dados: Object.assign({}, c, local, anexos.length ? { anexos } : {}) });
   }
   return docs;
 }
