@@ -476,6 +476,15 @@ export function useTelaDc(montar: Montar, eu: SgoEu | null): Estado {
     r.ultimo = r.n.renderVals();
   } catch (e) {
     console.error(e);
+    // Sem vals anteriores a tela ficava em branco (KPIs/lista vazios).
+    // Mantém o último bom; se nunca renderizou, sinaliza erro.
+    if (!r.ultimo) {
+      return {
+        fase: "erro",
+        erro:
+          "Não foi possível montar esta tela. Atualize a página; se continuar, avise o TI.",
+      };
+    }
   }
   return { fase: "pronto", vals: r.ultimo };
 }
