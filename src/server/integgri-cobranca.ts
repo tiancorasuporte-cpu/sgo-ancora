@@ -11,6 +11,7 @@ import {
   markPendingFulfilled,
   queuePendingDueItems,
 } from "@/db/waba-pending";
+import { ensureStoredPdfForSend } from "@/server/doc-store";
 import { formatDisplayDate, listOmieApps } from "@/server/omie/client";
 import { resolveDueItemPdfCached } from "@/server/omie/doc-pdf-cache";
 import { resolveDueItemPdfWithStatus } from "@/server/omie/documents";
@@ -144,6 +145,11 @@ async function resolveItemDocumentLink(
   if (!target && !hasBinaryPdf) {
     throw new Error(result.status ?? `Sem link/PDF para o item ${dueItemId}.`);
   }
+
+  // Guarda a cópia do PDF: o link /d/* abre daqui, sem depender da Omie na hora do clique
+  // (o endereço da Omie vence em cerca de um dia). Falha ao guardar não impede o envio —
+  // nesse caso o primeiro clique busca na Omie e guarda.
+  await ensureStoredPdfForSend(item, result);
 
   const label = [
     item.clientName?.trim(),

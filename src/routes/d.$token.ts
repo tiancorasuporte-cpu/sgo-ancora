@@ -1,5 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import type { StoredPdf } from "@/server/doc-store";
+
 // NFS-e/NF-e fazem várias idas à Omie (+ download). 8s estourava em produção
 // ("Renovação Omie excedeu 8000ms" → 503 no /d/*).
 const OMIE_REFRESH_MS = 25_000;
@@ -55,6 +57,8 @@ export const Route = createFileRoute("/d/$token")({
           let dueItemType: string | null = null;
           let dueItemDoc: string | null = null;
           let omieStatus: string | null = null;
+          let reserve: StoredPdf | null = null;
+          let boletoChanged = false;
 
           // Com due_item_id: tenta PDF/link fresco na Omie (URLs assinadas expiram).
           // Timeout curto — retries longos da Omie estouram o Cloudflare (502).
@@ -100,6 +104,24 @@ export const Route = createFileRoute("/d/$token")({
               }
             }
 
+            // Cópia própria do PDF (guardada no envio ou no primeiro clique): abre sem depender da Omie.
+            // O endereço que a Omie devolve vence em cerca de um dia.
+            const store = dueItem ? await import("@/server/doc-store") : null;
+            if (dueItem && store) {
+              const stored = await store.readStoredPdf(dueItem.id);
+              if (stored && store.isStoredPdfOutdated(stored, dueItem)) {
+                // Vencimento ou valor do boleto mudou depois da cópia: não entrega boleto antigo.
+                boletoChanged = true;
+              } else if (stored) {
+                if (!store.shouldRecheckStoredPdf(stored, dueItem)) {
+                  await touchDocLink(row.token);
+                  return store.storedPdfResponse(stored);
+                }
+                // Boleto guardado há dias: confere na Omie se foi reemitido; se ela falhar, vale a cópia.
+                reserve = stored;
+              }
+            }
+
             try {
               // Consulta com memória curta: clique repetido (ou logo após o envio) não vai à Omie de novo.
               // A Omie recusa consulta repetida e, insistindo, bloqueia a chave da empresa por 30 min.
@@ -130,7 +152,21 @@ export const Route = createFileRoute("/d/$token")({
                   refreshed.link?.trim() ||
                   (refreshed.document?.url ? refreshed.document.url.trim() : "") ||
                   "";
-                if (freshUrl && /^https?:\/\//i.test(freshUrl)) {
+                const freshIsHttp = Boolean(freshUrl && /^https?:\/\//i.test(freshUrl));
+
+                // Guarda a cópia e entrega daqui. Se não der para baixar o PDF, segue com o endereço da Omie.
+                if (dueItem && store && (freshIsHttp || refreshed.document?.base64)) {
+                  const saved = await store.storePdfFromResult(dueItem, refreshed);
+                  if (saved) {
+                    await touchDocLink(
+                      row.token,
+                      freshIsHttp && looksLikeEphemeralOmieUrl(row.targetUrl) ? freshUrl : null,
+                    );
+                    return store.storedPdfResponse(saved);
+                  }
+                }
+
+                if (freshIsHttp) {
                   // Redirect sempre com URL fresca; só persiste se a antiga era efêmera
                   // (evita contaminar o link salvo com outro documento no refresh).
                   if (looksLikeEphemeralOmieUrl(row.targetUrl)) {
@@ -173,6 +209,12 @@ export const Route = createFileRoute("/d/$token")({
             } catch (error) {
               console.warn("[doc-link] refresh Omie falhou/timeout, usando URL salva", error);
             }
+
+            // A Omie não respondeu (ou recusou) e não disse que o título fechou: vale a cópia guardada.
+            if (reserve && store) {
+              await touchDocLink(row.token);
+              return store.storedPdfResponse(reserve);
+            }
           }
 
           // Sem refresh: a URL salva é da Omie e pode ter expirado. Confere se ainda abre —
@@ -191,7 +233,8 @@ export const Route = createFileRoute("/d/$token")({
             }
 
             const { isSavedDocumentUrlAlive } = await import("@/server/omie/doc-pdf-cache");
-            if (await isSavedDocumentUrlAlive(row.targetUrl)) {
+            // Boleto que mudou: a URL salva é do boleto antigo, não serve de reserva.
+            if (!boletoChanged && (await isSavedDocumentUrlAlive(row.targetUrl))) {
               return Response.redirect(row.targetUrl, 302);
             }
 

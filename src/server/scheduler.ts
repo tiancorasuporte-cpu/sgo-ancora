@@ -59,9 +59,33 @@ function currentHourSlot() {
   return `${todayKey()}-${String(now.getHours()).padStart(2, "0")}`;
 }
 
+let lastDocCleanupDay = "";
+
+/** Uma vez por dia (e na primeira volta depois de ligar): apaga cópias de PDF de cobrança que não servem mais. */
+async function cleanupDocStoreDaily() {
+  const day = todayKey();
+  if (lastDocCleanupDay === day) return;
+  lastDocCleanupDay = day;
+  try {
+    const { cleanupStoredPdfs } = await import("@/server/doc-store");
+    const summary = await cleanupStoredPdfs();
+    console.info("[doc-store] limpeza", {
+      apagados: summary.removed,
+      mantidos: summary.kept,
+      liberadoMb: Number((summary.freedBytes / 1048576).toFixed(1)),
+      ocupadoMb: Number((summary.keptBytes / 1048576).toFixed(1)),
+      motivos: summary.reasons,
+    });
+  } catch (error) {
+    console.warn("[doc-store] limpeza falhou; tenta de novo amanhã", error);
+  }
+}
+
 async function tick() {
   const { isDatabaseConfigured } = await import("@/db/client");
   if (!isDatabaseConfigured()) return;
+
+  void cleanupDocStoreDaily();
 
   if (process.env["WAHA_BOT_IN_DEV"] !== "true") {
     try {
