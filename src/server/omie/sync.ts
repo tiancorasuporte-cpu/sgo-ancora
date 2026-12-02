@@ -90,9 +90,15 @@ async function syncContasReceber(app: OmieAppConfig, from: Date, to: Date) {
   const fromStr = formatOmieDate(from);
   const toStr = formatOmieDate(to);
 
+  // Sem filtro de data: na Omie, filtrar_por_data_de/ate é por data de inclusão/alteração,
+  // não por vencimento. Com ele, parcela de carnê e boleto atrasado emitidos antes da janela
+  // sumiam da lista e eram fechados como pagos logo abaixo. A janela de vencimento é aplicada
+  // ao gravar (saveDueItemFromMovement).
+  const listed: { total: number | null } = { total: null };
   const items = await omiePaginate<{
     pagina?: number;
     total_de_paginas?: number;
+    total_de_registros?: number;
     conta_receber_cadastro?: Record<string, unknown>[];
   }>(
     app,
@@ -102,14 +108,16 @@ async function syncContasReceber(app: OmieAppConfig, from: Date, to: Date) {
       pagina: page,
       registros_por_pagina: 500,
       filtrar_apenas_titulos_em_aberto: "S",
-      filtrar_por_data_de: fromStr,
-      filtrar_por_data_ate: toStr,
     }),
-    (response) => ({
-      page: response.pagina ?? 1,
-      totalPages: response.total_de_paginas ?? 1,
-      items: response.conta_receber_cadastro ?? [],
-    }),
+    (response) => {
+      const total = Number(response.total_de_registros);
+      if (Number.isFinite(total)) listed.total = total;
+      return {
+        page: response.pagina ?? 1,
+        totalPages: response.total_de_paginas ?? 1,
+        items: response.conta_receber_cadastro ?? [],
+      };
+    },
   );
 
   let count = 0;
@@ -152,6 +160,14 @@ async function syncContasReceber(app: OmieAppConfig, from: Date, to: Date) {
   const fromIso = parseOmieDate(fromStr) ?? fromStr;
   const toIso = parseOmieDate(toStr) ?? toStr;
   // Só fecha stale se a lista em aberto veio com sucesso (mesmo vazia = tudo quitado na janela).
+  // Lista incompleta (paginação cortada) não prova que o título saiu de aberto.
+  if (listed.total != null && items.length < listed.total) {
+    console.warn("[sync] lista de títulos em aberto incompleta; não fecha stale", app.id, {
+      recebidos: items.length,
+      esperados: listed.total,
+    });
+    return count;
+  }
   try {
     await markStaleOpenDueItems({
       omieAppId: app.id,
