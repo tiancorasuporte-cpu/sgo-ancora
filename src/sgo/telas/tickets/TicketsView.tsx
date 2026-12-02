@@ -11,6 +11,7 @@ import { E, a, arr, chave, css, fn, s, t } from "@/sgo/lib/dc";
 import { CampoLocal } from "./CampoLocal";
 import { ContaMoniResumo, ContaMoniTicket } from "./ContaMoniTicket";
 import { VincResumo, VincTicket } from "./VincTicket";
+import { EnderecoResumo, EnderecoTicket } from "./EnderecoTicket";
 
 export function TicketsView({ v }: { v: any }) {
   return (
@@ -214,6 +215,7 @@ export function TicketsView({ v }: { v: any }) {
                       {t(v["sel"]?.["cliente"])}
                     </div>
                     <ContaMoniResumo moni={v["sel"]?.["moni"]} />
+                    <EnderecoResumo end={s(v["sel"]?.["endCli"])} tel={s(v["sel"]?.["telCli"])} />
                     <VincResumo vinc={v["sel"]?.["vinc"]} />
                   </div>
                   <div className={"z11"}>
@@ -672,6 +674,7 @@ export function TicketsView({ v }: { v: any }) {
                     <input id={"nt-cli"} className={"field"} type={"text"} placeholder={"Digite nome ou CNPJ/CPF (Omie)"} autoComplete={"off"} value={s(v["nt"]?.["cli"])} onChange={fn(v["nt"]?.["onCli"])} />
                   </div>
                   <ContaMoniTicket cli={s(v["nt"]?.["cli"])} moni={v["nt"]?.["moni"]} onMoni={v["nt"]?.["onMoni"]} />
+                  <EnderecoTicket mostrar={!!v["nt"]?.["mostraEnd"]} end={s(v["nt"]?.["end"])} tel={s(v["nt"]?.["tel"])} onDados={v["nt"]?.["onDados"]} />
                   <VincTicket cli={s(v["nt"]?.["cli"])} vinc={v["nt"]?.["vinc"]} onVinc={v["nt"]?.["onVinc"]} pode={!!v["nt"]?.["podeVinc"]} />
                   <div className={"z18"}>
                     <label className={"flabel"} htmlFor={"nt-contato"}>

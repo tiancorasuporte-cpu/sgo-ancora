@@ -1649,7 +1649,14 @@ function minha(c, u) {
 
 // src/tecnico.js
 const localClienteCache = new Map();
+/** Endereço digitado no ticket/OS (ou da conta do Moni) vale mais que o do cadastro. */
 async function localDoCliente(env, c) {
+  const v = await localDoCadastro(env, c);
+  const endOs = String(c.endereco || "").replace(/\s+/g, " ").trim();
+  if (!endOs || cadNorm(endOs) === cadNorm(v.endereco || "")) return v;
+  return Object.assign({}, v, { endereco: endOs, enderecoMapa: endOs.replace(/\s*·\s*/g, ", "), lat: null, lng: null });
+}
+async function localDoCadastro(env, c) {
   const cidade = c.cidade && c.cidade !== "—" ? String(c.cidade) : "";
   const telOs = String(c.telefone || c.tel || "").replace(/\s+/g, " ").trim();
   const telsOs = Array.isArray(c.telefones) ? c.telefones : (telOs ? [{ numero: digitosTel(telOs), rotulo: "OS", texto: telOs }] : []);

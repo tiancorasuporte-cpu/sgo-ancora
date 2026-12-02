@@ -28,6 +28,9 @@ export type ModeloTicket = {
   cod?: string;
   moni?: Row | null;
   vinc?: Row | null;
+  end?: string;
+  tel?: string;
+  cidCli?: string;
   por?: string;
   porLogin?: string | null;
 };
@@ -150,6 +153,9 @@ function parseModelo(raw: unknown): ModeloTicket {
     cod: String(m["cod"] || "—"),
     moni: (m["moni"] as Row) || null,
     vinc: (m["vinc"] as Row) || null,
+    end: String(m["end"] || "").trim(),
+    tel: String(m["tel"] || "").trim(),
+    cidCli: String(m["cidCli"] || "").trim(),
     por: String(m["por"] || "Sistema"),
     porLogin: m["porLogin"] == null ? null : String(m["porLogin"]),
   };
@@ -239,6 +245,9 @@ async function abrirTicketRecorrente(
       cli: m.cli,
       moni: m.moni || null,
       vinc: m.vinc || null,
+      end: m.moni && (m.moni as Row)["conta"] ? "" : m.end || "",
+      tel: m.moni && (m.moni as Row)["conta"] ? "" : m.tel || "",
+      cidCli: m.moni && (m.moni as Row)["conta"] ? "" : m.cidCli || "",
       contato: m.contato || "—",
       prio: m.prio || "Normal",
       status: "aberto",
@@ -464,6 +473,9 @@ function validarCriacao(b: Row) {
     cod: texto(modeloIn["cod"], 40) || "—",
     moni: (modeloIn["moni"] as Row) || null,
     vinc: (modeloIn["vinc"] as Row) || null,
+    end: texto(modeloIn["end"], 240),
+    tel: texto(modeloIn["tel"], 40),
+    cidCli: texto(modeloIn["cidCli"], 80),
     por: texto(modeloIn["por"], 80) || undefined,
     porLogin: modeloIn["porLogin"] == null ? null : String(modeloIn["porLogin"]),
   };

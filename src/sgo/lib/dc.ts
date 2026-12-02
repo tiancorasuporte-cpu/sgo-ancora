@@ -155,6 +155,9 @@ type AbrirOS = {
    * e os prints estouram esse limite. O app do técnico recebe os anexos do próprio ticket (servidor).
    */
   anexos?: Array<{ name?: string; url?: string; mime?: string; data?: string }> | null;
+  /** Cliente não monitorado: endereço e telefone informados no ticket (só no SGO, não volta para a Omie). */
+  endereco?: string | null;
+  telefone?: string | null;
   /** Retrabalho / garantia: OS finalizada de origem (vem do ticket). */
   vinculo?: Obj | null;
   /** Conta do Moni do ticket (cliente monitorado): vai para a OS com o endereço. */
@@ -193,7 +196,8 @@ export function instalarRuntime() {
         cliente: t.cliente,
         cidade: t.cidade || cidMoni || "—",
         moni: m,
-        endereco: endMoni || null,
+        endereco: endMoni || String(t.endereco || "").trim() || null,
+        telefone: m ? undefined : String(t.telefone || "").trim() || undefined,
         servico: vc ? (vNome + " · " + (desc || "problema relatado no ticket")).slice(0, 140) : desc.length > 140 ? desc.slice(0, 137) + "…" : desc || rot,
         vinculo: vc
           ? {
@@ -225,6 +229,9 @@ export function instalarRuntime() {
               (vc["origemTec"] ? "\nQuem executou a OS original: " + String(vc["origemTec"]) : "") +
               (vc["dentroPrazo"] === false ? "\nAtenção: aberta fora do prazo de garantia." : "") +
               "\nSem cobrança se confirmado no fechamento."
+            : "",
+          !m && (t.endereco || t.telefone)
+            ? [t.endereco ? "Endereço: " + String(t.endereco).trim() : "", t.telefone ? "Telefone: " + String(t.telefone).trim() : ""].filter(Boolean).join("\n")
             : "",
           m ? "Conta monitorada " + m.conta + " · " + m.nome + (m.empresaNome ? " (" + m.empresaNome + ")" : "") + (endMoni ? "\nEndereço: " + endMoni : "") : "",
           String(t.desc || "").trim(),
