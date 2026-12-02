@@ -1112,6 +1112,22 @@ export function QuadroOsView({ v }: { v: any }) {
                       </>
                     ) : null}
                   </div>
+                  {E(v["open"]?.["hasAnexos"]) ? (
+                    <div className={"z2q"}>
+                      <div className={"flabel"}>
+                        {"Anexos da OS"}
+                      </div>
+                      <div className={"os-anexo-lista"}>
+                        {arr(v["open"]?.["anexos"]).map((_ax: any, _iax: number) => (
+                          <Fragment key={chave(_ax, _iax)}>
+                            <a className={"os-anexo-item"} href={a(_ax?.["url"])} target={"_blank"} rel={"noopener noreferrer"} title={a(_ax?.["name"])}>
+                              <img className={"os-anexo-thumb"} src={a(_ax?.["url"])} alt={a(_ax?.["name"])} />
+                            </a>
+                          </Fragment>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
                   {E(v["open"]?.["hasSite"]) ? (
                     <>
                       <div className={"appbox z2t"}>
@@ -2482,6 +2498,47 @@ export function QuadroOsView({ v }: { v: any }) {
                       </div>
                     ) : null}
                   </div>
+                  <div className={"z44"}>
+                    <label className={"flabel"} htmlFor={"nos-files"}>
+                      {"Prints / anexos (opcional)"}
+                    </label>
+                    <div className={"os-paste-zone"} tabIndex={0} onPaste={fn(v["newOs"]?.["onPaste"])}>
+                      <input id={"nos-files"} type={"file"} accept={"image/*"} multiple={true} onChange={fn(v["newOs"]?.["onFiles"])} className={"os-file-input"} />
+                      <span className={"z56"}>
+                        {"Escolha imagens acima ou clique nesta área e use Ctrl+V para colar print (até 12). O técnico vê no app."}
+                      </span>
+                    </div>
+                    {E(v["newOs"]?.["hasFiles"]) ? (
+                      <div className={"os-anexo-lista"}>
+                        {arr(v["newOs"]?.["files"]).map((_nf: any, _inf: number) => (
+                          <Fragment key={chave(_nf, _inf)}>
+                            <div className={"os-anexo-item"}>
+                              {E(_nf?.["hasUrl"]) ? (
+                                <img className={"os-anexo-thumb"} src={a(_nf?.["url"])} alt={a(_nf?.["name"])} />
+                              ) : (
+                                <span className={"os-file-chip"}>
+                                  {t(_nf?.["name"])}
+                                </span>
+                              )}
+                              <button
+                                type={"button"}
+                                className={"os-anexo-rm"}
+                                aria-label={"Remover anexo"}
+                                onClick={(ev) => {
+                                  ev.preventDefault();
+                                  ev.stopPropagation();
+                                  const rm = _nf?.["remove"];
+                                  if (typeof rm === "function") rm();
+                                }}
+                              >
+                                {"×"}
+                              </button>
+                            </div>
+                          </Fragment>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
                   <div className={"z56"}>
                     {t(v["newOs"]?.["fluxo"])}
                   </div>
@@ -2496,8 +2553,8 @@ export function QuadroOsView({ v }: { v: any }) {
                     <button className={"btn-ghost z48"} onClick={fn(v["closeNewOs"])}>
                       {"Cancelar"}
                     </button>
-                    <button className={"btn-adv z48"} onClick={fn(v["newOs"]?.["confirm"])}>
-                      {"Abrir OS"}
+                    <button className={"btn-adv z48"} disabled={E(v["newOs"]?.["enviando"])} onClick={fn(v["newOs"]?.["confirm"])}>
+                      {t(v["newOs"]?.["confirmLabel"] || "Abrir OS")}
                     </button>
                   </div>
                 </div>

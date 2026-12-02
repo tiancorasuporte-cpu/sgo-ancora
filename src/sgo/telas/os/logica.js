@@ -1434,9 +1434,175 @@ export function montar(__EU) {
         m ? "Conta Moni " + m.conta + " vinculada à OS." : "Conta Moni removida da OS.",
       );
     }
+    /* Anexo da nova OS: só imagem, reduzida e convertida para JPEG (é o que o app do técnico mostra).
+       Arquivo que não é imagem, ou que o navegador não consegue abrir, volta null. */
+    fileToAnexo(file, cb) {
+      var nome = file.name || "print-" + Date.now() + ".png";
+      if (!/^image\//.test(file.type || "")) {
+        cb(null);
+        return;
+      }
+      var reader = new FileReader();
+      reader.onload = function () {
+        var img = new Image();
+        img.onload = function () {
+          var max = 1400,
+            w = img.width,
+            h = img.height;
+          if (w > max || h > max) {
+            var r = Math.min(max / w, max / h);
+            w = Math.round(w * r);
+            h = Math.round(h * r);
+          }
+          var canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          var ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, w, h);
+          var url = canvas.toDataURL("image/jpeg", 0.72);
+          cb({ name: nome.replace(/\.\w+$/, ".jpg"), url: url, mime: "image/jpeg" });
+        };
+        img.onerror = function () {
+          cb(null);
+        };
+        img.src = String(reader.result || "");
+      };
+      reader.onerror = function () {
+        cb(null);
+      };
+      reader.readAsDataURL(file);
+    }
+    /* cb(anexos válidos, quantos arquivos foram recusados) */
+    filesToAnexos(files, cb) {
+      var o = files ? Array.prototype.slice.call(files) : [];
+      if (!o.length) {
+        cb([], 0);
+        return;
+      }
+      var out = [],
+        pending = o.length,
+        self = this;
+      o.forEach(function (n, idx) {
+        self.fileToAnexo(n, function (a) {
+          out[idx] = a;
+          if (--pending === 0) {
+            var ok = out.filter(Boolean);
+            cb(ok, o.length - ok.length);
+          }
+        });
+      });
+    }
+    readNewOsFiles(ev) {
+      var self = this;
+      this.filesToAnexos(ev && ev.target && ev.target.files, function (files, recusados) {
+        if (ev && ev.target) ev.target.value = "";
+        if (!self.state.newOs) return;
+        var atual = self.state.newOs.files || [];
+        self.setNewOs({
+          files: atual.concat(files).slice(0, 12),
+          err: recusados
+            ? "S\xF3 imagens podem ser anexadas (\xE9 o que o t\xE9cnico v\xEA no app). " +
+              recusados +
+              (recusados === 1 ? " arquivo foi ignorado." : " arquivos foram ignorados.")
+            : "",
+        });
+      });
+    }
+    /* Envia as imagens ao armazenamento e devolve os anexos já com o endereço guardado.
+       A OS fica só com o endereço: o registro tem limite de tamanho e é baixado inteiro no quadro. */
+    enviarAnexosOs(osId, arquivos) {
+      var out = [];
+      function bytesDe(dataUrl) {
+        var bin = atob(String(dataUrl).split(",")[1] || ""),
+          u8 = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        return u8;
+      }
+      function novoFotoId(i) {
+        var a = new Uint8Array(8),
+          hex = "";
+        crypto.getRandomValues(a);
+        for (var j = 0; j < a.length; j++) hex += ("0" + a[j].toString(16)).slice(-2);
+        return "ax" + i + "-" + hex;
+      }
+      return arquivos
+        .reduce(function (p, f, i) {
+          return p.then(function () {
+            if (String(f.url).indexOf("data:image/jpeg") !== 0)
+              throw new Error("\u201C" + f.name + "\u201D n\xE3o \xE9 uma imagem v\xE1lida.");
+            return fetch(
+              "/api/fotos/" + encodeURIComponent(osId) + "/" + novoFotoId(i) + ".jpg",
+              {
+                method: "PUT",
+                credentials: "same-origin",
+                headers: { "content-type": "image/jpeg", "x-sgo": "1" },
+                body: bytesDe(f.url),
+              },
+            ).then(function (r) {
+              return r
+                .json()
+                .catch(function () {
+                  return {};
+                })
+                .then(function (j) {
+                  if (!r.ok || !j.url) throw new Error(j.erro || "erro " + r.status);
+                  out.push({
+                    name: String(f.name || "anexo.jpg").slice(0, 120),
+                    url: j.url,
+                    mime: "image/jpeg",
+                  });
+                });
+            });
+          });
+        }, Promise.resolve())
+        .then(function () {
+          return out;
+        });
+    }
+    pasteNewOsFiles(ev) {
+      var items = ev && ev.clipboardData && ev.clipboardData.items;
+      if (!items || !items.length) return;
+      var files = [];
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].kind === "file" && /^image\//.test(items[i].type || "")) {
+          var f = items[i].getAsFile();
+          if (f) files.push(f);
+        }
+      }
+      if (!files.length) return;
+      ev.preventDefault();
+      var self = this;
+      this.filesToAnexos(files, function (novos) {
+        if (!novos.length || !self.state.newOs) return;
+        var atual = self.state.newOs.files || [];
+        self.setNewOs({ files: atual.concat(novos).slice(0, 12), err: "" });
+        self.showToast(
+          "ok",
+          novos.length === 1 ? "Print colado." : novos.length + " prints colados.",
+        );
+      });
+    }
+    removeNewOsFile(idx) {
+      if (!this.state.newOs) return;
+      var files = (this.state.newOs.files || []).slice();
+      files.splice(idx, 1);
+      this.setNewOs({ files: files });
+    }
     openNewOs() {
       this.setState({
-        newOs: { tipo: "pedido", orc: "", sub: "", cliente: "", cidade: "", desc: "", moni: null, err: "" },
+        newOs: {
+          k: Date.now(),
+          enviando: false,
+          tipo: "pedido",
+          orc: "",
+          sub: "",
+          cliente: "",
+          cidade: "",
+          desc: "",
+          moni: null,
+          files: [],
+          err: "",
+        },
       });
     }
     syncOmie(tipo) {
@@ -1479,6 +1645,7 @@ export function montar(__EU) {
     confirmNewOs() {
       var e = this.state.newOs,
         a = this.state.role;
+      if (e.enviando) return;
       if (e.tipo === "pedido" && !e.orc.trim()) {
         this.setNewOs({ err: "Informe o n\xBA do or\xE7amento aprovado." });
         return;
@@ -1563,20 +1730,57 @@ export function montar(__EU) {
                     tipoLabel({ tipo: e.tipo, sub: e.sub }) +
                     " \xB7 direto para agendamento"
                 : "OS aberta a partir do or\xE7amento " + e.orc.trim()) +
-                (moni ? " · conta Moni " + moni.conta + " · " + moni.nome : ""),
+                (moni ? " · conta Moni " + moni.conta + " · " + moni.nome : "") +
+                (e.files && e.files.length
+                  ? " · " + e.files.length + (e.files.length === 1 ? " anexo" : " anexos")
+                  : ""),
             ),
           ],
         };
-      (this.setState({ cards: this.state.cards.concat([s]), newOs: null }),
-        this.showToast(
+      var self = this,
+        arquivos = (e.files || [])
+          .filter(function (f) {
+            return f && f.url;
+          })
+          .slice(0, 12);
+      function concluir(anexos) {
+        // o número é definido só agora: o envio dos anexos leva um tempo e outra OS pode ter entrado
+        s.num = self.nextNum();
+        if (anexos.length) s.anexos = anexos;
+        self.setState({ cards: self.state.cards.concat([s]), newOs: null });
+        self.showToast(
           "ok",
           "OS " +
-            o +
+            s.num +
             " aberta" +
             (r
               ? " e enviada para \u201CAguardando agendamento\u201D."
               : " em \u201C" + STAGES[0].name + "\u201D."),
-        ));
+        );
+      }
+      if (!arquivos.length) {
+        concluir([]);
+        return;
+      }
+      function aindaAberto() {
+        return !!(self.state.newOs && self.state.newOs.k === e.k);
+      }
+      this.setNewOs({ enviando: true, err: "" });
+      this.enviarAnexosOs(s.id, arquivos).then(
+        function (anexos) {
+          if (aindaAberto()) concluir(anexos);
+        },
+        function (err) {
+          if (!aindaAberto()) return;
+          self.setNewOs({
+            enviando: false,
+            err:
+              "N\xE3o foi poss\xEDvel enviar os anexos: " +
+              ((err && err.message) || "falha de rede") +
+              " A OS n\xE3o foi aberta. Tente de novo ou remova os anexos.",
+          });
+        },
+      );
     }
     openReq(e) {
       this.setState({ req: { id: e.id, rows: [{ qtd: "1", nome: "" }], obs: "", err: "" } });
@@ -2890,6 +3094,18 @@ export function montar(__EU) {
                   return { url: t, n: i + 1 };
                 })
             : [],
+          anexos: (Array.isArray(n.anexos) ? n.anexos : [])
+            .map(function (a) {
+              var url =
+                (a && a.url) ||
+                (a && a.data && String(a.mime || "").indexOf("image/") === 0
+                  ? "data:" + a.mime + ";base64," + a.data
+                  : "");
+              if (!url) return null;
+              return { name: (a && a.name) || "anexo", url: url };
+            })
+            .filter(Boolean),
+          hasAnexos: !!(Array.isArray(n.anexos) && n.anexos.length),
           canPrint: n.stage >= 6,
           podeAbrirVinc: n.stage === LAST && e.podeVinc() && !(e.soConsulta && e.soConsulta()),
           abrirVinc: function () {
@@ -3818,6 +4034,25 @@ export function montar(__EU) {
           onMoni: function (v) {
             e.setNewOs({ moni: v });
           },
+          onFiles: function (t) {
+            e.readNewOsFiles(t);
+          },
+          onPaste: function (t) {
+            e.pasteNewOsFiles(t);
+          },
+          files: (E.files || []).map(function (f, idx) {
+            return {
+              name: f.name,
+              url: f.url,
+              hasUrl: !!f.url,
+              remove: function () {
+                e.removeNewOsFile(idx);
+              },
+            };
+          }),
+          hasFiles: !!(E.files && E.files.length),
+          enviando: !!E.enviando,
+          confirmLabel: E.enviando ? "Enviando anexos\u2026" : "Abrir OS",
           confirm: function () {
             e.confirmNewOs();
           },

@@ -291,3 +291,14 @@
 .tela-os .cal-dia-lista{padding:14px;display:flex;flex-direction:column;gap:8px;overflow-y:auto;min-height:0}
 .tela-os .cal-dia-item{text-align:left}
 .tela-os .cal-dia-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 14px;border-top:1px solid #E6E6E0;background:#F7F7F5}
+
+.tela-os .os-paste-zone{border:1.5px dashed #BDBDB5;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;background:#FAFAF7;cursor:text}
+.tela-os .os-paste-zone:focus{outline:2px solid #141414;outline-offset:1px;border-color:#141414}
+.tela-os .os-file-input{font:500 13px Inter,sans-serif}
+.tela-os .os-anexo-lista{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.tela-os .os-anexo-item{position:relative;display:inline-flex;align-items:flex-start;isolation:isolate}
+.tela-os .os-anexo-thumb{width:120px;height:80px;object-fit:cover;border-radius:6px;border:1px solid #CFCFC8;display:block}
+.tela-os .os-file-chip{display:inline-flex;align-items:center;gap:6px;font:500 12px Inter,sans-serif;padding:6px 10px;border-radius:7px;background:#fff;border:1px solid #CFCFC8;color:#141414}
+.tela-os .os-anexo-rm{box-sizing:border-box;cursor:pointer;position:absolute;top:-8px;right:-8px;width:24px;height:24px;padding:0;border:2px solid #FFD200;border-radius:50%;background:#141414;color:#FFD200;font:700 16px/20px Inter,sans-serif;text-align:center;z-index:5;box-shadow:0 1px 4px rgba(0,0,0,.25);appearance:none;-webkit-appearance:none}
+.tela-os .os-anexo-rm:hover{background:#000}
+.tela-os .os-anexo-rm:focus-visible{outline:2px solid #FFD200;outline-offset:1px}

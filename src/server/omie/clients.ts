@@ -362,10 +362,35 @@ export async function updateClientePhoneInOmie(
     );
   }
 
-  await omieCall(app, "/geral/clientes/", "AlterarCliente", payload);
+  try {
+    await omieCall(app, "/geral/clientes/", "AlterarCliente", payload);
+  } catch (error) {
+    if (!isDuplicateDocumentError(error)) throw error;
+    // Outro cadastro (em geral inativo) usa o mesmo CPF/CNPJ: a Omie barra o reenvio do documento.
+    // O telefone não depende dele, então tenta de novo sem o campo.
+    const semDocumento = { ...payload };
+    delete semDocumento["cnpj_cpf"];
+    try {
+      await omieCall(app, "/geral/clientes/", "AlterarCliente", semDocumento);
+    } catch {
+      const original = error instanceof Error ? error.message : "";
+      const outroId = original.match(/Id \[(\d+)\]/)?.[1];
+      throw new Error(
+        "A Omie recusou a alteração porque existe outro cadastro com o mesmo CPF/CNPJ" +
+          (outroId ? ` (Id ${outroId})` : "") +
+          ". Corrija ou exclua o cadastro duplicado na Omie e tente de novo.",
+      );
+    }
+  }
 
   clearClienteCache(app.id, clientCode);
   return { phone: split.digits, ddd: split.ddd, numero: split.numero };
+}
+
+/** Omie: "Cliente (Inativo) já cadastrado para o CPF/CNPJ [...] com o Id [...]". */
+function isDuplicateDocumentError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /j[áa] cadastrado para o CPF\/CNPJ/i.test(message);
 }
 
 function clientInactive(raw: Record<string, unknown>) {

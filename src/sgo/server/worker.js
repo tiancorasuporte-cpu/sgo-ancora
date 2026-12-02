@@ -1965,6 +1965,25 @@ async function enviarFoto(request, env, u, osId, fotoId) {
   });
   return json({ ok: true });
 }
+// Print/anexo que o escritório inclui ao abrir a OS. O arquivo vai para o armazenamento e a OS guarda só o endereço:
+// o registro da OS tem limite de tamanho e é baixado inteiro no quadro. A OS pode ainda não existir (o id nasce no navegador).
+async function enviarAnexoOs(request, env, u, osId, fotoId) {
+  if (!(ehAdmin(u) || podeUsar(u, "at-os") || podeUsar(u, "at-agenda"))) return json({ erro: "Seu acesso \xE9 s\xF3 consulta nesta \xE1rea." }, 403);
+  if (!env.FOTOS) return json({ erro: "Armazenamento de fotos indispon\xEDvel." }, 503);
+  const tam = parseInt(request.headers.get("content-length") || "0", 10);
+  if (tam > 3 * 1024 * 1024) return json({ erro: "Imagem grande demais (m\xE1x. 3 MB)." }, 413);
+  const corpo = await request.arrayBuffer();
+  if (!corpo.byteLength || corpo.byteLength > 3 * 1024 * 1024) return json({ erro: "Imagem inv\xE1lida." }, 400);
+  const b = new Uint8Array(corpo, 0, 3);
+  if (!(b[0] === 255 && b[1] === 216 && b[2] === 255)) return json({ erro: "Envie a imagem em JPEG." }, 400);
+  const chave = "os/" + osId + "/" + fotoId + ".jpg";
+  if (await env.FOTOS.get(chave)) return json({ erro: "J\xE1 existe um arquivo com este nome." }, 409);
+  await env.FOTOS.put(chave, corpo, {
+    httpMetadata: { contentType: "image/jpeg" },
+    customMetadata: { usuario: u.login, enviado: String(Date.now()), origem: "anexo-os" }
+  });
+  return json({ ok: true, url: "/api/fotos/" + osId + "/" + fotoId + ".jpg" });
+}
 
 // src/via-link.js · v25 — link público da via do cliente (OS finalizada)
 var VIA_RE = /^\/v\/([A-Za-z0-9_-]{24,48})(?:\/(dados|a|f\/(\d{1,2})))?$/;
@@ -6612,6 +6631,15 @@ var worker_default = {
       }
     }
     if (caminho.startsWith("/api/fotos/") && request.method === "GET") return verFoto(env, caminho);
+    if (caminho.startsWith("/api/fotos/") && request.method === "PUT") {
+      const fa = caminho.match(FOTO);
+      if (!fa) return json({ erro: "N\xE3o encontrado" }, 404);
+      try {
+        return await enviarAnexoOs(request, env, u, fa[1], fa[2]);
+      } catch (e) {
+        return json({ erro: "Falha ao guardar o anexo. Tente de novo." }, 500);
+      }
+    }
     if (caminho === "/api/os/via-link") {
       try {
         return await viaCriarLink(request, env, url, u);

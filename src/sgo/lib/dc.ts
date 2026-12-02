@@ -150,39 +150,16 @@ type AbrirOS = {
   obs?: string;
   quem?: string;
   ticket?: string;
-  /** Prints/imagens do ticket para o app do técnico. */
+  /**
+   * Prints/imagens do ticket. Não são copiados para a OS: o registro da OS tem limite de tamanho
+   * e os prints estouram esse limite. O app do técnico recebe os anexos do próprio ticket (servidor).
+   */
   anexos?: Array<{ name?: string; url?: string; mime?: string; data?: string }> | null;
   /** Retrabalho / garantia: OS finalizada de origem (vem do ticket). */
   vinculo?: Obj | null;
   /** Conta do Moni do ticket (cliente monitorado): vai para a OS com o endereço. */
   moni?: { conta: string; nome: string; empresaNome?: string; particao?: string | null; endereco?: string | null; bairro?: string | null; cidade?: string | null; enderecoCompleto?: string } | null;
 };
-
-function anexosImagemAbrirOS(lista: AbrirOS["anexos"]) {
-  const out: Array<{ name: string; url: string; mime: string }> = [];
-  const seen = new Set<string>();
-  for (const a of lista || []) {
-    if (!a) continue;
-    let url = typeof a.url === "string" ? a.url : "";
-    if (!url && a.data && String(a.mime || "").indexOf("image/") === 0) {
-      url = "data:" + a.mime + ";base64," + a.data;
-    }
-    if (!url) continue;
-    const mime = String(a.mime || "");
-    const nome = String(a.name || "anexo");
-    const isImg =
-      url.indexOf("data:image/") === 0 ||
-      mime.indexOf("image/") === 0 ||
-      /\.(png|jpe?g|gif|webp)$/i.test(nome);
-    if (!isImg) continue;
-    const key = url.slice(0, 96) + "|" + nome;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({ name: nome.slice(0, 120), url, mime: (mime || "image/jpeg").slice(0, 80) });
-    if (out.length >= 12) break;
-  }
-  return out;
-}
 
 export function instalarRuntime() {
   if (typeof window === "undefined") return;
@@ -255,7 +232,6 @@ export function instalarRuntime() {
           .filter(Boolean)
           .join("\n\n"),
         itens: ped ? [{ qtd: "1x", nome: "Itens conforme orçamento " + t.orc, st: "pendente", prev: "" }] : [],
-        anexos: anexosImagemAbrirOS(t.anexos),
         hist: [
           {
             quando: agoraTxt(),
