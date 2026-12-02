@@ -3311,7 +3311,9 @@ async function verFoto(env, caminho) {
   if (!m || !env.FOTOS) return json({ erro: "N\xE3o encontrado" }, 404);
   const obj = await env.FOTOS.get("os/" + m[1] + "/" + m[2] + ".jpg");
   if (!obj) return json({ erro: "Foto n\xE3o encontrada" }, 404);
-  return new Response(obj.body, { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff" } });
+  // corsDev: o app do técnico aberto no navegador (localhost/rede interna) busca a imagem de outra origem;
+  // sem estes cabeçalhos o navegador descarta a resposta ("Failed to fetch"), embora o JSON da mesma API passe.
+  return new Response(obj.body, { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff", "vary": "Origin", ...corsDev } });
 }
 async function tecnicoFrota(request, env, url, u) {
   const c = url.pathname, m = request.method;
