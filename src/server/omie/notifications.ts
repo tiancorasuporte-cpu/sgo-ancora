@@ -262,7 +262,8 @@ async function enrichDueItem(item: DueItem): Promise<DueItem> {
   const client = await getCliente(app, item.clientCode);
   const name = clientDisplayName(client);
   const phones = clientPhones(client);
-  const primaryPhone = phones[0] ?? item.clientPhone;
+  // Contato da linha (editável em Vencimentos) manda; Omie só preenche se estiver vazio.
+  const primaryPhone = item.clientPhone?.trim() || phones[0] || null;
 
   if (!name && !primaryPhone) return item;
 
@@ -273,13 +274,25 @@ async function enrichDueItem(item: DueItem): Promise<DueItem> {
   };
 }
 
-async function resolveItemNotifyPhones(item: DueItem) {
+async function resolveItemNotifyPhones(
+  item: DueItem,
+  options?: {
+    /**
+     * Envio manual (botão / lote na tela): usa só o telefone da coluna Contato.
+     * Sem isso, o cadastro Omie com 2 celulares mandava a cobrança duas vezes.
+     */
+    preferRowPhone?: boolean;
+  },
+) {
   const testMode = (await getSetting("test_mode_enabled")) === "true";
   const testPhone = (await getSetting("test_notify_phone"))?.trim() ?? "";
   const fallbackPhone = (await getSetting("default_notify_phone"))?.trim() ?? "";
+  const preferRowPhone = options?.preferRowPhone === true;
 
   let originalPhones: string[] = [];
-  if (item.clientCode) {
+  if (preferRowPhone && item.clientPhone) {
+    originalPhones = [item.clientPhone];
+  } else if (item.clientCode) {
     const app = listOmieApps().find((entry) => entry.id === item.omieAppId);
     if (app) {
       const client = await getCliente(app, item.clientCode);
@@ -305,8 +318,10 @@ async function resolveItemNotifyPhones(item: DueItem) {
   }
 
   const mobilePhones = originalPhones.filter((phone) => isLikelyWhatsAppMobile(phone));
+  // Manual: no máximo 1 destino (o Contato da linha). Automático mantém todos os celulares Omie.
+  const phones = preferRowPhone ? mobilePhones.slice(0, 1) : mobilePhones;
   return {
-    phones: mobilePhones,
+    phones,
     testMode: false,
     originalPhones,
   };
@@ -539,7 +554,8 @@ export async function sendDueItemReminder(
   }
 
   const item = await enrichDueItem(row);
-  const target = await resolveItemNotifyPhones(item);
+  // Botão "Enviar WhatsApp" da linha: só o Contato editável, não todos os fones do Omie.
+  const target = await resolveItemNotifyPhones(item, { preferRowPhone: true });
 
   if (target.phones.length === 0) {
     return { ok: false as const, error: "Telefone inválido ou ausente no cadastro Omie." };
@@ -644,11 +660,14 @@ async function sendReminderBatch(
     allowPaid?: boolean;
     /** Manual: anexa XML da NF-e/NFS-e quando disponível. */
     includeXml?: boolean;
+    /** Manual: só o telefone da coluna Contato (não dispara para todos do Omie). */
+    preferRowPhone?: boolean;
   },
 ): Promise<ReminderBatchResult & { quotaUsed: number }> {
   const liveGateMode: LiveGateMode = options.liveGate ?? "strict";
   const allowPaid = options.allowPaid === true || liveGateMode === "advise";
   const includeXml = options.includeXml === true;
+  const preferRowPhone = options.preferRowPhone === true;
   let quota = await remainingHourlyQuota();
   let sent = 0;
   let skipped = 0;
@@ -689,7 +708,7 @@ async function sendReminderBatch(
       }
       try {
         const item = await enrichDueItem(rawItem);
-        const target = await resolveItemNotifyPhones(item);
+        const target = await resolveItemNotifyPhones(item, { preferRowPhone });
         if (target.phones.length === 0) {
           return {
             ok: false as const,
@@ -905,7 +924,7 @@ export async function sendSelectedDueItems(
     const testMode = (await getSetting("test_mode_enabled")) === "true";
     const contactBudget = Math.min(maxContactsPerRun(), quota.remaining, uniqueIds.length);
 
-    // Manual: avisa se pago, mas não bloqueia.
+    // Manual: avisa se pago, mas não bloqueia. Só o Contato da linha.
     const result = await sendReminderBatch(items, "overdue", {
       testMode,
       delayMs: manualBatchDelayMs(),
@@ -915,6 +934,7 @@ export async function sendSelectedDueItems(
       liveGate: "advise",
       allowPaid: true,
       includeXml: options?.includeXml === true,
+      preferRowPhone: true,
     });
 
     if (result.sent === 0) {
