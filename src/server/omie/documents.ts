@@ -365,15 +365,17 @@ async function resolveNfseLookup(
   app: OmieAppConfig,
   item: Pick<DueItem, "omieCode" | "integrationCode" | "documentNumber">,
 ) {
+  // Sync antigo às vezes gravava nfse:<nCodOS> quando o título não trazia nCodNFSe.
+  // Não confiar cegamente no prefixo: validar contra a OS/título.
   const nfseFromCode = parseIntegrationRef(item.integrationCode, "nfse");
-  if (nfseFromCode) {
-    return { nIdNf: nfseFromCode, nCodOS: null as number | null };
-  }
-
+  const osFromCode = parseIntegrationRef(item.integrationCode, "os");
   const tituloId =
     parseIntegrationRef(item.integrationCode, "titulo") ?? item.omieCode ?? null;
   const titulo = tituloId ? await lookupTituloFinanceiro(app, tituloId) : null;
-  const nCodOS = Number(titulo?.["nCodOS"] ?? titulo?.["nCodigoOS"] ?? 0) || null;
+  let nCodOS =
+    osFromCode ||
+    Number(titulo?.["nCodOS"] ?? titulo?.["nCodigoOS"] ?? 0) ||
+    null;
   const nCodNF = Number(titulo?.["nCodNF"] ?? titulo?.["nCodNFSe"] ?? 0) || null;
   const numero =
     item.documentNumber ??
@@ -381,7 +383,18 @@ async function resolveNfseLookup(
     (titulo?.["cNumDocFiscal"] as string | undefined) ??
     null;
 
-  let nIdNf: number | null = nCodNF;
+  let nIdNf: number | null = nfseFromCode;
+  // nfse: coincidindo com a OS ou com o título = ID errado (legado do sync).
+  if (nIdNf && ((nCodOS && nIdNf === nCodOS) || (tituloId && nIdNf === tituloId))) {
+    if (!nCodOS && nIdNf !== tituloId) nCodOS = nIdNf;
+    nIdNf = null;
+  }
+  if (!nIdNf && nCodNF && nCodNF !== tituloId && nCodNF !== nCodOS) {
+    nIdNf = nCodNF;
+  }
+  // Se o prefixo nfse: era na verdade a OS, usa como nCodOS.
+  if (!nCodOS && nfseFromCode && !nIdNf) nCodOS = nfseFromCode;
+
   if (!nIdNf && nCodOS) {
     nIdNf = await lookupNfseIdFromOrdemServico(app, nCodOS);
   }
@@ -735,10 +748,10 @@ export async function resolveNfsePdfWithStatus(
 ): Promise<DocumentPdfResult> {
   const lookup = await resolveNfseLookup(app, item);
   const nCodOS = lookup.nCodOS;
-  // Às vezes omie_code e nfse: do integration_code divergem — tenta os dois.
+  // Preferir o nIdNf real; omie_code costuma ser o título e não serve em ObterNFSe.
   const nIdCandidates = [
     ...new Set(
-      [lookup.nIdNf, item.omieCode ?? null].filter(
+      [lookup.nIdNf].filter(
         (value): value is number => value != null && Number.isFinite(value) && value > 0,
       ),
     ),

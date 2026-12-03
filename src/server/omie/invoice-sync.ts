@@ -199,9 +199,15 @@ function nfeIntegrationCode(nIdNfe: number | null, nCodTitulo: number | null, ch
   return null;
 }
 
-function nfseIntegrationCode(nCodNFSe: number | null, nCodTitulo: number | null = null) {
-  if (nCodNFSe) return `nfse:${nCodNFSe}`;
+function nfseIntegrationCode(
+  nCodNFSe: number | null,
+  nCodTitulo: number | null = null,
+  nCodOS: number | null = null,
+) {
+  // Nunca gravar nfse:<nCodOS>: o PDF resolve nfse: como nIdNf e quebra o download.
+  if (nCodNFSe && nCodNFSe !== nCodOS && nCodNFSe !== nCodTitulo) return `nfse:${nCodNFSe}`;
   if (nCodTitulo) return `titulo:${nCodTitulo}`;
+  if (nCodOS) return `os:${nCodOS}`;
   return null;
 }
 
@@ -311,7 +317,7 @@ export async function saveDueItemFromMovement(
         itemType === "nfe"
           ? nfeIntegrationCode(nIdNfe, nCodTitulo, chaveNfe)
           : itemType === "nfse"
-            ? nfseIntegrationCode(nCodNFSe ?? nCodOS, nCodTitulo)
+            ? nfseIntegrationCode(nCodNFSe, nCodTitulo, nCodOS)
             : String(detalhes["cCodIntTitulo"] ?? detalhes["codigo_lancamento_integracao"] ?? "") ||
               (nCodTitulo ? `titulo:${nCodTitulo}` : null),
       documentNumber: formatReceivableDocumentNumber(detalhes, itemType),
@@ -338,7 +344,7 @@ export async function saveDueItemFromMovement(
         fiscalType === "nfse"
           ? nCodTitulo
             ? `titulo:${nCodTitulo}`
-            : nfseIntegrationCode(nCodNFSe ?? nCodOS, null)
+            : nfseIntegrationCode(nCodNFSe, null, nCodOS)
           : nfeIntegrationCode(nIdNfe, nCodTitulo, chaveNfe);
       savedCompanion = await saveReceivableDueItem(
         app,
