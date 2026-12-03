@@ -209,6 +209,7 @@ async function atenderSyncOmieCadastros(request: Request): Promise<Response | nu
     ehAdminSgo(eu) ||
     eu.permissoes.includes("cad-parceiros") ||
     eu.permissoes.includes("cad-produtos") ||
+    eu.permissoes.includes("cad-colab") ||
     eu.permissoes.includes("com-orc");
   if (!pode) {
     return Response.json({ erro: "Sem permissão para sincronizar cadastros do Omie." }, { status: 403 });
@@ -405,6 +406,11 @@ export async function atenderSgo(request: Request): Promise<Response> {
   if (new URL(request.url).pathname.startsWith("/api/preventivas")) {
     const { atenderPreventivas } = await import("./preventivas");
     const r = await atenderPreventivas(request);
+    if (r) return r;
+  }
+  if (new URL(request.url).pathname.startsWith("/api/postos-servico")) {
+    const { atenderPostosServico } = await import("./postos-servico");
+    const r = await atenderPostosServico(request);
     if (r) return r;
   }
   if (new URL(request.url).pathname.startsWith("/api/ticket-recorrencias")) {

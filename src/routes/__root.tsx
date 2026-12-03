@@ -19,6 +19,7 @@ import appCss from "../styles.css?url";
 import sgoCss from "../sgo/estilo/sgo.css?url";
 import { SgoShell } from "@/sgo/components/SgoShell";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { instalarProtecaoCliqueArrastado } from "@/lib/clique-arrastado";
 
 function NotFoundComponent() {
   return (
@@ -161,6 +162,8 @@ const SEM_CASCA = /^\/(login|setup)(\/|$)/;
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const semCasca = useRouterState({ select: (st) => SEM_CASCA.test(st.location.pathname) });
+  // Arrastar para selecionar texto e soltar fora de uma janela não pode fechar a janela.
+  useEffect(() => instalarProtecaoCliqueArrastado(), []);
 
   return (
     <QueryClientProvider client={queryClient}>

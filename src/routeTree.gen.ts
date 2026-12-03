@@ -35,6 +35,7 @@ import { Route as AssistenciaHistoricoRouteImport } from './routes/assistencia.h
 import { Route as AssistenciaOsRouteImport } from './routes/assistencia.os'
 import { Route as AssistenciaPreventivaRouteImport } from './routes/assistencia.preventiva'
 import { Route as AssistenciaRelatoriosRouteImport } from './routes/assistencia.relatorios'
+import { Route as CadastrosColaboradoresRouteImport } from './routes/cadastros.colaboradores'
 import { Route as CadastrosMaoobraRouteImport } from './routes/cadastros.maoobra'
 import { Route as CadastrosParceirosRouteImport } from './routes/cadastros.parceiros'
 import { Route as CadastrosProdutosRouteImport } from './routes/cadastros.produtos'
@@ -55,6 +56,10 @@ import { Route as MonitoramentoDisplayRouteImport } from './routes/monitoramento
 import { Route as MonitoramentoPainelRouteImport } from './routes/monitoramento.painel'
 import { Route as OperacoesComprasRouteImport } from './routes/operacoes.compras'
 import { Route as OperacoesEstoqueRouteImport } from './routes/operacoes.estoque'
+import { Route as PostosServicoEscalasRouteImport } from './routes/postos-servico.escalas'
+import { Route as PostosServicoFechamentoRouteImport } from './routes/postos-servico.fechamento'
+import { Route as PostosServicoFinanceiroRouteImport } from './routes/postos-servico.financeiro'
+import { Route as PostosServicoPostosRouteImport } from './routes/postos-servico.postos'
 import { Route as TerceirosTerceiroIdRouteImport } from './routes/terceiros_.$terceiroId'
 import { Route as ApiInteggriWebhookRouteImport } from './routes/api/integgri/webhook'
 import { Route as ApiMobileDeviceTokenRouteImport } from './routes/api/mobile/device-token'
@@ -218,6 +223,11 @@ const AssistenciaRelatoriosRoute = AssistenciaRelatoriosRouteImport.update({
   path: '/assistencia/relatorios',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CadastrosColaboradoresRoute = CadastrosColaboradoresRouteImport.update({
+  id: '/cadastros/colaboradores',
+  path: '/cadastros/colaboradores',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CadastrosMaoobraRoute = CadastrosMaoobraRouteImport.update({
   id: '/cadastros/maoobra',
   path: '/cadastros/maoobra',
@@ -317,6 +327,26 @@ const OperacoesComprasRoute = OperacoesComprasRouteImport.update({
 const OperacoesEstoqueRoute = OperacoesEstoqueRouteImport.update({
   id: '/operacoes/estoque',
   path: '/operacoes/estoque',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PostosServicoEscalasRoute = PostosServicoEscalasRouteImport.update({
+  id: '/postos-servico/escalas',
+  path: '/postos-servico/escalas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PostosServicoFechamentoRoute = PostosServicoFechamentoRouteImport.update({
+  id: '/postos-servico/fechamento',
+  path: '/postos-servico/fechamento',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PostosServicoFinanceiroRoute = PostosServicoFinanceiroRouteImport.update({
+  id: '/postos-servico/financeiro',
+  path: '/postos-servico/financeiro',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PostosServicoPostosRoute = PostosServicoPostosRouteImport.update({
+  id: '/postos-servico/postos',
+  path: '/postos-servico/postos',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TerceirosTerceiroIdRoute = TerceirosTerceiroIdRouteImport.update({
@@ -513,6 +543,7 @@ export interface FileRoutesByFullPath {
   '/assistencia/os': typeof AssistenciaOsRoute
   '/assistencia/preventiva': typeof AssistenciaPreventivaRoute
   '/assistencia/relatorios': typeof AssistenciaRelatoriosRoute
+  '/cadastros/colaboradores': typeof CadastrosColaboradoresRoute
   '/cadastros/maoobra': typeof CadastrosMaoobraRoute
   '/cadastros/parceiros': typeof CadastrosParceirosRoute
   '/cadastros/produtos': typeof CadastrosProdutosRoute
@@ -533,6 +564,10 @@ export interface FileRoutesByFullPath {
   '/monitoramento/painel': typeof MonitoramentoPainelRoute
   '/operacoes/compras': typeof OperacoesComprasRoute
   '/operacoes/estoque': typeof OperacoesEstoqueRoute
+  '/postos-servico/escalas': typeof PostosServicoEscalasRoute
+  '/postos-servico/fechamento': typeof PostosServicoFechamentoRoute
+  '/postos-servico/financeiro': typeof PostosServicoFinanceiroRoute
+  '/postos-servico/postos': typeof PostosServicoPostosRoute
   '/terceiros/$terceiroId': typeof TerceirosTerceiroIdRoute
   '/api/integgri/webhook': typeof ApiInteggriWebhookRoute
   '/api/mobile/device-token': typeof ApiMobileDeviceTokenRoute
@@ -593,6 +628,7 @@ export interface FileRoutesByTo {
   '/assistencia/os': typeof AssistenciaOsRoute
   '/assistencia/preventiva': typeof AssistenciaPreventivaRoute
   '/assistencia/relatorios': typeof AssistenciaRelatoriosRoute
+  '/cadastros/colaboradores': typeof CadastrosColaboradoresRoute
   '/cadastros/maoobra': typeof CadastrosMaoobraRoute
   '/cadastros/parceiros': typeof CadastrosParceirosRoute
   '/cadastros/produtos': typeof CadastrosProdutosRoute
@@ -613,6 +649,10 @@ export interface FileRoutesByTo {
   '/monitoramento/painel': typeof MonitoramentoPainelRoute
   '/operacoes/compras': typeof OperacoesComprasRoute
   '/operacoes/estoque': typeof OperacoesEstoqueRoute
+  '/postos-servico/escalas': typeof PostosServicoEscalasRoute
+  '/postos-servico/fechamento': typeof PostosServicoFechamentoRoute
+  '/postos-servico/financeiro': typeof PostosServicoFinanceiroRoute
+  '/postos-servico/postos': typeof PostosServicoPostosRoute
   '/terceiros/$terceiroId': typeof TerceirosTerceiroIdRoute
   '/api/integgri/webhook': typeof ApiInteggriWebhookRoute
   '/api/mobile/device-token': typeof ApiMobileDeviceTokenRoute
@@ -674,6 +714,7 @@ export interface FileRoutesById {
   '/assistencia/os': typeof AssistenciaOsRoute
   '/assistencia/preventiva': typeof AssistenciaPreventivaRoute
   '/assistencia/relatorios': typeof AssistenciaRelatoriosRoute
+  '/cadastros/colaboradores': typeof CadastrosColaboradoresRoute
   '/cadastros/maoobra': typeof CadastrosMaoobraRoute
   '/cadastros/parceiros': typeof CadastrosParceirosRoute
   '/cadastros/produtos': typeof CadastrosProdutosRoute
@@ -694,6 +735,10 @@ export interface FileRoutesById {
   '/monitoramento/painel': typeof MonitoramentoPainelRoute
   '/operacoes/compras': typeof OperacoesComprasRoute
   '/operacoes/estoque': typeof OperacoesEstoqueRoute
+  '/postos-servico/escalas': typeof PostosServicoEscalasRoute
+  '/postos-servico/fechamento': typeof PostosServicoFechamentoRoute
+  '/postos-servico/financeiro': typeof PostosServicoFinanceiroRoute
+  '/postos-servico/postos': typeof PostosServicoPostosRoute
   '/terceiros_/$terceiroId': typeof TerceirosTerceiroIdRoute
   '/api/integgri/webhook': typeof ApiInteggriWebhookRoute
   '/api/mobile/device-token': typeof ApiMobileDeviceTokenRoute
@@ -756,6 +801,7 @@ export interface FileRouteTypes {
     | '/assistencia/os'
     | '/assistencia/preventiva'
     | '/assistencia/relatorios'
+    | '/cadastros/colaboradores'
     | '/cadastros/maoobra'
     | '/cadastros/parceiros'
     | '/cadastros/produtos'
@@ -776,6 +822,10 @@ export interface FileRouteTypes {
     | '/monitoramento/painel'
     | '/operacoes/compras'
     | '/operacoes/estoque'
+    | '/postos-servico/escalas'
+    | '/postos-servico/fechamento'
+    | '/postos-servico/financeiro'
+    | '/postos-servico/postos'
     | '/terceiros/$terceiroId'
     | '/api/integgri/webhook'
     | '/api/mobile/device-token'
@@ -836,6 +886,7 @@ export interface FileRouteTypes {
     | '/assistencia/os'
     | '/assistencia/preventiva'
     | '/assistencia/relatorios'
+    | '/cadastros/colaboradores'
     | '/cadastros/maoobra'
     | '/cadastros/parceiros'
     | '/cadastros/produtos'
@@ -856,6 +907,10 @@ export interface FileRouteTypes {
     | '/monitoramento/painel'
     | '/operacoes/compras'
     | '/operacoes/estoque'
+    | '/postos-servico/escalas'
+    | '/postos-servico/fechamento'
+    | '/postos-servico/financeiro'
+    | '/postos-servico/postos'
     | '/terceiros/$terceiroId'
     | '/api/integgri/webhook'
     | '/api/mobile/device-token'
@@ -916,6 +971,7 @@ export interface FileRouteTypes {
     | '/assistencia/os'
     | '/assistencia/preventiva'
     | '/assistencia/relatorios'
+    | '/cadastros/colaboradores'
     | '/cadastros/maoobra'
     | '/cadastros/parceiros'
     | '/cadastros/produtos'
@@ -936,6 +992,10 @@ export interface FileRouteTypes {
     | '/monitoramento/painel'
     | '/operacoes/compras'
     | '/operacoes/estoque'
+    | '/postos-servico/escalas'
+    | '/postos-servico/fechamento'
+    | '/postos-servico/financeiro'
+    | '/postos-servico/postos'
     | '/terceiros_/$terceiroId'
     | '/api/integgri/webhook'
     | '/api/mobile/device-token'
@@ -997,6 +1057,7 @@ export interface RootRouteChildren {
   AssistenciaOsRoute: typeof AssistenciaOsRoute
   AssistenciaPreventivaRoute: typeof AssistenciaPreventivaRoute
   AssistenciaRelatoriosRoute: typeof AssistenciaRelatoriosRoute
+  CadastrosColaboradoresRoute: typeof CadastrosColaboradoresRoute
   CadastrosMaoobraRoute: typeof CadastrosMaoobraRoute
   CadastrosParceirosRoute: typeof CadastrosParceirosRoute
   CadastrosProdutosRoute: typeof CadastrosProdutosRoute
@@ -1017,6 +1078,10 @@ export interface RootRouteChildren {
   MonitoramentoPainelRoute: typeof MonitoramentoPainelRoute
   OperacoesComprasRoute: typeof OperacoesComprasRoute
   OperacoesEstoqueRoute: typeof OperacoesEstoqueRoute
+  PostosServicoEscalasRoute: typeof PostosServicoEscalasRoute
+  PostosServicoFechamentoRoute: typeof PostosServicoFechamentoRoute
+  PostosServicoFinanceiroRoute: typeof PostosServicoFinanceiroRoute
+  PostosServicoPostosRoute: typeof PostosServicoPostosRoute
   TerceirosTerceiroIdRoute: typeof TerceirosTerceiroIdRoute
   ApiInteggriWebhookRoute: typeof ApiInteggriWebhookRoute
   ApiMobileDeviceTokenRoute: typeof ApiMobileDeviceTokenRoute
@@ -1235,6 +1300,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AssistenciaRelatoriosRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/cadastros/colaboradores': {
+      id: '/cadastros/colaboradores'
+      path: '/cadastros/colaboradores'
+      fullPath: '/cadastros/colaboradores'
+      preLoaderRoute: typeof CadastrosColaboradoresRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/cadastros/maoobra': {
       id: '/cadastros/maoobra'
       path: '/cadastros/maoobra'
@@ -1373,6 +1445,34 @@ declare module '@tanstack/react-router' {
       path: '/operacoes/estoque'
       fullPath: '/operacoes/estoque'
       preLoaderRoute: typeof OperacoesEstoqueRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/postos-servico/escalas': {
+      id: '/postos-servico/escalas'
+      path: '/postos-servico/escalas'
+      fullPath: '/postos-servico/escalas'
+      preLoaderRoute: typeof PostosServicoEscalasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/postos-servico/fechamento': {
+      id: '/postos-servico/fechamento'
+      path: '/postos-servico/fechamento'
+      fullPath: '/postos-servico/fechamento'
+      preLoaderRoute: typeof PostosServicoFechamentoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/postos-servico/financeiro': {
+      id: '/postos-servico/financeiro'
+      path: '/postos-servico/financeiro'
+      fullPath: '/postos-servico/financeiro'
+      preLoaderRoute: typeof PostosServicoFinanceiroRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/postos-servico/postos': {
+      id: '/postos-servico/postos'
+      path: '/postos-servico/postos'
+      fullPath: '/postos-servico/postos'
+      preLoaderRoute: typeof PostosServicoPostosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/terceiros_/$terceiroId': {
@@ -1629,6 +1729,7 @@ const rootRouteChildren: RootRouteChildren = {
   AssistenciaOsRoute: AssistenciaOsRoute,
   AssistenciaPreventivaRoute: AssistenciaPreventivaRoute,
   AssistenciaRelatoriosRoute: AssistenciaRelatoriosRoute,
+  CadastrosColaboradoresRoute: CadastrosColaboradoresRoute,
   CadastrosMaoobraRoute: CadastrosMaoobraRoute,
   CadastrosParceirosRoute: CadastrosParceirosRoute,
   CadastrosProdutosRoute: CadastrosProdutosRoute,
@@ -1649,6 +1750,10 @@ const rootRouteChildren: RootRouteChildren = {
   MonitoramentoPainelRoute: MonitoramentoPainelRoute,
   OperacoesComprasRoute: OperacoesComprasRoute,
   OperacoesEstoqueRoute: OperacoesEstoqueRoute,
+  PostosServicoEscalasRoute: PostosServicoEscalasRoute,
+  PostosServicoFechamentoRoute: PostosServicoFechamentoRoute,
+  PostosServicoFinanceiroRoute: PostosServicoFinanceiroRoute,
+  PostosServicoPostosRoute: PostosServicoPostosRoute,
   TerceirosTerceiroIdRoute: TerceirosTerceiroIdRoute,
   ApiInteggriWebhookRoute: ApiInteggriWebhookRoute,
   ApiMobileDeviceTokenRoute: ApiMobileDeviceTokenRoute,

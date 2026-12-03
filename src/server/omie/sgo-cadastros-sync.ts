@@ -169,6 +169,34 @@ function progMarcar(tipo: ProgTipo, de: number, ate: number, fracao: number, eta
   PROG[tipo] = { ...PROG[tipo], pct: Math.max(PROG[tipo].pct, pct), etapa };
 }
 
+/**
+ * Tags do cadastro no Omie (ex.: [{ tag: "Funcionário" }]) → tags do SGO.
+ * "Freelance" vira "Freelancer"; quem é Funcionário ou Freelancer ganha também "Colaborador"
+ * (é o banco de colaboradores dos Postos de Serviço). Sem tag no Omie, segue como "Cliente".
+ */
+export const TAGS_COLABORADOR = ["Funcionário", "Freelancer"];
+function tagsDoOmie(root: Record<string, unknown>): string[] {
+  const lista = Array.isArray(root["tags"]) ? (root["tags"] as unknown[]) : [];
+  const out: string[] = [];
+  for (const t of lista) {
+    let nome = String(typeof t === "object" && t ? ((t as Record<string, unknown>)["tag"] ?? "") : (t ?? ""))
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 30);
+    if (!nome) continue;
+    const n = cadNorm(nome);
+    if (n === "freelance" || n === "freelancer" || n === "free lancer") nome = "Freelancer";
+    else if (n === "funcionario" || n === "funcionaria" || n === "funcionarios") nome = "Funcionário";
+    else if (n === "cliente") nome = "Cliente";
+    else if (n === "fornecedor") nome = "Fornecedor";
+    else if (n === "transportadora") nome = "Transportadora";
+    if (!out.some((o) => o.toLowerCase() === nome.toLowerCase())) out.push(nome);
+  }
+  if (!out.length) out.push("Cliente");
+  if (out.some((t) => TAGS_COLABORADOR.includes(t))) out.push("Colaborador");
+  return out;
+}
+
 async function upsertParceiroFromOmie(
   app: OmieAppConfig,
   raw: Record<string, unknown>,
@@ -210,12 +238,17 @@ async function upsertParceiroFromOmie(
   const ie = cadTxt(root["inscricao_estadual"] ?? root["cIE"], 40);
   const im = cadTxt(root["inscricao_municipal"] ?? root["cIM"], 40);
   const situacao = clientInactive(root) ? "Inativo" : "Ativo";
-  const tags = ["Cliente"];
-  const extra = {
+  const tags = tagsDoOmie(root);
+  // Para cada empresa: o código e as tags do cadastro lá (a mesma pessoa pode estar nas 3).
+  const porApp: Record<string, { codigo: number | string; nome: string; tags: string[]; inativo: boolean }> = {
+    [app.id]: { codigo: client.codigo_cliente_omie, nome: app.name, tags, inativo: situacao === "Inativo" },
+  };
+  const extra: Record<string, unknown> = {
     omie_codigo: client.codigo_cliente_omie,
     omie_app: app.id,
     omie_app_name: app.name,
     telefones: telefonesOmie,
+    omie_por_app: porApp,
   };
   const busca = buscaParceiro({
     razao,
@@ -230,16 +263,16 @@ async function upsertParceiroFromOmie(
   const agora = agoraMs();
   const sql = sgoSql();
 
-  let existing: { id: number; tags: string } | undefined;
+  let existing: { id: number; tags: string; extra: string | null } | undefined;
   if (documento) {
-    const rows = await sql<{ id: number; tags: string }[]>`
-      select id, tags from parceiros where documento = ${documento} limit 1
+    const rows = await sql<{ id: number; tags: string; extra: string | null }[]>`
+      select id, tags, extra from parceiros where documento = ${documento} limit 1
     `;
     existing = rows[0];
   }
   if (!existing) {
-    const rows = await sql<{ id: number; tags: string }[]>`
-      select id, tags from parceiros
+    const rows = await sql<{ id: number; tags: string; extra: string | null }[]>`
+      select id, tags, extra from parceiros
       where extra::jsonb->>'omie_codigo' = ${String(client.codigo_cliente_omie)}
         and extra::jsonb->>'omie_app' = ${app.id}
       limit 1
@@ -254,7 +287,23 @@ async function upsertParceiroFromOmie(
     } catch {
       tagsAnt = [];
     }
-    const merged = [...new Set([...tagsAnt.map(String), ...tags])];
+    // Junta o que cada empresa diz. "Cliente" já foi posto em todo mundo pelas sincronizações antigas,
+    // então só fica se alguma empresa do Omie marcar a pessoa como cliente (ou não tiver tag nenhuma).
+    let extraAnt: Record<string, unknown> = {};
+    try {
+      extraAnt = JSON.parse(existing.extra || "{}") as Record<string, unknown>;
+    } catch {
+      extraAnt = {};
+    }
+    const porAppAnt = (extraAnt["omie_por_app"] as typeof porApp | undefined) || {};
+    const porAppTodos = { ...porAppAnt, ...porApp };
+    extra["omie_por_app"] = porAppTodos;
+    const doOmie = new Set(Object.values(porAppTodos).flatMap((x) => x.tags || []));
+    const doSync = new Set(["Cliente", "Colaborador", ...TAGS_COLABORADOR]);
+    const manuais = tagsAnt.map(String).filter((t) => !doSync.has(t));
+    const merged = [...new Set([...manuais, ...doOmie])];
+    // Ativo se estiver ativo em alguma das empresas.
+    const ativoEmAlguma = Object.values(porAppTodos).some((x) => !x.inativo);
     await sql`
       update parceiros set
         documento = ${documento},
@@ -262,7 +311,7 @@ async function upsertParceiroFromOmie(
         razao = ${razao},
         fantasia = ${fantasia},
         tags = ${JSON.stringify(merged)},
-        situacao = ${situacao},
+        situacao = ${ativoEmAlguma ? "Ativo" : "Inativo"},
         telefone = ${telefone},
         contato = ${contato},
         email = ${email},

@@ -1,0 +1,215 @@
+/* Postos de Serviço (usa a base do Quadro de OS: src/sgo/telas/os/estilo.css) */
+.tela-os.ps-pagina h1{margin:2px 0 0;font:800 28px 'Barlow Semi Condensed',sans-serif;text-transform:uppercase;line-height:1.1}
+.tela-os.ps-pagina h2{margin:0;font:800 17px 'Barlow Semi Condensed',sans-serif;text-transform:uppercase}
+.tela-os .ps-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.tela-os .ps-acoes{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tela-os .ps-ok{font:600 13px Inter,sans-serif;color:#1E5A2D;background:#E3F1E6;border-radius:8px;padding:8px 10px}
+.tela-os .ps-link{all:unset;cursor:pointer;text-decoration:underline;font-weight:600}
+.tela-os .ps-link:focus-visible{outline:2px solid #141414}
+.tela-os .ps-desc{color:#B3261E;font-weight:600}
+.tela-os .ps-trocado{background:#FFF6CC;box-shadow:inset 0 0 0 1px #C7A200;border-radius:4px;padding:0 4px;font-weight:600}
+.tela-os .ps-bloco{display:block;font-size:12px}
+.tela-os .ps-inativo{opacity:.6}
+
+/* barra de filtros e mês */
+.tela-os .ps-barra{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap}
+.tela-os .ps-barra .ps-acoes{margin-left:auto}
+.tela-os .ps-campo{display:flex;flex-direction:column;gap:5px;min-width:0}
+.tela-os .ps-barra .ps-campo{min-width:260px}
+.tela-os .ps-mes{display:inline-flex;align-items:center;gap:4px;background:#fff;border:1px solid #E0E0DA;border-radius:10px;padding:3px}
+.tela-os .ps-mes b{min-width:150px;text-align:center;font:700 15px Inter,sans-serif}
+.tela-os .ps-mes button{all:unset;cursor:pointer;width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:8px;font-size:22px}
+.tela-os .ps-mes button:hover{background:#F1F1EC}
+.tela-os .ps-mes button:focus-visible{outline:2px solid #141414}
+.tela-os .ps-status{font:500 13.5px Inter,sans-serif;border-radius:10px;padding:10px 12px;line-height:1.45}
+.tela-os .ps-status-ok{background:#E3F1E6;color:#1E3A24;border-left:5px solid #1E5A2D}
+.tela-os .ps-status-rasc{background:#FFF6CC;color:#141414;border-left:5px solid #C7A200}
+
+/* panorama de hoje */
+.tela-os .ps-panorama{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.tela-os .ps-pan{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:4px;background:#FAFAF7;border:1px solid #E0E0DA;border-radius:12px;padding:10px 12px;font:400 13px Inter,sans-serif;color:#141414}
+.tela-os .ps-pan:hover{border-color:#141414}
+.tela-os .ps-pan:focus-visible{outline:2px solid #141414;outline-offset:2px}
+.tela-os .ps-pan-on{border:2px solid #141414;background:#fff;box-shadow:inset 4px 0 0 #FFD200}
+.tela-os .ps-pan b{font:700 14px Inter,sans-serif}
+.tela-os .ps-pan-l{display:flex;flex-direction:column;border-top:1px solid #EEEEEA;padding-top:4px}
+.tela-os .ps-pan-l small{font:600 11.5px Inter,sans-serif;color:#4A4A4A;text-transform:uppercase;letter-spacing:.2px}
+
+/* grade da escala: dias nas linhas, funções nas colunas (igual à escala em papel) */
+.tela-os .ps-grade-card{padding:10px}
+.tela-os .ps-grade-rolagem{overflow:auto;width:fit-content;max-width:100%;max-height:calc(100vh - 230px);border-radius:10px;border:1px solid #D6D6CF}
+.tela-os .ps-grade{border-collapse:separate;border-spacing:0;width:auto;font:500 13.5px Inter,sans-serif}
+.tela-os .ps-grade thead th{position:sticky;top:0;z-index:2;background:#141414;color:#fff;padding:8px 10px;text-align:center;vertical-align:bottom;border-right:1px solid #333}
+.tela-os .ps-grade thead th small{display:block;font:600 11.5px Inter,sans-serif;color:#E0E0DA}
+.tela-os .ps-grade thead th b{display:block;font:700 13px Inter,sans-serif;color:#FFD200;text-transform:uppercase;letter-spacing:.3px}
+.tela-os .ps-grade thead th span{display:block;font:500 12px Inter,sans-serif;color:#fff}
+.tela-os .ps-grade td,.tela-os .ps-grade tbody th{border-bottom:1px solid #E6E6E0;border-right:1px solid #EEEEEA;padding:2px 3px;background:#fff}
+.tela-os .ps-grade .ps-dia{width:44px;text-align:center;font:700 14px Inter,sans-serif}
+.tela-os .ps-grade .ps-sem{width:112px;text-align:left;padding-left:10px;color:#141414}
+.tela-os .ps-grade tr.ps-fds .ps-sem{color:#8E1B1B;font-weight:700}
+.tela-os .ps-grade tr.ps-fds td,.tela-os .ps-grade tr.ps-fds th{background:#FAFAF7}
+.tela-os .ps-grade tr.ps-hoje td,.tela-os .ps-grade tr.ps-hoje th{background:#FFF6CC;border-top:2px solid #141414;border-bottom:2px solid #141414}
+.tela-os .ps-grade .ps-colf{width:200px;min-width:150px}
+.tela-os .ps-cel{all:unset;box-sizing:border-box;display:block;width:100%;min-height:28px;padding:5px 8px;border-radius:6px;text-align:center;font:600 13px Inter,sans-serif;color:#141414;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tela-os button.ps-cel{cursor:pointer}
+.tela-os button.ps-cel:hover{box-shadow:inset 0 0 0 2px #141414}
+.tela-os button.ps-cel:focus-visible{outline:2px solid #141414;outline-offset:1px}
+.tela-os .ps-cel-off{background:repeating-linear-gradient(135deg,#F3F3EF 0 6px,#ECECE6 6px 12px);color:#5A5A5A;font-weight:400}
+.tela-os .ps-cel-desc{background:#FDE2E1;color:#8E1B1B;font-size:12px}
+.tela-os .ps-cel-troca{box-shadow:inset 0 0 0 2px #B3261E;position:relative}
+.tela-os .ps-cel-troca::after{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:#B3261E}
+.tela-os .ps-legenda{display:flex;flex-wrap:wrap;gap:8px 16px;padding:10px 4px 2px;font:500 13px Inter,sans-serif}
+.tela-os .ps-leg{display:inline-flex;align-items:center;gap:6px}
+.tela-os .ps-leg i{display:inline-block;width:14px;height:14px;border-radius:4px;border:1px solid rgba(0,0,0,.15)}
+.tela-os .ps-leg .ps-leg-troca{background:#fff;box-shadow:inset 0 0 0 2px #B3261E}
+.tela-os .ps-leg .ps-leg-desc{background:#FDE2E1}
+.tela-os .ps-rodape{font-size:12.5px}
+
+/* janelas */
+.tela-os .ps-janela{width:min(680px,100%)}
+.tela-os .ps-janela-larga{width:min(900px,100%)}
+.tela-os .ps-janela .hist-topo h2{color:#fff}
+.tela-os .ps-janela .hist-topo p{margin:2px 0 0;color:#E0E0DA;font:400 13px Inter,sans-serif}
+.tela-os .ps-pe{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid #E6E6E0;flex-wrap:wrap}
+.tela-os .ps-pe .ps-esq{margin-right:auto}
+.tela-os .ps-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.tela-os .ps-grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.tela-os .ps-chk{display:inline-flex;align-items:center;gap:8px;font:500 14px Inter,sans-serif;cursor:pointer}
+.tela-os .ps-chk input{width:18px;height:18px;accent-color:#141414}
+.tela-os .ps-fatos{display:flex;flex-wrap:wrap;gap:10px}
+.tela-os .ps-fatos>span{flex:1;min-width:160px;background:#F6F6F2;border-radius:10px;padding:8px 10px;display:flex;flex-direction:column}
+.tela-os .ps-fatos small{font:600 11.5px Inter,sans-serif;text-transform:uppercase;color:#4A4A4A}
+.tela-os .ps-escolhido{font:400 13px Inter,sans-serif}
+.tela-os .ps-rel,.tela-os .ps-escolhe{position:relative}
+.tela-os .ps-sug{position:absolute;z-index:5;left:0;right:0;top:100%;margin:4px 0 0;padding:4px;list-style:none;background:#fff;border:1px solid #D6D6CF;border-radius:10px;box-shadow:0 12px 28px rgba(0,0,0,.18);max-height:260px;overflow:auto}
+.tela-os .ps-rel .ps-sug{top:auto}
+.tela-os .ps-sug button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;width:100%;padding:7px 9px;border-radius:7px;font:400 13.5px Inter,sans-serif}
+.tela-os .ps-sug button:hover,.tela-os .ps-sug button:focus-visible{background:#FFF6CC}
+.tela-os .ps-sug-vazio{padding:8px 10px;font-size:13px}
+.tela-os .ps-eq{margin:4px 0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+.tela-os .ps-eq li{font:400 14px Inter,sans-serif}
+.tela-os .ps-eq li{display:list-item}
+.tela-os .ps-eq li>span:first-child{display:inline}
+.tela-os .ps-eq .ps-acoes{float:right}
+
+/* cadastro */
+.tela-os .ps-busca{width:220px}
+.tela-os .ps-cliente h3{margin:14px 0 8px;font:800 15px 'Barlow Semi Condensed',sans-serif;text-transform:uppercase;border-bottom:2px solid #FFD200;display:inline-block}
+.tela-os .ps-postos{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;margin-top:10px}
+.tela-os .ps-posto{border:1px solid #E0E0DA;border-top:4px solid #FFD200;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;background:#fff}
+.tela-os .ps-posto header{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.tela-os .ps-posto header>div:first-child{display:flex;flex-direction:column;gap:2px;font:400 13px Inter,sans-serif}
+.tela-os .ps-posto header b{font:700 15px Inter,sans-serif}
+.tela-os .ps-vagas{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.tela-os .ps-vagas li{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;background:#FAFAF7;border-radius:8px;padding:8px 10px;font:400 13.5px Inter,sans-serif}
+.tela-os .ps-equipe{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.tela-os .ps-pessoa{background:#fff;border:1px solid #D6D6CF;border-radius:999px;padding:1px 8px;font-size:12.5px}
+.tela-os .ps-add{align-self:flex-start}
+.tela-os a.btn-ghost{text-decoration:none;display:inline-flex;align-items:center}
+
+/* tabelas */
+.tela-os .ps-tabela{display:flex;flex-direction:column;border:1px solid #E6E6E0;border-radius:10px;overflow:hidden}
+.tela-os .ps-tr{display:grid;gap:10px;align-items:center;padding:9px 12px;border-bottom:1px solid #EEEEEA;font:400 13.5px Inter,sans-serif}
+.tela-os .ps-tr:last-child{border-bottom:0}
+.tela-os .ps-th{background:#141414;color:#FFD200;font:700 11.5px Inter,sans-serif;text-transform:uppercase;letter-spacing:.3px}
+.tela-os .ps-tr .r{text-align:right}
+.tela-os .ps-tr-func{grid-template-columns:minmax(180px,1.6fr) minmax(110px,1fr) 110px minmax(120px,1fr) 150px 80px}
+.tela-os .ps-tr-pes{grid-template-columns:minmax(180px,2fr) repeat(4,minmax(80px,.7fr)) minmax(110px,1fr)}
+.tela-os .ps-tr-tro{grid-template-columns:80px minmax(180px,1.6fr) minmax(130px,1fr) minmax(130px,1fr) minmax(150px,1.2fr) 100px;align-items:start}
+
+/* fechamento */
+.tela-os .ps-kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.tela-os .ps-kpi{background:#fff;border:1px solid #E0E0DA;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+.tela-os .ps-kpi span{font:600 12px Inter,sans-serif;color:#4A4A4A;text-transform:uppercase;letter-spacing:.3px}
+.tela-os .ps-kpi b{font:800 28px 'Barlow Semi Condensed',sans-serif;line-height:1.1}
+.tela-os .ps-kpi small{font:400 12px Inter,sans-serif;color:#5A5A5A}
+.tela-os .ps-kpi-dark{background:#141414;border-color:#141414;color:#fff;border-left:5px solid #FFD200}
+.tela-os .ps-kpi-dark span,.tela-os .ps-kpi-dark small{color:#E0E0DA}
+.tela-os .ps-kpi-late{border:2px solid #B3261E}
+.tela-os .ps-kpi-late b{color:#B3261E}
+.tela-os .ps-alerta{border:1.5px solid #C2410C;background:#FFF8F0}
+.tela-os .ps-ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font:500 14px Inter,sans-serif}
+
+@media (max-width:760px){
+  .tela-os .ps-tr-func,.tela-os .ps-tr-pes,.tela-os .ps-tr-tro,.tela-os .ps-tr-pos,.tela-os .ps-tr-ext,.tela-os .ps-tr-cex{grid-template-columns:1fr 1fr}
+  .tela-os .ps-tr .r{text-align:left}
+  .tela-os .ps-postos{grid-template-columns:1fr}
+  .tela-os .ps-barra .ps-campo{min-width:0;width:100%}
+}
+/* cobertura por horas */
+.tela-os .ps-cel-parcial{white-space:normal;line-height:1.15;padding:3px 6px}
+.tela-os .ps-cel-parcial span,.tela-os .ps-cel-parcial small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tela-os .ps-cel-parcial small{font:600 11px Inter,sans-serif;margin-top:2px}
+.tela-os .ps-seg{flex-shrink:0;display:inline-flex;border:1px solid #D6D6CF;border-radius:10px;overflow:hidden;width:max-content}
+.tela-os .ps-seg button{all:unset;cursor:pointer;padding:7px 14px;font:600 13px Inter,sans-serif;color:#141414;background:#fff}
+.tela-os .ps-seg button+button{border-left:1px solid #D6D6CF}
+.tela-os .ps-seg button.on{background:#141414;color:#FFD200}
+.tela-os .ps-seg button:focus-visible{outline:2px solid #141414;outline-offset:-2px}
+/* custo × cobrado */
+.tela-os .ps-tr-pos{grid-template-columns:minmax(200px,2fr) repeat(4,minmax(110px,1fr))}
+.tela-os .ps-tr-ext{grid-template-columns:70px minmax(160px,1.2fr) minmax(200px,2fr) 110px 110px}
+.tela-os .ps-tr-cex{grid-template-columns:70px minmax(220px,2.4fr) 110px 110px 120px}
+.tela-os .ps-tr-tot{border-top:2px solid #141414}
+.tela-os .ps-check{display:flex;align-items:center;gap:8px;font:500 14px Inter,sans-serif;min-height:38px;cursor:pointer}
+.tela-os .ps-check input{width:18px;height:18px;accent-color:#141414}
+@media (max-width:760px){.tela-os .ps-tr-pos,.tela-os .ps-tr-ext,.tela-os .ps-tr-cex{grid-template-columns:1fr 1fr}}
+/* Cadastros › Colaboradores */
+.tela-os .ps-barra .ps-campo-curto{min-width:150px}
+.tela-os .ps-tr-col{grid-template-columns:minmax(220px,1.8fr) minmax(170px,1.3fr) minmax(150px,1.1fr) 130px minmax(110px,.8fr) minmax(200px,1.7fr);align-items:start}
+@media (max-width:760px){.tela-os .ps-tr-col{grid-template-columns:1fr 1fr}.tela-os .ps-barra .ps-campo-curto{min-width:0}}
+.tela-os .ps-nome-link{all:unset;cursor:pointer;font-weight:700;text-decoration:underline;text-decoration-color:#BDBDB5;text-underline-offset:3px}
+.tela-os .ps-nome-link:hover{text-decoration-color:#141414}
+.tela-os .ps-nome-link:focus-visible{outline:2px solid #141414;outline-offset:2px;border-radius:3px}
+.tela-os .ps-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:2px 14px}
+.tela-os .ps-check-grande{font-weight:700;font-size:15px}
+.tela-os .ps-sug .ps-sug-tag{font:700 10.5px Inter,sans-serif;text-transform:uppercase;letter-spacing:.3px;color:#1E5A2D;margin-left:6px}
+/* Ficha do colaborador · contatos */
+.tela-os .ps-contato{border:1px solid #E4E4DE;border-radius:12px;padding:6px 12px 12px;margin:0;position:relative;flex-shrink:0}
+.tela-os .ps-contato legend{font:700 13px Inter,sans-serif;padding:0 6px;color:#141414}
+.tela-os .ps-contato-grade{display:grid;grid-template-columns:1.3fr 1fr;gap:8px 10px;align-items:end}
+.tela-os .ps-contato-grade .ps-campo{margin:0}
+.tela-os .ps-contato-obs{grid-column:1/-1}
+.tela-os .ps-contato-limpar{position:absolute;top:-10px;right:12px;padding:2px 10px;font-size:12px;background:#fff}
+@media (max-width:560px){.tela-os .ps-contato-grade{grid-template-columns:1fr}}
+/* Postos e funções · postos em cards ou lista */
+.tela-os .ps-posto-cli{font:700 11.5px Inter,sans-serif;text-transform:uppercase;letter-spacing:.3px;color:#5A5A52;display:block}
+.tela-os .ps-posto-resumo{display:flex;flex-wrap:wrap;gap:4px 14px;font:400 12.5px Inter,sans-serif;color:#141414}
+.tela-os .ps-tr-plist{grid-template-columns:minmax(220px,1.6fr) minmax(120px,.8fr) minmax(260px,2.4fr) 70px 150px}
+.tela-os .ps-tr-plist>span:first-child b{display:block}
+.tela-os .ps-plist-func{display:flex;flex-wrap:wrap;gap:4px}
+.tela-os .ps-pessoa-btn{cursor:pointer;font:inherit;font-size:12.5px;color:#141414}
+.tela-os .ps-pessoa-btn:hover{border-color:#141414}
+.tela-os .ps-pessoa-btn:focus-visible{outline:2px solid #141414;outline-offset:1px}
+.tela-os .ps-pessoa-add{border-style:dashed;background:transparent}
+.tela-os .ps-acoes-fim{justify-content:flex-end}
+@media (max-width:900px){.tela-os .ps-tr-plist{grid-template-columns:1fr 1fr}.tela-os .ps-tr-plist.ps-th{display:none}.tela-os .ps-plist-func{grid-column:1/-1}}
+/* Editar posto · situação e exclusão (admin) */
+.tela-os .ps-situacao{display:flex;flex-direction:column;gap:6px;border-top:1px solid #EEEEEA;padding-top:10px}
+.tela-os .ps-excluir{align-self:flex-start;color:#A32020;border-color:#E6B9B9}
+.tela-os .ps-excluir-conf{display:flex;flex-direction:column;gap:6px;background:#FDF1F1;border:1px solid #E6B9B9;border-radius:10px;padding:10px 12px;font:400 13px Inter,sans-serif;color:#141414}
+.tela-os .ps-excluir-conf b{color:#8A1414}
+.tela-os .btn-perigo{background:#A32020;color:#fff;border:0;border-radius:8px;padding:6px 12px;font:600 13px Inter,sans-serif;cursor:pointer}
+.tela-os .btn-perigo:hover{background:#8A1414}
+.tela-os .btn-perigo:disabled{opacity:.6;cursor:default}
+.tela-os .btn-perigo:focus-visible{outline:2px solid #141414;outline-offset:2px}
+.tela-os .ps-posto header .ps-acoes{flex-wrap:nowrap;flex-shrink:0}
+/* Veículos do posto e análise financeira */
+.tela-os .ps-veics li{background:#F3F6FA}
+.tela-os .ps-veic-tag{display:inline-block;font:700 10.5px Inter,sans-serif;text-transform:uppercase;letter-spacing:.3px;background:#141414;color:#FFD200;border-radius:4px;padding:1px 5px;vertical-align:1px}
+.tela-os .ps-pessoa-veic{background:#F3F6FA}
+.tela-os .ps-tr-fin{grid-template-columns:minmax(220px,2fr) repeat(5,minmax(100px,1fr))}
+.tela-os .ps-tr-vei{grid-template-columns:70px minmax(160px,1.4fr) minmax(140px,1.1fr) minmax(200px,2fr) 110px 120px}
+.tela-os .ps-fin-aviso{border-left:4px solid #FFD200}
+@media (max-width:900px){.tela-os .ps-tr-fin,.tela-os .ps-tr-vei{grid-template-columns:1fr 1fr}.tela-os .ps-tr-fin.ps-th,.tela-os .ps-tr-vei.ps-th{display:none}}
+.tela-os .ps-omie-proj{display:flex;flex-direction:column;gap:8px;background:#FAFAF7;border:1px solid #E6E6E0;border-radius:10px;padding:10px 12px}
+/* Particularidades do posto (refeição e almoço pago) */
+.tela-os .ps-partic{border:1px solid #E4E4DE;border-radius:12px;padding:10px 14px 12px;margin:0;display:flex;flex-direction:column;gap:10px}
+.tela-os .ps-partic legend{padding:0 6px;font:800 11px Inter,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#4a4a44}
+.tela-os .ps-partic-sub{padding-left:24px}
+/* Card do posto resumido: clica para abrir funções, equipe e veículos numa janela */
+.tela-os .ps-posto-clica{cursor:pointer;transition:box-shadow .15s,border-color .15s}
+.tela-os .ps-posto-clica:hover{border-color:#BDBDB4;box-shadow:0 4px 14px rgba(0,0,0,.08)}
+.tela-os .ps-posto-clica:focus-visible{outline:2px solid #141414;outline-offset:2px}
+.tela-os .ps-posto-abrir{margin-top:auto;font:700 12.5px Inter,sans-serif;color:#141414;text-decoration:underline;text-underline-offset:3px}
+.tela-os .ps-posto-det{display:flex;flex-direction:column;gap:10px}
+.tela-os .ps-posto-det .ps-vagas{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
