@@ -65,7 +65,10 @@ export async function buildFacilitiesFechamentoPdf(input: FacilitiesFechamentoEx
     `R$ ${Number(n).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   doc.text(
     `Horas: ${formatDurationHours(input.horasPagar)} · pgto ${money(input.pagamento ?? 0)} · desc. ${money(input.desconto ?? 0)} · ${input.trocas} lanç. · ${input.permutas} permuta(s)` +
-      ((input.almoco ?? 0) > 0 ? ` · almoço ${money(input.almoco ?? 0)}` : "") +
+      ((input.almoco ?? 0) > 0 ? ` · refeição ${money(input.almoco ?? 0)}` : "") +
+      ((input.refeicoesAvulsasCount ?? 0) > 0
+        ? ` · ${input.refeicoesAvulsasCount} avulsa(s) ${money(input.refeicoesAvulsasTotal ?? 0)}`
+        : "") +
       ((input.ferias ?? 0) > 0
         ? ` · férias ${input.feriasDias ?? 0}d / ${formatDurationHours(input.feriasHoras ?? 0)}`
         : ""),
@@ -89,7 +92,7 @@ export async function buildFacilitiesFechamentoPdf(input: FacilitiesFechamentoEx
     theme: "striped",
     headStyles: { fillColor: NAVY, textColor: 255, fontSize: 8 },
     styles: { fontSize: 8, cellPadding: 1.4, textColor: [20, 32, 44] },
-    head: [["#", "Colaborador", "Empresa", "Escala", "Cob.", "Horas", "HE", "Almoço", "Pagamento"]],
+    head: [["#", "Colaborador", "Empresa", "Escala", "Cob.", "Horas", "HE", "Refeição", "Pagamento"]],
     body:
       input.bySubstituto.length > 0
         ? input.bySubstituto.map((row, i) => [
@@ -157,7 +160,7 @@ export async function buildFacilitiesFechamentoPdf(input: FacilitiesFechamentoEx
     theme: "striped",
     headStyles: { fillColor: NAVY, textColor: 255, fontSize: 8 },
     styles: { fontSize: 8, cellPadding: 1.4, textColor: [20, 32, 44] },
-    head: [["Posto", "Lanç.", "Horas", "HE", "Pagamento", "Desconto", "Almoço"]],
+    head: [["Posto", "Lanç.", "Horas", "HE", "Pagamento", "Desconto", "Refeição"]],
     body:
       input.byPosto.length > 0
         ? input.byPosto.map((row) => [
@@ -230,7 +233,7 @@ export async function buildFacilitiesFechamentoPdf(input: FacilitiesFechamentoEx
         "Pagamento",
         "Desc.?",
         "Desconto",
-        "Almoço",
+        "Refeição",
         "Atest.",
         "Obs.",
         "Por",
@@ -280,6 +283,39 @@ export async function buildFacilitiesFechamentoPdf(input: FacilitiesFechamentoEx
               "",
             ],
           ],
+  });
+
+  doc.addPage();
+  y = 16;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.setTextColor(...NAVY);
+  doc.text(
+    `Refeições avulsas — ${input.refeicoesAvulsasCount ?? 0} · ${money(input.refeicoesAvulsasTotal ?? 0)}`,
+    M,
+    y,
+  );
+  y += 2;
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: M, right: M },
+    theme: "striped",
+    headStyles: { fillColor: NAVY, textColor: 255, fontSize: 8 },
+    styles: { fontSize: 8, cellPadding: 1.4, textColor: [20, 32, 44], overflow: "linebreak" },
+    head: [["Data", "Colaborador", "Empresa", "Posto", "Valor", "Obs.", "Por"]],
+    body:
+      (input.refeicoesAvulsas ?? []).length > 0
+        ? (input.refeicoesAvulsas ?? []).map((row) => [
+            formatDateBr(row.data),
+            clean(row.colaboradorNome),
+            clean(row.colaboradorEmpresa || "—"),
+            clean(row.postoNome),
+            money(row.valorAlmoco),
+            clean(row.observacao?.trim() || "—"),
+            clean(row.registradoPor || "—"),
+          ])
+        : [["—", "Nenhuma refeição avulsa neste mês.", "", "", "", "", ""]],
   });
 
   doc.addPage();

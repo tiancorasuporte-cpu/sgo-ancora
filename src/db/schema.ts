@@ -66,7 +66,7 @@ let ready: Promise<void> | undefined;
 let readyForVersion: number | undefined;
 
 /** Bump quando adicionar migração real em migrateSchema. Evita ~200 roundtrips a cada boot. */
-const SCHEMA_VERSION = 16;
+const SCHEMA_VERSION = 17;
 
 export function resetSchemaReady() {
   ready = undefined;
@@ -165,7 +165,9 @@ async function migrateSchema() {
     (await columnExists("assist_os", "lt_numero")) &&
     (await tableExists("assist_lt_items")) &&
     (await tableExists("user_vehicles")) &&
-    (await tableExists("fleet_drivers"))
+    (await tableExists("fleet_drivers")) &&
+    (await columnExists("facilities_substitutions", "horas_desconto")) &&
+    (await columnExists("facilities_substitutions", "intervalo_refeicao"))
   ) {
     return;
   }
@@ -1003,6 +1005,8 @@ async function migrateSchema() {
         valor_extra_noturna numeric(12, 4) not null default 0,
         valor_desconto_diurna numeric(12, 4) not null default 0,
         valor_desconto_noturna numeric(12, 4) not null default 0,
+        valor_refeicao_30min numeric(12, 2) not null default 0,
+        valor_refeicao_1h numeric(12, 2) not null default 0,
         updated_at timestamptz not null default now()
       )
     `;
@@ -1024,11 +1028,43 @@ async function migrateSchema() {
     );
   }
   if (
+    (await tableExists("facilities_hour_rates")) &&
+    !(await columnExists("facilities_hour_rates", "valor_refeicao_30min"))
+  ) {
+    await sql.unsafe(
+      "alter table facilities_hour_rates add column valor_refeicao_30min numeric(12, 2) not null default 0",
+    );
+  }
+  if (
+    (await tableExists("facilities_hour_rates")) &&
+    !(await columnExists("facilities_hour_rates", "valor_refeicao_1h"))
+  ) {
+    await sql.unsafe(
+      "alter table facilities_hour_rates add column valor_refeicao_1h numeric(12, 2) not null default 0",
+    );
+  }
+  if (
     (await tableExists("facilities_substitutions")) &&
     !(await columnExists("facilities_substitutions", "tarifa_desconto"))
   ) {
     await sql.unsafe(
       "alter table facilities_substitutions add column tarifa_desconto numeric(12, 4) not null default 0",
+    );
+  }
+  if (
+    (await tableExists("facilities_substitutions")) &&
+    !(await columnExists("facilities_substitutions", "intervalo_refeicao"))
+  ) {
+    await sql.unsafe(
+      "alter table facilities_substitutions add column intervalo_refeicao numeric(3, 1)",
+    );
+  }
+  if (
+    (await tableExists("facilities_substitutions")) &&
+    !(await columnExists("facilities_substitutions", "horas_desconto"))
+  ) {
+    await sql.unsafe(
+      "alter table facilities_substitutions add column horas_desconto numeric(10, 4) not null default 0",
     );
   }
 

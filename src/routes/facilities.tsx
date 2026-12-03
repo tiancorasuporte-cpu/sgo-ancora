@@ -51,17 +51,22 @@ import {
   defaultPeriodoFromEscala,
   FACILITIES_MOTIVOS_SUBSTITUICAO,
   FACILITIES_PERIODOS,
+  facilitiesAtestadoPendente,
   facilitiesFuncaoLabel,
+  facilitiesIntervaloRefeicaoLabel,
   facilitiesMotivoHint,
   facilitiesMotivoPagaHoras,
   formatDurationHours,
+  horasFromIntervaloRefeicao,
   isFacilitiesExtraMotivo,
   isFacilitiesPermutaMotivo,
+  isFacilitiesRefeicaoAvulsaMotivo,
   splitDecimalHours,
   type FacilitiesEmpresaId,
   type FacilitiesEscalaId,
   type FacilitiesFuncaoId,
   type FacilitiesHourRate,
+  type FacilitiesIntervaloRefeicao,
   type FacilitiesMotivoId,
   type FacilitiesPeriodoId,
 } from "@/lib/facilities-domain";
@@ -85,10 +90,19 @@ const searchSchema = z.object({
     .regex(/^\d{4}-\d{2}$/)
     .catch(currentMonthKey()),
   tab: z
-    .enum(["painel", "lancar", "ferias", "cadastros", "valores", "fechamento"])
+    .enum([
+      "painel",
+      "lancar",
+      "refeicao",
+      "ferias",
+      "cadastros",
+      "valores",
+      "fechamento",
+    ])
     .catch("painel"),
   postoId: z.coerce.number().int().positive().optional().catch(undefined),
   collaboratorId: z.coerce.number().int().positive().optional().catch(undefined),
+  pay: z.enum(["todos", "com_pagamento", "sem_pagamento"]).catch("todos"),
   dataDe: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -147,11 +161,46 @@ function PageSizeSelect({
 const TABS: Array<{ id: TabId; label: string; icon: string }> = [
   { id: "painel", label: "Painel", icon: "dashboard" },
   { id: "lancar", label: "Lançar", icon: "swap_horiz" },
+  { id: "refeicao", label: "Refeição", icon: "restaurant" },
   { id: "ferias", label: "Férias", icon: "beach_access" },
   { id: "cadastros", label: "Cadastros", icon: "badge" },
   { id: "valores", label: "Valores", icon: "payments" },
   { id: "fechamento", label: "Fechamento", icon: "receipt_long" },
 ];
+
+type PayFilter = "todos" | "com_pagamento" | "sem_pagamento";
+
+function matchesPayFilter(
+  filter: PayFilter,
+  row: { pagaHoras?: boolean; valorPagamento?: number; pagaAlmoco?: boolean; valorAlmoco?: number },
+) {
+  const comPagamento =
+    Boolean(row.pagaHoras) ||
+    Number(row.valorPagamento) > 0 ||
+    (Boolean(row.pagaAlmoco) && Number(row.valorAlmoco) > 0);
+  if (filter === "com_pagamento") return comPagamento;
+  if (filter === "sem_pagamento") return !comPagamento;
+  return true;
+}
+
+function matchesPersonPayFilter(
+  filter: PayFilter,
+  row: {
+    pagamento?: number;
+    almoco?: number;
+    horas?: number;
+    trocas?: number;
+    trocasSemPgto?: number;
+    permutas?: number;
+  },
+) {
+  const comPagamento =
+    Number(row.pagamento) > 0 || Number(row.almoco) > 0 || Number(row.horas) > 0;
+  const temTrocaSemPgto = Number(row.trocasSemPgto) > 0 || Number(row.permutas) > 0;
+  if (filter === "com_pagamento") return comPagamento;
+  if (filter === "sem_pagamento") return temTrocaSemPgto;
+  return true;
+}
 
 async function readFileAsDataUrl(file: File) {
   return new Promise<string>((resolve, reject) => {
@@ -346,9 +395,47 @@ function formatMoneyBr(value: number) {
   });
 }
 
-function almocoLabel(row: { pagaAlmoco?: boolean; valorAlmoco?: number }) {
+function refeicaoLabel(row: {
+  pagaAlmoco?: boolean;
+  valorAlmoco?: number;
+}) {
   if (!row.pagaAlmoco || !(Number(row.valorAlmoco) > 0)) return null;
-  return `Almoço ${formatMoneyBr(Number(row.valorAlmoco))}`;
+  return `Refeição ${formatMoneyBr(Number(row.valorAlmoco))}`;
+}
+
+function heRefeicaoLabel(row: {
+  horasExtra?: number;
+  intervaloRefeicao?: FacilitiesIntervaloRefeicao | null;
+  periodoExtraLabel?: string | null;
+}) {
+  if (!(Number(row.horasExtra) > 0)) return null;
+  const intervalo =
+    facilitiesIntervaloRefeicaoLabel(row.intervaloRefeicao) ??
+    formatHours(Number(row.horasExtra));
+  const periodo = row.periodoExtraLabel ? ` · ${row.periodoExtraLabel}` : "";
+  return `HE refeição ${intervalo}${periodo}`;
+}
+
+function isAtestadoPendente(row: {
+  motivo: string;
+  hasAtestado?: boolean;
+  atestadoPendente?: boolean;
+}) {
+  return Boolean(row.atestadoPendente) || facilitiesAtestadoPendente(row);
+}
+
+function AtestadoPendenteBadge({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-2xs rounded-md bg-red-600 px-sm py-2xs text-[11px] font-bold uppercase tracking-wide text-white",
+        className,
+      )}
+    >
+      <Icon name="warning" className="text-[14px]" />
+      Falta anexo do atestado
+    </span>
+  );
 }
 
 function monthLabel(monthKey: string) {
@@ -574,11 +661,12 @@ function FacilitiesPage() {
     horasHoras: "12",
     horasMinutos: "0",
     periodo: "diurno" as FacilitiesPeriodoId,
-    temHoraExtra: false,
-    horasExtraHoras: "0",
-    horasExtraMinutos: "0",
+    temHeRefeicao: false,
+    intervaloRefeicao: "" as "" | FacilitiesIntervaloRefeicao,
     periodoExtra: "diurno" as FacilitiesPeriodoId,
     aplicaDesconto: true,
+    descontoHoras: "12",
+    descontoMinutos: "0",
     atestadoNome: null as string | null,
     atestadoMime: null as string | null,
     atestadoData: null as string | null,
@@ -589,6 +677,15 @@ function FacilitiesPage() {
   const [ratesForm, setRatesForm] = useState<FacilitiesHourRate[]>(() =>
     (data.hourRates ?? []).map((r) => ({ ...r })),
   );
+
+  const [editingMealId, setEditingMealId] = useState<number | null>(null);
+  const [mealForm, setMealForm] = useState({
+    data: todayIso(),
+    colaboradorId: "",
+    postoId: "",
+    valor: "",
+    observacao: "",
+  });
 
   const [vacForm, setVacForm] = useState({
     colaboradorId: "",
@@ -647,15 +744,19 @@ function FacilitiesPage() {
   const [fechColPage, setFechColPage] = useState(1);
   const [fechPostoPage, setFechPostoPage] = useState(1);
   const [fechLancPage, setFechLancPage] = useState(1);
-  const [fechPanel, setFechPanel] = useState<"pagamento" | "lancamentos" | "ferias">(
-    "pagamento",
-  );
+  const [fechPanel, setFechPanel] = useState<
+    "pagamento" | "lancamentos" | "refeicoes" | "ferias"
+  >("pagamento");
+  const [fechMealPage, setFechMealPage] = useState(1);
   const [copied, setCopied] = useState(false);
   const [obsDialog, setObsDialog] = useState<(typeof data.substitutions)[number] | null>(null);
   const [almocoDialog, setAlmocoDialog] = useState<(typeof data.substitutions)[number] | null>(
     null,
   );
-  const [almocoForm, setAlmocoForm] = useState({ pagaAlmoco: false, valorAlmoco: "" });
+  const [almocoForm, setAlmocoForm] = useState({
+    pagaAlmoco: false,
+    valorAlmoco: "",
+  });
   const canEditAlmocoMonth = data.monthKey === currentMonthKey();
 
   const activePosts = useMemo(() => data.posts.filter((p) => p.active), [data.posts]);
@@ -800,6 +901,7 @@ function FacilitiesPage() {
       }
       if (search.dataDe && row.data < search.dataDe) return false;
       if (search.dataAte && row.data > search.dataAte) return false;
+      if (!matchesPayFilter(search.pay, row)) return false;
       return true;
     });
   }, [
@@ -808,7 +910,13 @@ function FacilitiesPage() {
     search.collaboratorId,
     search.dataDe,
     search.dataAte,
+    search.pay,
   ]);
+
+  const visibleBySubstituto = useMemo(
+    () => (data.summary.bySubstituto ?? []).filter((row) => matchesPersonPayFilter(search.pay, row)),
+    [data.summary.bySubstituto, search.pay],
+  );
 
   useEffect(() => {
     setLancPage(1);
@@ -818,6 +926,7 @@ function FacilitiesPage() {
     search.collaboratorId,
     search.dataDe,
     search.dataAte,
+    search.pay,
     lancPageSize,
   ]);
 
@@ -841,7 +950,8 @@ function FacilitiesPage() {
     setFechPostoPage(1);
     setFechLancPage(1);
     setFechFeriasPage(1);
-  }, [search.month, fechPageSize]);
+    setFechMealPage(1);
+  }, [search.month, search.pay, fechPageSize]);
 
   const pagedSubstitutions = useMemo(
     () => paginateList(visibleSubstitutions, lancPage, lancPageSize),
@@ -894,13 +1004,42 @@ function FacilitiesPage() {
   );
 
   const fechamentoLancamentos = useMemo(
-    () => [...data.substitutions].sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : b.id - a.id)),
+    () =>
+      [...data.substitutions]
+        .filter((row) => matchesPayFilter(search.pay, row))
+        .sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : b.id - a.id)),
+    [data.substitutions, search.pay],
+  );
+
+  const mealRows = useMemo(
+    () =>
+      data.substitutions
+        .filter((row) => isFacilitiesRefeicaoAvulsaMotivo(row.motivo))
+        .sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : b.id - a.id)),
+    [data.substitutions],
+  );
+
+  const mealTotal = useMemo(
+    () => mealRows.reduce((sum, row) => sum + (Number(row.valorAlmoco) || 0), 0),
+    [mealRows],
+  );
+
+  const pagedFechMeals = useMemo(
+    () => paginateList(mealRows, fechMealPage, fechPageSize),
+    [mealRows, fechMealPage, fechPageSize],
+  );
+
+  const atestadosPendentes = useMemo(
+    () =>
+      data.substitutions.filter(
+        (row) => row.atestadoPendente || facilitiesAtestadoPendente(row),
+      ),
     [data.substitutions],
   );
 
   const pagedFechColaboradores = useMemo(
-    () => paginateList(data.summary.bySubstituto, fechColPage, fechPageSize),
-    [data.summary.bySubstituto, fechColPage, fechPageSize],
+    () => paginateList(visibleBySubstituto, fechColPage, fechPageSize),
+    [visibleBySubstituto, fechColPage, fechPageSize],
   );
 
   const pagedFechPostos = useMemo(
@@ -937,6 +1076,12 @@ function FacilitiesPage() {
         dataDe: undefined,
         dataAte: undefined,
       }),
+    });
+  };
+
+  const setPayFilter = (pay: PayFilter) => {
+    navigate({
+      search: (prev) => ({ ...prev, pay }),
     });
   };
 
@@ -1005,6 +1150,17 @@ function FacilitiesPage() {
       observacao: row.observacao,
       registradoPor: row.createdByName,
     })),
+    refeicoesAvulsas: mealRows.map((row) => ({
+      data: row.data,
+      postoNome: row.postoNome,
+      colaboradorNome: row.substitutoNome,
+      colaboradorEmpresa: row.substitutoEmpresa,
+      valorAlmoco: Number(row.valorAlmoco) || 0,
+      observacao: row.observacao,
+      registradoPor: row.createdByName,
+    })),
+    refeicoesAvulsasTotal: mealTotal,
+    refeicoesAvulsasCount: mealRows.length,
   });
 
   useEffect(() => {
@@ -1043,7 +1199,6 @@ function FacilitiesPage() {
             ? {
                 ...durationPartsFromHours(defaultHoursForEscala(person.escala)),
                 periodo: defaultPeriodoFromEscala(person.escala),
-                periodoExtra: defaultPeriodoFromEscala(person.escala),
               }
             : {}),
       };
@@ -1086,32 +1241,44 @@ function FacilitiesPage() {
       flash(null, "A duração deve ser maior que zero.");
       return;
     }
-    const heH = Number.parseInt(subForm.horasExtraHoras || "0", 10);
-    const heM = Number.parseInt(subForm.horasExtraMinutos || "0", 10);
-    const horasExtra = subForm.temHoraExtra
-      ? combineHoursAndMinutes(
-          Number.isFinite(heH) ? heH : 0,
-          Number.isFinite(heM) ? heM : 0,
-        )
-      : 0;
-    if (subForm.temHoraExtra && !(horasExtra > 0)) {
-      flash(null, "Informe a duração da hora extra.");
+    const motivo: FacilitiesMotivoId = isExtra ? "extra" : subForm.motivo;
+    if (subForm.temHeRefeicao && !subForm.intervaloRefeicao) {
+      flash(null, "Informe a duração da hora extra de refeição (30 min ou 1 hora).");
       return;
     }
-    const motivo: FacilitiesMotivoId = isExtra ? "extra" : subForm.motivo;
-    if (
-      motivo === "atestado" &&
-      !subForm.atestadoData &&
-      !(editingSubstitutionId != null && editingKeepAtestado)
-    ) {
-      flash(null, "Anexe o atestado (PDF ou imagem).");
-      return;
+    const horasExtra = subForm.temHeRefeicao
+      ? horasFromIntervaloRefeicao(subForm.intervaloRefeicao)
+      : 0;
+    const aplicaDesconto = isExtra ? false : subForm.aplicaDesconto;
+    let horasDesconto = 0;
+    if (aplicaDesconto) {
+      if (motivo === "atestado") {
+        const dH = Number.parseInt(subForm.descontoHoras || "0", 10);
+        const dM = Number.parseInt(subForm.descontoMinutos || "0", 10);
+        if (
+          !Number.isFinite(dH) ||
+          !Number.isFinite(dM) ||
+          dH < 0 ||
+          dM < 0 ||
+          dM > 59
+        ) {
+          flash(null, "Informe horas e minutos válidos para o desconto.");
+          return;
+        }
+        horasDesconto = combineHoursAndMinutes(dH, dM);
+        if (!(horasDesconto > 0)) {
+          flash(null, "Informe quantas horas serão descontadas no atestado.");
+          return;
+        }
+      } else {
+        horasDesconto = horas;
+      }
     }
     const valorAlmoco = subForm.pagaAlmoco
       ? Number(String(subForm.valorAlmoco).replace(",", "."))
       : 0;
     if (subForm.pagaAlmoco && (!(valorAlmoco > 0) || !Number.isFinite(valorAlmoco))) {
-      flash(null, "Informe o valor do almoço.");
+      flash(null, "Informe o valor da refeição.");
       return;
     }
     const payload = {
@@ -1124,13 +1291,15 @@ function FacilitiesPage() {
       periodo: subForm.periodo,
       horasExtra,
       periodoExtra: horasExtra > 0 ? subForm.periodoExtra : null,
-      aplicaDesconto: isExtra ? false : subForm.aplicaDesconto,
+      aplicaDesconto,
+      horasDesconto,
       atestadoNome: motivo === "atestado" ? subForm.atestadoNome : null,
       atestadoMime: motivo === "atestado" ? subForm.atestadoMime : null,
       atestadoData: motivo === "atestado" ? subForm.atestadoData : null,
       observacao: subForm.observacao.trim() || null,
       pagaAlmoco: subForm.pagaAlmoco,
       valorAlmoco,
+      intervaloRefeicao: horasExtra > 0 ? subForm.intervaloRefeicao || null : null,
     };
     setPending(true);
     flash(null);
@@ -1160,19 +1329,22 @@ function FacilitiesPage() {
           : "";
       const almocoTxt =
         result.substitution.pagaAlmoco && result.substitution.valorAlmoco > 0
-          ? ` · almoço ${formatMoneyBr(result.substitution.valorAlmoco)}`
+          ? ` · refeição ${formatMoneyBr(result.substitution.valorAlmoco)}`
           : "";
+      const pendenteTxt = result.substitution.atestadoPendente
+        ? " · atestado pendente de anexo"
+        : "";
       const wasEdit = editingSubstitutionId != null;
       flash(
         wasEdit
-          ? `Lançamento atualizado: ${result.substitution.substitutoNome} · ${result.substitution.postoNome} (${formatHours(result.substitution.horas)}${payTxt}${descTxt}${almocoTxt}).`
+          ? `Lançamento atualizado: ${result.substitution.substitutoNome} · ${result.substitution.postoNome} (${formatHours(result.substitution.horas)}${payTxt}${descTxt}${almocoTxt}${pendenteTxt}).`
           : isFacilitiesExtraMotivo(result.substitution.motivo)
             ? `Extra lançado: ${result.substitution.substitutoNome} no posto ${result.substitution.postoNome} (${formatHours(result.substitution.horas)}${payTxt}${almocoTxt}).`
             : result.substitution.pagaHoras
-              ? `Troca lançada: ${result.substitution.substitutoNome} cobriu ${result.substitution.ausenteNome} (${formatHours(result.substitution.horas)}${payTxt}${descTxt}${almocoTxt}).`
+              ? `Troca lançada: ${result.substitution.substitutoNome} cobriu ${result.substitution.ausenteNome} (${formatHours(result.substitution.horas)}${payTxt}${descTxt}${almocoTxt}${pendenteTxt}).`
               : isFacilitiesPermutaMotivo(result.substitution.motivo)
                 ? `Solicitação de troca registrada: ${result.substitution.substitutoNome} ↔ ${result.substitution.ausenteNome} (sem horas a pagar${almocoTxt}).`
-                : `Lançamento registrado: ${result.substitution.substitutoNome} cobriu ${result.substitution.ausenteNome} (${result.substitution.motivoLabel}, sem horas a pagar${almocoTxt}).`,
+                : `Lançamento registrado: ${result.substitution.substitutoNome} cobriu ${result.substitution.ausenteNome} (${result.substitution.motivoLabel}, sem horas a pagar${almocoTxt}${pendenteTxt}).`,
       );
       resetSubFormAfterSave();
       await router.invalidate();
@@ -1252,10 +1424,12 @@ function FacilitiesPage() {
       observacao: "",
       horasHoras: "12",
       horasMinutos: "0",
-      temHoraExtra: false,
-      horasExtraHoras: "0",
-      horasExtraMinutos: "0",
+      temHeRefeicao: false,
+      intervaloRefeicao: "",
+      periodoExtra: "diurno",
       aplicaDesconto: defaultAplicaDesconto(prev.motivo === "extra" ? "falta" : prev.motivo),
+      descontoHoras: "12",
+      descontoMinutos: "0",
       atestadoNome: null,
       atestadoMime: null,
       atestadoData: null,
@@ -1264,10 +1438,93 @@ function FacilitiesPage() {
     }));
   };
 
+  const resetMealForm = () => {
+    setEditingMealId(null);
+    setMealForm({
+      data: todayIso(),
+      colaboradorId: "",
+      postoId: "",
+      valor: "",
+      observacao: "",
+    });
+  };
+
+  const submitMeal = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!mealForm.data || !/^\d{4}-\d{2}-\d{2}$/.test(mealForm.data)) {
+      flash(null, "Informe a data no formato dd/mm/aaaa.");
+      return;
+    }
+    if (!mealForm.colaboradorId || !mealForm.postoId) {
+      flash(null, "Selecione o colaborador e o posto.");
+      return;
+    }
+    const valor = Number(String(mealForm.valor).replace(",", "."));
+    if (!(valor > 0) || !Number.isFinite(valor)) {
+      flash(null, "Informe o valor da refeição.");
+      return;
+    }
+    const payload = {
+      data: mealForm.data,
+      motivo: "refeicao_avulsa" as const,
+      postoId: Number(mealForm.postoId),
+      ausenteId: null as number | null,
+      substitutoId: Number(mealForm.colaboradorId),
+      horas: 0,
+      periodo: "diurno" as const,
+      horasExtra: 0,
+      periodoExtra: null as null,
+      aplicaDesconto: false,
+      pagaAlmoco: true,
+      valorAlmoco: valor,
+      observacao: mealForm.observacao.trim() || null,
+    };
+    setPending(true);
+    flash(null);
+    try {
+      const result =
+        editingMealId != null
+          ? await updateFacilitiesSubstitutionFn({
+              data: { id: editingMealId, ...payload },
+            })
+          : await createFacilitiesSubstitutionFn({ data: payload });
+      if (!result.ok) {
+        flash(null, result.error);
+        return;
+      }
+      flash(
+        editingMealId != null
+          ? `Refeição avulsa atualizada: ${result.substitution.substitutoNome} · ${formatMoneyBr(result.substitution.valorAlmoco)}.`
+          : `Refeição avulsa lançada: ${result.substitution.substitutoNome} · ${formatMoneyBr(result.substitution.valorAlmoco)}.`,
+      );
+      resetMealForm();
+      await router.invalidate();
+    } finally {
+      setPending(false);
+    }
+  };
+
   const openEditSubstitution = (row: (typeof data.substitutions)[number]) => {
+    if (isFacilitiesRefeicaoAvulsaMotivo(row.motivo)) {
+      setEditingMealId(row.id);
+      setMealForm({
+        data: row.data,
+        colaboradorId: String(row.substitutoId),
+        postoId: String(row.postoId),
+        valor: String(Number(row.valorAlmoco) || ""),
+        observacao: row.observacao ?? "",
+      });
+      setTab("refeicao");
+      return;
+    }
     const isExtra = isFacilitiesExtraMotivo(row.motivo);
     const horasParts = splitDecimalHours(row.horas);
-    const heParts = splitDecimalHours(row.horasExtra);
+    const descontoParts = splitDecimalHours(
+      row.horasDesconto > 0 ? row.horasDesconto : row.horas,
+    );
+    const heIntervalo: "" | FacilitiesIntervaloRefeicao =
+      row.intervaloRefeicao ??
+      (row.horasExtra === 1 ? "1" : row.horasExtra === 0.5 ? "0.5" : "");
     setLancarMode(isExtra ? "extra" : "substituicao");
     setEditingSubstitutionId(row.id);
     setEditingKeepAtestado(Boolean(row.hasAtestado));
@@ -1281,11 +1538,12 @@ function FacilitiesPage() {
       horasHoras: String(horasParts.hours),
       horasMinutos: String(horasParts.minutes),
       periodo: row.periodo,
-      temHoraExtra: row.horasExtra > 0,
-      horasExtraHoras: String(heParts.hours),
-      horasExtraMinutos: String(heParts.minutes),
+      temHeRefeicao: row.horasExtra > 0,
+      intervaloRefeicao: heIntervalo || (row.horasExtra > 0 ? "1" : ""),
       periodoExtra: row.periodoExtra ?? "diurno",
       aplicaDesconto: row.aplicaDesconto,
+      descontoHoras: String(descontoParts.hours),
+      descontoMinutos: String(descontoParts.minutes),
       atestadoNome: row.hasAtestado ? row.atestadoNome : null,
       atestadoMime: row.hasAtestado ? row.atestadoMime : null,
       atestadoData: null,
@@ -1383,17 +1641,30 @@ function FacilitiesPage() {
           : ""),
       `Pagamento: ${formatMoneyBr(data.summary.pagamento ?? 0)} · Desconto: ${formatMoneyBr(data.summary.desconto ?? 0)}` +
         ((data.summary.almoco ?? 0) > 0
-          ? ` · Almoço: ${formatMoneyBr(data.summary.almoco ?? 0)}`
+          ? ` · Refeição: ${formatMoneyBr(data.summary.almoco ?? 0)}`
           : ""),
+      mealRows.length > 0
+        ? `Refeições avulsas: ${mealRows.length} · ${formatMoneyBr(mealTotal)}`
+        : null,
       `Férias: ${data.summary.ferias ?? 0} período(s) · ${data.summary.feriasDias ?? 0} dia(s) · ${formatHours(data.summary.feriasHoras ?? 0)}`,
       "",
+      ...(mealRows.length > 0
+        ? [
+            "Refeições avulsas:",
+            ...mealRows.map(
+              (row) =>
+                `- ${formatDateBr(row.data)} · ${row.substitutoNome} · ${row.postoNome} · ${formatMoneyBr(Number(row.valorAlmoco) || 0)}`,
+            ),
+            "",
+          ]
+        : []),
       "Pagamento por substituto:",
       ...data.summary.bySubstituto.map(
         (row) =>
           `- ${row.nome} (${row.empresa}) · ${row.trocas} cobertura(s) · ${formatHours(row.horas)}` +
           ((row.horasExtra ?? 0) > 0 ? ` + HE ${formatHours(row.horasExtra ?? 0)}` : "") +
           ` · ${formatMoneyBr(row.pagamento ?? 0)} · escala ${row.escala}` +
-          ((row.almoco ?? 0) > 0 ? ` · almoço ${formatMoneyBr(row.almoco ?? 0)}` : ""),
+          ((row.almoco ?? 0) > 0 ? ` · refeição ${formatMoneyBr(row.almoco ?? 0)}` : ""),
       ),
       "",
       "Desconto por ausente:",
@@ -1410,7 +1681,7 @@ function FacilitiesPage() {
           `- ${row.nome} · ${row.trocas} lanç. · ${formatHours(row.horas)}` +
           ((row.horasExtra ?? 0) > 0 ? ` + HE ${formatHours(row.horasExtra ?? 0)}` : "") +
           ` · pgto ${formatMoneyBr(row.pagamento ?? 0)} · desc. ${formatMoneyBr(row.desconto ?? 0)}` +
-          ((row.almoco ?? 0) > 0 ? ` · almoço ${formatMoneyBr(row.almoco ?? 0)}` : ""),
+          ((row.almoco ?? 0) > 0 ? ` · refeição ${formatMoneyBr(row.almoco ?? 0)}` : ""),
       ),
       "",
       "Por motivo:",
@@ -1426,8 +1697,8 @@ function FacilitiesPage() {
           (row.propria > 0 ? ` · ${row.propria} própria(s)` : ""),
       ),
     ];
-    return lines.join("\n");
-  }, [data.monthKey, data.summary]);
+    return lines.filter((line): line is string => line != null).join("\n");
+  }, [data.monthKey, data.summary, mealRows, mealTotal]);
 
   const isExtraMode = lancarMode === "extra";
   const isPermuta = !isExtraMode && isFacilitiesPermutaMotivo(subForm.motivo);
@@ -1438,7 +1709,17 @@ function FacilitiesPage() {
     ? facilitiesMotivoHint("extra")
     : facilitiesMotivoHint(subForm.motivo);
 
+  const assertFechamentoLiberado = () => {
+    if (atestadosPendentes.length === 0) return true;
+    flash(
+      null,
+      `Fechamento bloqueado: ${atestadosPendentes.length} atestado(s) sem anexo. Anexe os arquivos antes de exportar ou copiar.`,
+    );
+    return false;
+  };
+
   const copyPayment = async () => {
+    if (!assertFechamentoLiberado()) return;
     try {
       await navigator.clipboard.writeText(paymentText);
       setCopied(true);
@@ -1457,6 +1738,11 @@ function FacilitiesPage() {
       if (!result.ok) {
         flash(null, result.error);
         return;
+      }
+      if (editingMealId === id) resetMealForm();
+      if (editingSubstitutionId === id) {
+        setEditingSubstitutionId(null);
+        resetSubFormAfterSave();
       }
       flash("Lançamento excluído.");
       await router.invalidate();
@@ -1525,7 +1811,7 @@ function FacilitiesPage() {
             onSelect={() => openAlmocoDialog(row)}
           >
             <Icon name="restaurant" className="text-[16px]" />
-            Almoço
+            Refeição
           </DropdownMenuItem>
         ) : null}
         <DropdownMenuSeparator />
@@ -1548,7 +1834,7 @@ function FacilitiesPage() {
       ? Number(String(almocoForm.valorAlmoco).replace(",", "."))
       : 0;
     if (almocoForm.pagaAlmoco && (!(valorAlmoco > 0) || !Number.isFinite(valorAlmoco))) {
-      flash(null, "Informe o valor do almoço.");
+      flash(null, "Informe o valor da refeição.");
       return;
     }
     setPending(true);
@@ -1568,8 +1854,8 @@ function FacilitiesPage() {
       setAlmocoDialog(null);
       flash(
         result.substitution.pagaAlmoco
-          ? `Almoço atualizado: ${formatMoneyBr(result.substitution.valorAlmoco)}.`
-          : "Almoço removido do lançamento.",
+          ? `Refeição atualizada: ${formatMoneyBr(result.substitution.valorAlmoco)}.`
+          : "Refeição removida do lançamento.",
       );
       await router.invalidate();
     } finally {
@@ -1861,14 +2147,14 @@ function FacilitiesPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {data.summary.bySubstituto.length === 0 ? (
+                        {visibleBySubstituto.length === 0 ? (
                           <tr>
                             <td colSpan={5} className="px-md py-xl text-center text-on-surface-variant">
                               Sem substituições ainda.
                             </td>
                           </tr>
                         ) : (
-                          data.summary.bySubstituto.slice(0, 8).map((row) => (
+                          visibleBySubstituto.slice(0, 8).map((row) => (
                             <tr key={row.id} className="border-t border-outline-variant/60">
                               <td className="px-md py-sm text-primary">{row.nome}</td>
                               <td className="px-md py-sm text-on-surface-variant">{row.empresa}</td>
@@ -1965,6 +2251,18 @@ function FacilitiesPage() {
                       })
                     }
                   />
+                  <label className="block space-y-xs">
+                    <span className="text-label-md text-primary">Remuneração</span>
+                    <select
+                      value={search.pay}
+                      onChange={(e) => setPayFilter(e.target.value as PayFilter)}
+                      className="w-full rounded-lg border border-outline-variant bg-surface px-sm py-sm text-body-md sm:w-52"
+                    >
+                      <option value="todos">Todos</option>
+                      <option value="com_pagamento">Com pagamento</option>
+                      <option value="sem_pagamento">Trocas sem remuneração</option>
+                    </select>
+                  </label>
                   <PageSizeSelect value={lancPageSize} onChange={setLancPageSize} />
                 </div>
                 <div className="space-y-sm p-md md:hidden">
@@ -1976,7 +2274,12 @@ function FacilitiesPage() {
                     pagedSubstitutions.items.map((row) => (
                       <article
                         key={row.id}
-                        className="rounded-xl border border-outline-variant bg-surface p-md"
+                        className={cn(
+                          "rounded-xl border bg-surface p-md",
+                          isAtestadoPendente(row)
+                            ? "border-red-400 bg-red-50"
+                            : "border-outline-variant",
+                        )}
                       >
                         <div className="flex items-start justify-between gap-sm">
                           <div>
@@ -1984,6 +2287,11 @@ function FacilitiesPage() {
                               {formatDateBr(row.data)} · {row.motivoLabel} · {row.periodoLabel}
                             </p>
                             <p className="mt-xs text-title-md text-primary">{row.postoNome}</p>
+                            {isAtestadoPendente(row) ? (
+                              <div className="mt-xs">
+                                <AtestadoPendenteBadge />
+                              </div>
+                            ) : null}
                           </div>
                           <div className="flex shrink-0 items-start gap-xs">
                             <div className="text-right">
@@ -2001,8 +2309,11 @@ function FacilitiesPage() {
                                   Sem pgto
                                 </p>
                               )}
-                              {almocoLabel(row) ? (
-                                <p className="text-label-md text-secondary">{almocoLabel(row)}</p>
+                              {heRefeicaoLabel(row) ? (
+                                <p className="text-label-md text-secondary">{heRefeicaoLabel(row)}</p>
+                              ) : null}
+                              {refeicaoLabel(row) ? (
+                                <p className="text-label-md text-secondary">{refeicaoLabel(row)}</p>
                               ) : null}
                             </div>
                             {substitutionActionsMenu(row)}
@@ -2073,7 +2384,13 @@ function FacilitiesPage() {
                         </tr>
                       ) : (
                         pagedSubstitutions.items.map((row) => (
-                          <tr key={row.id} className="border-t border-outline-variant/60">
+                          <tr
+                            key={row.id}
+                            className={cn(
+                              "border-t border-outline-variant/60",
+                              isAtestadoPendente(row) && "bg-red-50",
+                            )}
+                          >
                             <td className="px-md py-sm whitespace-nowrap">{formatDateBr(row.data)}</td>
                             <td className="px-md py-sm text-primary">
                               {row.postoNome}
@@ -2095,7 +2412,20 @@ function FacilitiesPage() {
                                 {row.substitutoEmpresa} · {row.substitutoEscala}
                               </div>
                             </td>
-                            <td className="px-md py-sm">{row.motivoLabel}</td>
+                            <td className="px-md py-sm">
+                              <div
+                                className={cn(
+                                  isAtestadoPendente(row) && "font-semibold text-red-700",
+                                )}
+                              >
+                                {row.motivoLabel}
+                              </div>
+                              {isAtestadoPendente(row) ? (
+                                <div className="mt-xs">
+                                  <AtestadoPendenteBadge />
+                                </div>
+                              ) : null}
+                            </td>
                             <td className="px-md py-sm">{row.periodoLabel}</td>
                             <td className="px-md py-sm font-semibold">
                               {row.pagaHoras ? (
@@ -2110,9 +2440,9 @@ function FacilitiesPage() {
                                   Sem pagamento
                                 </span>
                               )}
-                              {almocoLabel(row) ? (
+                              {refeicaoLabel(row) ? (
                                 <div className="text-label-md font-normal text-secondary">
-                                  {almocoLabel(row)}
+                                  {refeicaoLabel(row)}
                                 </div>
                               ) : null}
                             </td>
@@ -2159,7 +2489,8 @@ function FacilitiesPage() {
           )}
 
           {search.tab === "lancar" && (
-            <section className="mx-auto w-full max-w-[42rem] space-y-md rounded-xl border border-outline-variant bg-surface-container-lowest p-md md:p-lg">
+            <section className="space-y-lg">
+              <div className="w-full space-y-md rounded-xl border border-outline-variant bg-surface-container-lowest p-md md:p-lg">
               <div>
                 <h3 className="text-title-lg text-primary">
                   {editingSubstitutionId ? "Editar lançamento" : "Lançamentos"}
@@ -2402,87 +2733,59 @@ function FacilitiesPage() {
                     </label>
                   </div>
 
-                  {pagaHorasMotivo ? (
+                  {!isExtraMode && pagaHorasMotivo ? (
                     <div className="space-y-sm rounded-lg border border-outline-variant bg-surface p-md">
                       <label className="flex items-center gap-sm text-body-md">
                         <input
                           type="checkbox"
-                          checked={subForm.temHoraExtra}
+                          checked={subForm.aplicaDesconto}
                           onChange={(e) =>
                             setSubForm((p) => ({
                               ...p,
-                              temHoraExtra: e.target.checked,
-                              horasExtraHoras: e.target.checked ? p.horasExtraHoras : "0",
-                              horasExtraMinutos: e.target.checked ? p.horasExtraMinutos : "0",
+                              aplicaDesconto: e.target.checked,
+                              descontoHoras: e.target.checked
+                                ? p.descontoHoras || p.horasHoras
+                                : p.descontoHoras,
+                              descontoMinutos: e.target.checked
+                                ? p.descontoMinutos || p.horasMinutos
+                                : p.descontoMinutos,
                             }))
                           }
                         />
-                        <span className="text-primary">Haverá hora extra?</span>
+                        <span className="text-primary">Aplicar desconto no ausente?</span>
                       </label>
-                      {subForm.temHoraExtra ? (
-                        <div className="grid gap-md sm:grid-cols-3">
+                      {subForm.aplicaDesconto && subForm.motivo === "atestado" ? (
+                        <div className="grid gap-md sm:grid-cols-2">
                           <label className="block space-y-xs">
-                            <span className="text-label-md text-on-surface-variant">Horas extra</span>
+                            <span className="text-label-md text-primary">Horas de desconto</span>
                             <input
                               type="number"
                               min={0}
                               step={1}
-                              value={subForm.horasExtraHoras}
+                              value={subForm.descontoHoras}
                               onChange={(e) =>
-                                setSubForm((p) => ({ ...p, horasExtraHoras: e.target.value }))
+                                setSubForm((p) => ({ ...p, descontoHoras: e.target.value }))
                               }
                               className="w-full rounded-lg border border-outline-variant bg-surface px-sm py-sm"
                             />
                           </label>
                           <label className="block space-y-xs">
-                            <span className="text-label-md text-on-surface-variant">Minutos extra</span>
+                            <span className="text-label-md text-primary">Minutos de desconto</span>
                             <input
                               type="number"
                               min={0}
                               max={59}
                               step={1}
-                              value={subForm.horasExtraMinutos}
+                              value={subForm.descontoMinutos}
                               onChange={(e) =>
-                                setSubForm((p) => ({ ...p, horasExtraMinutos: e.target.value }))
+                                setSubForm((p) => ({ ...p, descontoMinutos: e.target.value }))
                               }
                               className="w-full rounded-lg border border-outline-variant bg-surface px-sm py-sm"
                             />
                           </label>
-                          <label className="block space-y-xs">
-                            <span className="text-label-md text-on-surface-variant">Período da extra</span>
-                            <select
-                              value={subForm.periodoExtra}
-                              onChange={(e) =>
-                                setSubForm((p) => ({
-                                  ...p,
-                                  periodoExtra: e.target.value as FacilitiesPeriodoId,
-                                }))
-                              }
-                              className="w-full rounded-lg border border-outline-variant bg-surface px-sm py-sm"
-                            >
-                              {FACILITIES_PERIODOS.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.label}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
                         </div>
                       ) : null}
                     </div>
-                  ) : null}
-
-                  {!isExtraMode && pagaHorasMotivo ? (
-                    <label className="flex items-center gap-sm rounded-lg border border-outline-variant bg-surface px-md py-sm text-body-md">
-                      <input
-                        type="checkbox"
-                        checked={subForm.aplicaDesconto}
-                        onChange={(e) =>
-                          setSubForm((p) => ({ ...p, aplicaDesconto: e.target.checked }))
-                        }
-                      />
-                      <span className="text-primary">Aplicar desconto no ausente?</span>
-                    </label>
                   ) : null}
 
                   {!isExtraMode && subForm.motivo === "atestado" ? (
@@ -2492,10 +2795,6 @@ function FacilitiesPage() {
                         ref={atestadoInputRef}
                         type="file"
                         accept="application/pdf,image/jpeg,image/png,image/webp"
-                        required={
-                          !subForm.atestadoData &&
-                          !(editingSubstitutionId != null && editingKeepAtestado)
-                        }
                         onChange={(e) => {
                           const file = e.target.files?.[0];
                           if (!file) {
@@ -2510,6 +2809,7 @@ function FacilitiesPage() {
                           void (async () => {
                             try {
                               const dataUrl = await readFileAsDataUrl(file);
+                              setEditingKeepAtestado(false);
                               setSubForm((p) => ({
                                 ...p,
                                 atestadoNome: file.name,
@@ -2540,8 +2840,9 @@ function FacilitiesPage() {
                           </button>
                         </div>
                       ) : (
-                        <span className="text-label-md text-on-surface-variant">
-                          Obrigatório para motivo atestado.
+                        <span className="text-label-md text-amber-800">
+                          Sem anexo: o lançamento fica marcado como atestado pendente e o fechamento
+                          fica bloqueado até anexar.
                         </span>
                       )}
                     </label>
@@ -2557,6 +2858,71 @@ function FacilitiesPage() {
                     />
                   </label>
 
+                  <div className="space-y-sm rounded-lg border border-outline-variant bg-surface p-md">
+                    <label className="flex items-center gap-sm text-body-md">
+                      <input
+                        type="checkbox"
+                        checked={subForm.temHeRefeicao}
+                        onChange={(e) =>
+                          setSubForm((p) => ({
+                            ...p,
+                            temHeRefeicao: e.target.checked,
+                            intervaloRefeicao: e.target.checked
+                              ? p.intervaloRefeicao || "1"
+                              : "",
+                          }))
+                        }
+                      />
+                      <span className="text-primary">Haverá hora extra de refeição?</span>
+                    </label>
+                    {subForm.temHeRefeicao ? (
+                      <div className="grid gap-md sm:grid-cols-2">
+                        <fieldset className="space-y-xs">
+                          <legend className="text-label-md text-primary">Duração</legend>
+                          <div className="flex flex-wrap gap-md">
+                            {(
+                              [
+                                ["0.5", "30 minutos"],
+                                ["1", "1 hora"],
+                              ] as const
+                            ).map(([value, label]) => (
+                              <label key={value} className="flex items-center gap-xs text-body-md">
+                                <input
+                                  type="radio"
+                                  name="intervalo-he-refeicao"
+                                  checked={subForm.intervaloRefeicao === value}
+                                  onChange={() =>
+                                    setSubForm((p) => ({ ...p, intervaloRefeicao: value }))
+                                  }
+                                />
+                                <span>{label}</span>
+                              </label>
+                            ))}
+                          </div>
+                        </fieldset>
+                        <label className="block space-y-xs">
+                          <span className="text-label-md text-primary">Período da HE refeição</span>
+                          <select
+                            value={subForm.periodoExtra}
+                            onChange={(e) =>
+                              setSubForm((p) => ({
+                                ...p,
+                                periodoExtra: e.target.value as FacilitiesPeriodoId,
+                              }))
+                            }
+                            className="w-full rounded-lg border border-outline-variant bg-surface px-sm py-sm"
+                          >
+                            {FACILITIES_PERIODOS.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                    ) : null}
+                  </div>
+
                   <div className="grid gap-md sm:grid-cols-2">
                     <label className="flex items-center gap-sm rounded-lg border border-outline-variant bg-surface px-md py-sm text-body-md">
                       <input
@@ -2570,11 +2936,11 @@ function FacilitiesPage() {
                           }))
                         }
                       />
-                      <span className="text-primary">Pagará almoço?</span>
+                      <span className="text-primary">Pagará refeição?</span>
                     </label>
                     {subForm.pagaAlmoco ? (
                       <label className="block space-y-xs">
-                        <span className="text-label-md text-primary">Valor do almoço (R$)</span>
+                        <span className="text-label-md text-primary">Valor da refeição (R$)</span>
                         <input
                           type="number"
                           min={0.01}
@@ -2611,6 +2977,199 @@ function FacilitiesPage() {
                   </button>
                 </form>
               )}
+              </div>
+            </section>
+          )}
+
+          {search.tab === "refeicao" && (
+            <section className="space-y-lg">
+              <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-md md:p-lg">
+                <div className="flex flex-wrap items-start justify-between gap-sm">
+                  <div>
+                    <h3 className="text-title-lg text-primary">
+                      {editingMealId ? "Editar refeição avulsa" : "Refeição avulsa"}
+                    </h3>
+                    <p className="mt-xs text-body-md text-on-surface-variant">
+                      Use quando o posto não fornece a refeição e a Âncora precisa pagar o valor
+                      avulso ao colaborador. Não gera horas e não bloqueia outras trocas no mesmo
+                      dia.
+                    </p>
+                  </div>
+                  {editingMealId ? (
+                    <button
+                      type="button"
+                      onClick={resetMealForm}
+                      className="rounded-lg border border-outline-variant px-md py-sm text-label-md font-semibold text-on-surface-variant"
+                    >
+                      Cancelar edição
+                    </button>
+                  ) : null}
+                </div>
+                <form onSubmit={(e) => void submitMeal(e)} className="mt-md space-y-md">
+                  <div className="grid gap-md sm:grid-cols-2 lg:grid-cols-4">
+                    <DateInputBr
+                      label="Data"
+                      valueIso={mealForm.data}
+                      required
+                      onChangeIso={(iso) => setMealForm((p) => ({ ...p, data: iso }))}
+                    />
+                    <SearchablePick
+                      label="Colaborador"
+                      value={mealForm.colaboradorId}
+                      options={extraCollaboratorOptions}
+                      placeholder="Buscar colaborador..."
+                      onChange={(id) => setMealForm((p) => ({ ...p, colaboradorId: id }))}
+                    />
+                    <SearchablePick
+                      label="Posto"
+                      value={mealForm.postoId}
+                      options={postoOptions}
+                      placeholder="Buscar posto..."
+                      onChange={(id) => setMealForm((p) => ({ ...p, postoId: id }))}
+                    />
+                    <label className="block space-y-xs">
+                      <span className="text-label-md text-primary">Valor da refeição</span>
+                      <input
+                        type="number"
+                        min={0.01}
+                        step="0.01"
+                        required
+                        value={mealForm.valor}
+                        onChange={(e) => setMealForm((p) => ({ ...p, valor: e.target.value }))}
+                        placeholder="Ex.: 25,00"
+                        className="w-full rounded-lg border border-outline-variant bg-surface px-sm py-sm"
+                      />
+                    </label>
+                  </div>
+                  <label className="block space-y-xs">
+                    <span className="text-label-md text-primary">Observação (opcional)</span>
+                    <textarea
+                      value={mealForm.observacao}
+                      onChange={(e) => setMealForm((p) => ({ ...p, observacao: e.target.value }))}
+                      rows={2}
+                      placeholder="Ex.: posto sem refeitório no dia"
+                      className="w-full rounded-lg border border-outline-variant bg-surface px-sm py-sm"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={pending}
+                    className="inline-flex w-full items-center justify-center gap-xs rounded-lg bg-secondary-container px-md py-md text-label-md font-semibold text-primary disabled:opacity-60 sm:w-auto sm:py-sm"
+                  >
+                    <Icon name="restaurant" className="text-[18px]" />
+                    {pending
+                      ? "Salvando..."
+                      : editingMealId
+                        ? "Salvar refeição"
+                        : "Lançar refeição avulsa"}
+                  </button>
+                </form>
+              </div>
+
+              <div className="overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest">
+                <div className="border-b border-outline-variant px-md py-sm">
+                  <h3 className="text-title-md text-primary">
+                    Refeições avulsas — {monthLabel(data.monthKey)}
+                  </h3>
+                  <p className="text-label-md text-on-surface-variant">
+                    {mealRows.length} lançamento{mealRows.length === 1 ? "" : "s"} no mês.
+                  </p>
+                </div>
+                {mealRows.length === 0 ? (
+                  <p className="px-md py-xl text-center text-body-md text-on-surface-variant">
+                    Nenhuma refeição avulsa neste mês.
+                  </p>
+                ) : (
+                  <>
+                    <div className="space-y-sm p-md md:hidden">
+                      {mealRows.map((row) => (
+                        <article
+                          key={row.id}
+                          className="rounded-xl border border-outline-variant bg-surface p-md"
+                        >
+                          <p className="text-label-md text-on-surface-variant">
+                            {formatDateBr(row.data)} · {row.postoNome}
+                          </p>
+                          <p className="mt-xs text-title-md text-primary">{row.substitutoNome}</p>
+                          <p className="mt-xs font-semibold text-secondary">
+                            {formatMoneyBr(Number(row.valorAlmoco) || 0)}
+                          </p>
+                          {row.observacao ? (
+                            <p className="mt-xs text-body-md text-on-surface-variant">
+                              {row.observacao}
+                            </p>
+                          ) : null}
+                          <div className="mt-sm flex flex-wrap gap-xs">
+                            <button
+                              type="button"
+                              onClick={() => openEditSubstitution(row)}
+                              className="rounded-lg border border-outline-variant px-sm py-xs text-label-md font-semibold"
+                            >
+                              Editar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void removeSubstitution(row.id)}
+                              className="rounded-lg border border-error/40 px-sm py-xs text-label-md font-semibold text-error"
+                            >
+                              Excluir
+                            </button>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                    <div className="hidden overflow-x-auto md:block">
+                      <table className="min-w-full text-left text-body-md">
+                        <thead className="bg-surface-container text-label-md text-on-surface-variant">
+                          <tr>
+                            <th className="px-md py-sm font-semibold">Data</th>
+                            <th className="px-md py-sm font-semibold">Colaborador</th>
+                            <th className="px-md py-sm font-semibold">Posto</th>
+                            <th className="px-md py-sm font-semibold">Valor</th>
+                            <th className="px-md py-sm font-semibold">Obs.</th>
+                            <th className="px-md py-sm font-semibold">Ações</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {mealRows.map((row) => (
+                            <tr key={row.id} className="border-t border-outline-variant/60">
+                              <td className="px-md py-sm whitespace-nowrap">
+                                {formatDateBr(row.data)}
+                              </td>
+                              <td className="px-md py-sm text-primary">{row.substitutoNome}</td>
+                              <td className="px-md py-sm">{row.postoNome}</td>
+                              <td className="px-md py-sm font-semibold">
+                                {formatMoneyBr(Number(row.valorAlmoco) || 0)}
+                              </td>
+                              <td className="px-md py-sm text-on-surface-variant">
+                                {row.observacao || "—"}
+                              </td>
+                              <td className="px-md py-sm">
+                                <div className="flex flex-wrap gap-xs">
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditSubstitution(row)}
+                                    className="rounded-lg border border-outline-variant px-sm py-xs text-label-md font-semibold"
+                                  >
+                                    Editar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void removeSubstitution(row.id)}
+                                    className="rounded-lg border border-error/40 px-sm py-xs text-label-md font-semibold text-error"
+                                  >
+                                    Excluir
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+              </div>
             </section>
           )}
 
@@ -3508,8 +4067,9 @@ function FacilitiesPage() {
               <div>
                 <h3 className="text-title-lg text-primary">Valores das horas</h3>
                 <p className="mt-xs text-body-md text-on-surface-variant">
-                  Tabela global por função: pagamento (diurna/noturna/extra) e desconto no ausente.
-                  O lançamento grava o valor (snapshot) — alterações futuras não mudam o histórico.
+                  Tabela global por função: pagamento (diurna/noturna), hora extra de refeição
+                  (diurna/noturna) e desconto no ausente. O lançamento grava o valor (snapshot) —
+                  alterações futuras não mudam o histórico.
                 </p>
               </div>
               <div className="overflow-x-auto">
@@ -3519,8 +4079,8 @@ function FacilitiesPage() {
                       <th className="px-md py-sm">Função</th>
                       <th className="px-md py-sm">Pgto diurna</th>
                       <th className="px-md py-sm">Pgto noturna</th>
-                      <th className="px-md py-sm">Extra diurna</th>
-                      <th className="px-md py-sm">Extra noturna</th>
+                      <th className="px-md py-sm">HE ref. diurna</th>
+                      <th className="px-md py-sm">HE ref. noturna</th>
                       <th className="px-md py-sm">Desc. diurna</th>
                       <th className="px-md py-sm">Desc. noturna</th>
                     </tr>
@@ -3535,8 +4095,8 @@ function FacilitiesPage() {
                           [
                             ["valorDiurna", rate.valorDiurna],
                             ["valorNoturna", rate.valorNoturna],
-                            ["valorExtraDiurna", rate.valorExtraDiurna],
-                            ["valorExtraNoturna", rate.valorExtraNoturna],
+                            ["valorHeRefeicaoDiurna", rate.valorHeRefeicaoDiurna ?? 0],
+                            ["valorHeRefeicaoNoturna", rate.valorHeRefeicaoNoturna ?? 0],
                             ["valorDescontoDiurna", rate.valorDescontoDiurna],
                             ["valorDescontoNoturna", rate.valorDescontoNoturna],
                           ] as const
@@ -3588,7 +4148,9 @@ function FacilitiesPage() {
                   <div className="flex flex-wrap gap-sm">
                     <button
                       type="button"
+                      disabled={atestadosPendentes.length > 0}
                       onClick={() => {
+                        if (!assertFechamentoLiberado()) return;
                         try {
                           downloadFacilitiesFechamentoExcel(buildFechamentoExport());
                           flash("Excel do fechamento baixado.");
@@ -3599,15 +4161,16 @@ function FacilitiesPage() {
                           );
                         }
                       }}
-                      className="inline-flex items-center justify-center gap-xs rounded-lg bg-secondary-container px-md py-sm text-label-md font-semibold text-primary"
+                      className="inline-flex items-center justify-center gap-xs rounded-lg bg-secondary-container px-md py-sm text-label-md font-semibold text-primary disabled:opacity-60"
                     >
                       <Icon name="download" className="text-[18px]" />
                       Excel
                     </button>
                     <button
                       type="button"
-                      disabled={pending}
+                      disabled={pending || atestadosPendentes.length > 0}
                       onClick={() => {
+                        if (!assertFechamentoLiberado()) return;
                         void (async () => {
                           setPending(true);
                           try {
@@ -3630,8 +4193,9 @@ function FacilitiesPage() {
                     </button>
                     <button
                       type="button"
+                      disabled={atestadosPendentes.length > 0}
                       onClick={() => void copyPayment()}
-                      className="inline-flex items-center justify-center gap-xs rounded-lg border border-outline-variant bg-surface px-md py-sm text-label-md font-semibold text-primary"
+                      className="inline-flex items-center justify-center gap-xs rounded-lg border border-outline-variant bg-surface px-md py-sm text-label-md font-semibold text-primary disabled:opacity-60"
                     >
                       <Icon name="content_copy" className="text-[18px]" />
                       {copied ? "Copiado!" : "Copiar"}
@@ -3640,8 +4204,14 @@ function FacilitiesPage() {
                 </div>
                 <p className="mt-sm text-body-md text-on-surface-variant">
                   Resumo completo: pagamento por substituto, desconto por ausente, postos, motivos,
-                  lançamentos detalhados e férias. Excel/PDF trazem todas as colunas.
+                  lançamentos, refeições avulsas e férias. Excel/PDF trazem todas as colunas.
                 </p>
+                {atestadosPendentes.length > 0 ? (
+                  <div className="mt-sm rounded-lg border border-amber-300 bg-amber-50 px-md py-sm text-body-md text-amber-950">
+                    Fechamento bloqueado: {atestadosPendentes.length} atestado(s) sem anexo. Anexe os
+                    arquivos nos lançamentos antes de exportar ou copiar o resumo.
+                  </div>
+                ) : null}
 
                 <div className="mt-md grid grid-cols-2 gap-sm lg:grid-cols-3 xl:grid-cols-6">
                   {[
@@ -3666,9 +4236,14 @@ function FacilitiesPage() {
                       tone: "bg-rose-50 text-rose-950 border-rose-200",
                     },
                     {
-                      label: "Almoço",
+                      label: "Refeição",
                       value: formatMoneyBr(data.summary.almoco ?? 0),
-                      hint: (data.summary.almoco ?? 0) > 0 ? "somado no mês" : "sem almoço",
+                      hint:
+                        mealRows.length > 0
+                          ? `${mealRows.length} avulsa(s) · ${formatMoneyBr(mealTotal)}`
+                          : (data.summary.almoco ?? 0) > 0
+                            ? "somado no mês"
+                            : "sem refeição",
                       tone: "bg-surface border-outline-variant text-on-surface",
                     },
                     {
@@ -3696,7 +4271,7 @@ function FacilitiesPage() {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-sm">
+              <div className="flex flex-wrap items-end justify-between gap-sm">
                 <div className="flex flex-wrap gap-xs rounded-xl border border-outline-variant bg-surface p-xs">
                   {(
                     [
@@ -3704,13 +4279,19 @@ function FacilitiesPage() {
                         id: "pagamento" as const,
                         label: "Pagamento",
                         icon: "payments",
-                        count: data.summary.bySubstituto.length,
+                        count: visibleBySubstituto.length,
                       },
                       {
                         id: "lancamentos" as const,
                         label: "Lançamentos",
                         icon: "list_alt",
-                        count: data.substitutions.length,
+                        count: fechamentoLancamentos.length,
+                      },
+                      {
+                        id: "refeicoes" as const,
+                        label: "Refeições",
+                        icon: "restaurant",
+                        count: mealRows.length,
                       },
                       {
                         id: "ferias" as const,
@@ -3746,7 +4327,21 @@ function FacilitiesPage() {
                     </button>
                   ))}
                 </div>
-                <PageSizeSelect value={fechPageSize} onChange={setFechPageSize} />
+                <div className="flex flex-wrap items-end gap-sm">
+                  <label className="block space-y-xs">
+                    <span className="text-label-md text-primary">Remuneração</span>
+                    <select
+                      value={search.pay}
+                      onChange={(e) => setPayFilter(e.target.value as PayFilter)}
+                      className="rounded-lg border border-outline-variant bg-surface px-sm py-sm text-body-md"
+                    >
+                      <option value="todos">Todos</option>
+                      <option value="com_pagamento">Com pagamento</option>
+                      <option value="sem_pagamento">Trocas sem remuneração</option>
+                    </select>
+                  </label>
+                  <PageSizeSelect value={fechPageSize} onChange={setFechPageSize} />
+                </div>
               </div>
 
               {fechPanel === "pagamento" ? (
@@ -3755,7 +4350,7 @@ function FacilitiesPage() {
                     <div className="border-b border-outline-variant px-md py-sm">
                       <h4 className="text-title-md text-primary">Pagamento por substituto</h4>
                       <p className="text-label-md text-on-surface-variant">
-                        Horas, hora extra, almoço e valor a pagar de quem cobriu.
+                        Horas, HE de refeição, refeição e valor a pagar de quem cobriu.
                       </p>
                     </div>
                     <div className="space-y-sm p-md md:hidden">
@@ -3793,7 +4388,7 @@ function FacilitiesPage() {
                             </div>
                             {(row.almoco ?? 0) > 0 ? (
                               <p className="mt-sm text-label-md text-secondary">
-                                Almoço {formatMoneyBr(row.almoco ?? 0)}
+                                Refeição {formatMoneyBr(row.almoco ?? 0)}
                               </p>
                             ) : null}
                           </article>
@@ -3811,7 +4406,7 @@ function FacilitiesPage() {
                             <th className="px-md py-sm">Coberturas</th>
                             <th className="px-md py-sm">Horas</th>
                             <th className="px-md py-sm">HE</th>
-                            <th className="px-md py-sm">Almoço</th>
+                            <th className="px-md py-sm">Refeição</th>
                             <th className="px-md py-sm">Pagamento</th>
                           </tr>
                         </thead>
@@ -3915,7 +4510,7 @@ function FacilitiesPage() {
                       <div className="border-b border-outline-variant px-md py-sm">
                         <h4 className="text-title-md text-primary">Por posto</h4>
                         <p className="text-label-md text-on-surface-variant">
-                          Horas, pagamento, desconto e almoço por posto.
+                          Horas, pagamento, desconto e refeição por posto.
                         </p>
                       </div>
                       <div className="space-y-sm p-md md:hidden">
@@ -3954,7 +4549,7 @@ function FacilitiesPage() {
                               <th className="px-md py-sm">HE</th>
                               <th className="px-md py-sm">Pagamento</th>
                               <th className="px-md py-sm">Desconto</th>
-                              <th className="px-md py-sm">Almoço</th>
+                              <th className="px-md py-sm">Refeição</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -4061,7 +4656,12 @@ function FacilitiesPage() {
                       pagedFechLancamentos.items.map((row) => (
                         <article
                           key={row.id}
-                          className="rounded-xl border border-outline-variant bg-surface p-md"
+                          className={cn(
+                            "rounded-xl border bg-surface p-md",
+                            isAtestadoPendente(row)
+                              ? "border-red-400 bg-red-50"
+                              : "border-outline-variant",
+                          )}
                         >
                           <div className="flex items-start justify-between gap-sm">
                             <div>
@@ -4079,6 +4679,11 @@ function FacilitiesPage() {
                                   ? ` · HE ${formatHours(row.horasExtra)}${row.periodoExtraLabel ? ` (${row.periodoExtraLabel})` : ""}`
                                   : ""}
                               </p>
+                              {isAtestadoPendente(row) ? (
+                                <div className="mt-xs">
+                                  <AtestadoPendenteBadge />
+                                </div>
+                              ) : null}
                             </div>
                             <div className="text-right">
                               <span
@@ -4105,7 +4710,7 @@ function FacilitiesPage() {
                             <p>
                               Tarifa {formatMoneyBr(row.tarifaHora)}/h
                               {row.horasExtra > 0
-                                ? ` · Extra ${formatMoneyBr(row.tarifaExtra)}/h`
+                                ? ` · HE refeição ${formatMoneyBr(row.tarifaExtra)}/h`
                                 : ""}
                               {row.aplicaDesconto
                                 ? ` · Desc. ${formatMoneyBr(row.tarifaDesconto)}/h`
@@ -4117,8 +4722,11 @@ function FacilitiesPage() {
                             </p>
                             {row.createdByName ? <p>Registrado por: {row.createdByName}</p> : null}
                           </div>
-                          {almocoLabel(row) ? (
-                            <p className="mt-sm text-label-md text-secondary">{almocoLabel(row)}</p>
+                          {heRefeicaoLabel(row) ? (
+                            <p className="mt-sm text-label-md text-secondary">{heRefeicaoLabel(row)}</p>
+                          ) : null}
+                          {refeicaoLabel(row) ? (
+                            <p className="mt-sm text-label-md text-secondary">{refeicaoLabel(row)}</p>
                           ) : null}
                           <div className="mt-sm flex flex-wrap gap-sm">
                             {row.hasAtestado ? (
@@ -4173,7 +4781,7 @@ function FacilitiesPage() {
                           <th className="px-md py-sm">Pagamento</th>
                           <th className="px-md py-sm">Desc.?</th>
                           <th className="px-md py-sm">Desconto</th>
-                          <th className="px-md py-sm">Almoço</th>
+                          <th className="px-md py-sm">Refeição</th>
                           <th className="px-md py-sm">Por</th>
                           <th className="px-md py-sm">Anexos</th>
                         </tr>
@@ -4190,7 +4798,13 @@ function FacilitiesPage() {
                           </tr>
                         ) : (
                           pagedFechLancamentos.items.map((row) => (
-                            <tr key={row.id} className="border-t border-outline-variant/60">
+                            <tr
+                              key={row.id}
+                              className={cn(
+                                "border-t border-outline-variant/60",
+                                isAtestadoPendente(row) && "bg-red-50",
+                              )}
+                            >
                               <td className="whitespace-nowrap px-md py-sm">
                                 {formatDateBr(row.data)}
                               </td>
@@ -4214,7 +4828,20 @@ function FacilitiesPage() {
                                   {row.substitutoEmpresa} · {row.substitutoEscala}
                                 </div>
                               </td>
-                              <td className="px-md py-sm">{row.motivoLabel}</td>
+                              <td className="px-md py-sm">
+                                <div
+                                  className={cn(
+                                    isAtestadoPendente(row) && "font-semibold text-red-700",
+                                  )}
+                                >
+                                  {row.motivoLabel}
+                                </div>
+                                {isAtestadoPendente(row) ? (
+                                  <div className="mt-xs">
+                                    <AtestadoPendenteBadge />
+                                  </div>
+                                ) : null}
+                              </td>
                               <td className="px-md py-sm">{row.periodoLabel}</td>
                               <td className="px-md py-sm">
                                 <span
@@ -4263,7 +4890,7 @@ function FacilitiesPage() {
                                 {formatMoneyBr(row.valorDesconto ?? 0)}
                               </td>
                               <td className="px-md py-sm text-secondary">
-                                {almocoLabel(row) ?? "—"}
+                                {refeicaoLabel(row) ?? "—"}
                               </td>
                               <td className="px-md py-sm text-on-surface-variant">
                                 {row.createdByName ?? "—"}
@@ -4319,6 +4946,106 @@ function FacilitiesPage() {
                     pageSize={fechPageSize}
                     onPageChange={setFechLancPage}
                   />
+                </div>
+              ) : null}
+
+              {fechPanel === "refeicoes" ? (
+                <div className="space-y-md">
+                  <div className="overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest">
+                    <div className="border-b border-outline-variant px-md py-sm">
+                      <h4 className="text-title-md text-primary">Refeições avulsas</h4>
+                      <p className="text-label-md text-on-surface-variant">
+                        {mealRows.length} lançamento{mealRows.length === 1 ? "" : "s"} · total{" "}
+                        {formatMoneyBr(mealTotal)}
+                      </p>
+                    </div>
+                    <div className="space-y-sm p-md md:hidden">
+                      {pagedFechMeals.totalItems === 0 ? (
+                        <p className="py-lg text-center text-body-md text-on-surface-variant">
+                          Nenhuma refeição avulsa neste mês.
+                        </p>
+                      ) : (
+                        pagedFechMeals.items.map((row) => (
+                          <article
+                            key={row.id}
+                            className="rounded-xl border border-outline-variant bg-surface p-md"
+                          >
+                            <p className="text-label-md text-on-surface-variant">
+                              {formatDateBr(row.data)} · {row.postoNome}
+                            </p>
+                            <p className="mt-xs font-medium text-primary">{row.substitutoNome}</p>
+                            <p className="mt-xs text-label-md text-on-surface-variant">
+                              {row.substitutoEmpresa}
+                            </p>
+                            <p className="mt-xs font-semibold text-secondary">
+                              {formatMoneyBr(Number(row.valorAlmoco) || 0)}
+                            </p>
+                            {row.observacao ? (
+                              <p className="mt-xs text-body-md text-on-surface-variant">
+                                {row.observacao}
+                              </p>
+                            ) : null}
+                          </article>
+                        ))
+                      )}
+                    </div>
+                    <div className="hidden overflow-x-auto md:block">
+                      <table className="min-w-full text-left text-body-md">
+                        <thead className="bg-primary text-label-md font-semibold uppercase tracking-wide text-on-primary">
+                          <tr>
+                            <th className="px-md py-sm">Data</th>
+                            <th className="px-md py-sm">Colaborador</th>
+                            <th className="px-md py-sm">Empresa</th>
+                            <th className="px-md py-sm">Posto</th>
+                            <th className="px-md py-sm">Valor</th>
+                            <th className="px-md py-sm">Obs.</th>
+                            <th className="px-md py-sm">Por</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {pagedFechMeals.totalItems === 0 ? (
+                            <tr>
+                              <td
+                                colSpan={7}
+                                className="px-md py-xl text-center text-on-surface-variant"
+                              >
+                                Nenhuma refeição avulsa neste mês.
+                              </td>
+                            </tr>
+                          ) : (
+                            pagedFechMeals.items.map((row) => (
+                              <tr key={row.id} className="border-t border-outline-variant/60">
+                                <td className="whitespace-nowrap px-md py-sm">
+                                  {formatDateBr(row.data)}
+                                </td>
+                                <td className="px-md py-sm font-medium text-primary">
+                                  {row.substitutoNome}
+                                </td>
+                                <td className="px-md py-sm">{row.substitutoEmpresa}</td>
+                                <td className="px-md py-sm">{row.postoNome}</td>
+                                <td className="px-md py-sm font-semibold">
+                                  {formatMoneyBr(Number(row.valorAlmoco) || 0)}
+                                </td>
+                                <td className="px-md py-sm text-on-surface-variant">
+                                  {row.observacao || "—"}
+                                </td>
+                                <td className="px-md py-sm text-on-surface-variant">
+                                  {row.createdByName || "—"}
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                    <TablePager
+                      page={pagedFechMeals.page}
+                      totalPages={pagedFechMeals.totalPages}
+                      totalItems={pagedFechMeals.totalItems}
+                      pageSize={fechPageSize}
+                      onPageChange={setFechMealPage}
+                    />
+                  </div>
                 </div>
               ) : null}
 
@@ -4788,7 +5515,7 @@ function FacilitiesPage() {
                 <p>
                   <span className="text-on-surface-variant">Horas: </span>
                   {obsDialog.pagaHoras ? formatHours(obsDialog.horas) : "Sem pagamento"}
-                  {almocoLabel(obsDialog) ? ` · ${almocoLabel(obsDialog)}` : ""}
+                  {refeicaoLabel(obsDialog) ? ` · ${refeicaoLabel(obsDialog)}` : ""}
                 </p>
               </div>
               <div className="rounded-lg border border-outline-variant bg-surface-container-low px-md py-sm">
@@ -4820,7 +5547,7 @@ function FacilitiesPage() {
         <DialogContent className="max-w-[28rem]">
           <form onSubmit={(e) => void saveAlmocoEdit(e)}>
             <DialogHeader>
-              <DialogTitle>Editar almoço</DialogTitle>
+              <DialogTitle>Editar refeição</DialogTitle>
               <DialogDescription>
                 {almocoDialog
                   ? `${formatDateBr(almocoDialog.data)} · ${almocoDialog.postoNome} · ${almocoDialog.motivoLabel}`
@@ -4844,11 +5571,11 @@ function FacilitiesPage() {
                       }))
                     }
                   />
-                  <span className="text-primary">Pagará almoço?</span>
+                  <span className="text-primary">Pagará refeição?</span>
                 </label>
                 {almocoForm.pagaAlmoco ? (
                   <label className="block space-y-xs">
-                    <span className="text-label-md text-primary">Valor do almoço (R$)</span>
+                    <span className="text-label-md text-primary">Valor da refeição (R$)</span>
                     <input
                       type="number"
                       min={0.01}

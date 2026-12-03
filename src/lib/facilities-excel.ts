@@ -116,6 +116,17 @@ export type FacilitiesFechamentoExcelInput = {
     observacao: string | null;
     registradoPor: string | null;
   }>;
+  refeicoesAvulsas?: Array<{
+    data: string;
+    postoNome: string;
+    colaboradorNome: string;
+    colaboradorEmpresa: string;
+    valorAlmoco: number;
+    observacao: string | null;
+    registradoPor: string | null;
+  }>;
+  refeicoesAvulsasTotal?: number;
+  refeicoesAvulsasCount?: number;
 };
 
 function row(cells: string) {
@@ -169,8 +180,14 @@ export function buildFacilitiesFechamentoExcelXml(input: FacilitiesFechamentoExc
         cellNumber(input.pagamento ?? 0, "Money") +
         cellString("Desconto R$") +
         cellNumber(input.desconto ?? 0, "Money") +
-        cellString("Almoço") +
+        cellString("Refeição") +
         cellNumber(input.almoco ?? 0, "Money"),
+    ),
+    row(
+      cellString("Refeições avulsas") +
+        cellNumber(input.refeicoesAvulsasCount ?? 0) +
+        cellString("Total avulsas R$") +
+        cellNumber(input.refeicoesAvulsasTotal ?? 0, "Money"),
     ),
     row(
       cellString("Férias (períodos)") +
@@ -189,7 +206,7 @@ export function buildFacilitiesFechamentoExcelXml(input: FacilitiesFechamentoExc
         cellString("Coberturas", "Header") +
         cellString("Horas a pagar", "Header") +
         cellString("Hora extra", "Header") +
-        cellString("Almoço R$", "Header") +
+        cellString("Refeição R$", "Header") +
         cellString("Pagamento R$", "Header"),
     ),
     ...input.bySubstituto.map(
@@ -239,7 +256,7 @@ export function buildFacilitiesFechamentoExcelXml(input: FacilitiesFechamentoExc
         cellString("Hora extra", "Header") +
         cellString("Pagamento R$", "Header") +
         cellString("Desconto R$", "Header") +
-        cellString("Almoço R$", "Header"),
+        cellString("Refeição R$", "Header"),
     ),
     ...input.byPosto.map(
       (item) =>
@@ -377,7 +394,7 @@ export function buildFacilitiesFechamentoExcelXml(input: FacilitiesFechamentoExc
         cellString("Aplica desconto", "Header") +
         cellString("Pagamento R$", "Header") +
         cellString("Desconto R$", "Header") +
-        cellString("Almoço", "Header") +
+        cellString("Refeição", "Header") +
         cellString("Atestado", "Header") +
         cellString("Fora posto base", "Header") +
         cellString("Observação", "Header") +
@@ -476,6 +493,48 @@ export function buildFacilitiesFechamentoExcelXml(input: FacilitiesFechamentoExc
     ),
   ].join("\n");
 
+  const refeicaoRows = [
+    row(cellString(`Refeições avulsas — ${input.monthLabel}`, "Title")),
+    row(
+      cellString("Lançamentos") +
+        cellNumber(input.refeicoesAvulsasCount ?? 0) +
+        cellString("Total R$") +
+        cellNumber(input.refeicoesAvulsasTotal ?? 0, "Money"),
+    ),
+    row(""),
+    row(
+      cellString("Data", "Header") +
+        cellString("Colaborador", "Header") +
+        cellString("Empresa", "Header") +
+        cellString("Posto", "Header") +
+        cellString("Valor R$", "Header") +
+        cellString("Observação", "Header") +
+        cellString("Registrado por", "Header"),
+    ),
+    ...(input.refeicoesAvulsas ?? []).map((item) =>
+      row(
+        cellString(item.data) +
+          cellString(item.colaboradorNome) +
+          cellString(item.colaboradorEmpresa) +
+          cellString(item.postoNome) +
+          cellNumber(item.valorAlmoco, "Money") +
+          cellString(item.observacao ?? "") +
+          cellString(item.registradoPor ?? ""),
+      ),
+    ),
+    ...((input.refeicoesAvulsas ?? []).length === 0
+      ? [row(cellString("Nenhuma refeição avulsa neste mês."))]
+      : [
+          row(
+            cellString("TOTAL", "Header") +
+              cellString("") +
+              cellString("") +
+              cellString("") +
+              cellNumber(input.refeicoesAvulsasTotal ?? 0, "Money"),
+          ),
+        ]),
+  ].join("\n");
+
   return `<?xml version="1.0" encoding="UTF-8"?>
 <?mso-application progid="Excel.Sheet"?>
 <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
@@ -489,6 +548,7 @@ export function buildFacilitiesFechamentoExcelXml(input: FacilitiesFechamentoExc
   ${buildWorksheet("Descontos", ausenteRows, 6)}
   ${buildWorksheet("Por motivo", motivoRows, 6)}
   ${buildWorksheet("Lancamentos", lancRows, 24)}
+  ${buildWorksheet("Refeicoes avulsas", refeicaoRows, 7)}
   ${buildWorksheet("Ferias", feriasRows, 9)}
 </Workbook>`;
 }

@@ -15,12 +15,14 @@ import {
   facilitiesMotivoLabel,
   facilitiesMotivoPagaHoras,
   facilitiesPeriodoLabel,
+  horasFromIntervaloRefeicao,
   monthRange,
   pickHourRate,
   type FacilitiesEmpresaId,
   type FacilitiesEscalaId,
   type FacilitiesFuncaoId,
   type FacilitiesHourRate,
+  type FacilitiesIntervaloRefeicao,
   type FacilitiesMotivoId,
   type FacilitiesPeriodoId,
 } from "@/lib/facilities-domain";
@@ -76,17 +78,21 @@ export type FacilitiesSubstitution = {
   periodoExtra: FacilitiesPeriodoId | null;
   periodoExtraLabel: string | null;
   aplicaDesconto: boolean;
+  horasDesconto: number;
   tarifaHora: number;
   tarifaExtra: number;
   tarifaDesconto: number;
   valorPagamento: number;
   valorDesconto: number;
+  /** Motivo atestado sem arquivo anexado. */
+  atestadoPendente: boolean;
   atestadoNome: string | null;
   atestadoMime: string | null;
   hasAtestado: boolean;
   observacao: string | null;
   pagaAlmoco: boolean;
   valorAlmoco: number;
+  intervaloRefeicao: FacilitiesIntervaloRefeicao | null;
   foraDoPostoBase: boolean;
   pagaHoras: boolean;
   createdBy: number | null;
@@ -119,6 +125,26 @@ export type FacilitiesVacation = {
 function toNumber(value: unknown) {
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
+}
+
+function mapIntervaloRefeicao(value: unknown): FacilitiesIntervaloRefeicao | null {
+  if (value == null || String(value).trim() === "") return null;
+  const n = Number(value);
+  if (n === 1) return "1";
+  if (n === 0.5) return "0.5";
+  return null;
+}
+
+function emptyHourRate(funcao: FacilitiesFuncaoId): FacilitiesHourRate {
+  return {
+    funcao,
+    valorDiurna: 0,
+    valorNoturna: 0,
+    valorHeRefeicaoDiurna: 0,
+    valorHeRefeicaoNoturna: 0,
+    valorDescontoDiurna: 0,
+    valorDescontoNoturna: 0,
+  };
 }
 
 function toIso(value: string | Date) {
@@ -220,6 +246,7 @@ function mapSubstitution(row: Record<string, unknown>): FacilitiesSubstitution {
         ? null
         : facilitiesPeriodoLabel(String(row["periodo_extra"])),
     aplicaDesconto: Boolean(row["aplica_desconto"]),
+    horasDesconto: toNumber(row["horas_desconto"]),
     tarifaHora: toNumber(row["tarifa_hora"]),
     tarifaExtra: toNumber(row["tarifa_extra"]),
     tarifaDesconto: toNumber(row["tarifa_desconto"]),
@@ -230,9 +257,13 @@ function mapSubstitution(row: Record<string, unknown>): FacilitiesSubstitution {
     hasAtestado: Boolean(
       row["atestado_data"] != null && String(row["atestado_data"]).length > 0,
     ),
+    atestadoPendente:
+      motivo === "atestado" &&
+      !(row["atestado_data"] != null && String(row["atestado_data"]).length > 0),
     observacao: row["observacao"] == null ? null : String(row["observacao"]),
     pagaAlmoco: Boolean(row["paga_almoco"]),
     valorAlmoco: toNumber(row["valor_almoco"]),
+    intervaloRefeicao: mapIntervaloRefeicao(row["intervalo_refeicao"]),
     foraDoPostoBase: postoBaseSubstituto != null && postoBaseSubstituto !== postoId,
     pagaHoras: facilitiesMotivoPagaHoras(motivo),
     createdBy: row["created_by"] == null ? null : toNumber(row["created_by"]),
@@ -249,8 +280,9 @@ function mapHourRate(row: Record<string, unknown>): FacilitiesHourRate {
     funcao: String(row["funcao"] ?? "") as FacilitiesFuncaoId,
     valorDiurna: toNumber(row["valor_diurna"]),
     valorNoturna: toNumber(row["valor_noturna"]),
-    valorExtraDiurna: toNumber(row["valor_extra_diurna"]),
-    valorExtraNoturna: toNumber(row["valor_extra_noturna"]),
+    // Colunas históricas valor_extra_* passam a ser HE de refeição.
+    valorHeRefeicaoDiurna: toNumber(row["valor_extra_diurna"]),
+    valorHeRefeicaoNoturna: toNumber(row["valor_extra_noturna"]),
     valorDescontoDiurna: toNumber(row["valor_desconto_diurna"]),
     valorDescontoNoturna: toNumber(row["valor_desconto_noturna"]),
   };
@@ -262,20 +294,7 @@ export async function listFacilitiesHourRates(): Promise<FacilitiesHourRate[]> {
     select * from facilities_hour_rates order by funcao asc
   `) as Array<Record<string, unknown>>;
   const byFuncao = new Map(rows.map((r) => [String(r["funcao"]), mapHourRate(r)]));
-  return FACILITIES_FUNCOES.map((f) => {
-    const existing = byFuncao.get(f.id);
-    return (
-      existing ?? {
-        funcao: f.id,
-        valorDiurna: 0,
-        valorNoturna: 0,
-        valorExtraDiurna: 0,
-        valorExtraNoturna: 0,
-        valorDescontoDiurna: 0,
-        valorDescontoNoturna: 0,
-      }
-    );
-  });
+  return FACILITIES_FUNCOES.map((f) => byFuncao.get(f.id) ?? emptyHourRate(f.id));
 }
 
 export async function upsertFacilitiesHourRates(rates: FacilitiesHourRate[]) {
@@ -289,8 +308,8 @@ export async function upsertFacilitiesHourRates(rates: FacilitiesHourRate[]) {
         ${rate.funcao},
         ${Math.max(0, rate.valorDiurna)},
         ${Math.max(0, rate.valorNoturna)},
-        ${Math.max(0, rate.valorExtraDiurna)},
-        ${Math.max(0, rate.valorExtraNoturna)},
+        ${Math.max(0, rate.valorHeRefeicaoDiurna)},
+        ${Math.max(0, rate.valorHeRefeicaoNoturna)},
         ${Math.max(0, rate.valorDescontoDiurna)},
         ${Math.max(0, rate.valorDescontoNoturna)},
         now()
@@ -568,6 +587,65 @@ export async function listFacilitiesSubstitutions(input: {
   return rows.map(mapSubstitution);
 }
 
+async function assertCollaboratorsFreeOnDate(input: {
+  data: string;
+  ausenteId: number | null;
+  substitutoId: number;
+  excludeId?: number | null;
+}) {
+  const db = await getDb();
+  const excludeId =
+    input.excludeId != null && Number.isFinite(input.excludeId) && input.excludeId > 0
+      ? Number(input.excludeId)
+      : null;
+  const personIds = [...new Set([input.substitutoId, input.ausenteId].filter(
+    (id): id is number => id != null && Number.isFinite(id) && id > 0,
+  ))];
+  if (personIds.length === 0) return;
+
+  const conflicts = (await db`
+    select
+      s.id,
+      s.motivo,
+      s.ausente_id,
+      s.substituto_id,
+      a.nome as ausente_nome,
+      sub.nome as substituto_nome
+    from facilities_substitutions s
+    left join facilities_collaborators a on a.id = s.ausente_id
+    join facilities_collaborators sub on sub.id = s.substituto_id
+    where s.data = ${input.data}::date
+      and (${excludeId}::int is null or s.id <> ${excludeId})
+      and s.motivo <> 'refeicao_avulsa'
+      and (
+        s.substituto_id = any(${personIds})
+        or s.ausente_id = any(${personIds})
+      )
+    order by s.id asc
+    limit 1
+  `) as Array<{
+    id: number;
+    motivo: string;
+    ausente_id: number | null;
+    substituto_id: number;
+    ausente_nome: string | null;
+    substituto_nome: string;
+  }>;
+
+  const hit = conflicts[0];
+  if (!hit) return;
+  const motivo = facilitiesMotivoLabel(String(hit.motivo));
+  const asAusente =
+    hit.ausente_id != null && personIds.includes(Number(hit.ausente_id));
+  const personNome = asAusente
+    ? String(hit.ausente_nome ?? "Colaborador")
+    : String(hit.substituto_nome ?? "Colaborador");
+  const papel = asAusente ? "ausente" : "substituto";
+  throw new Error(
+    `${personNome} já está lançado neste dia como ${papel} (${motivo}). Não é permitido outro lançamento para o mesmo colaborador na mesma data.`,
+  );
+}
+
 export async function createFacilitiesSubstitution(input: {
   data: string;
   motivo: FacilitiesMotivoId;
@@ -579,12 +657,14 @@ export async function createFacilitiesSubstitution(input: {
   horasExtra?: number;
   periodoExtra?: FacilitiesPeriodoId | null;
   aplicaDesconto?: boolean;
+  horasDesconto?: number | null;
   atestadoNome?: string | null;
   atestadoMime?: string | null;
   atestadoData?: string | null;
   observacao?: string | null;
   pagaAlmoco?: boolean;
   valorAlmoco?: number;
+  intervaloRefeicao?: FacilitiesIntervaloRefeicao | null;
   createdBy?: number | null;
 }) {
   const isExtra = input.motivo === "extra";
@@ -592,9 +672,14 @@ export async function createFacilitiesSubstitution(input: {
     input.ausenteId != null && Number.isFinite(input.ausenteId) && input.ausenteId > 0
       ? Number(input.ausenteId)
       : null;
-  if (isExtra) {
+  const isRefeicaoAvulsa = input.motivo === "refeicao_avulsa";
+  if (isExtra || isRefeicaoAvulsa) {
     if (ausenteId != null) {
-      throw new Error("Lançamento extra não usa ausente — só o colaborador setado no posto.");
+      throw new Error(
+        isRefeicaoAvulsa
+          ? "Refeição avulsa não usa ausente — informe só o colaborador e o valor."
+          : "Lançamento extra não usa ausente — só o colaborador setado no posto.",
+      );
     }
   } else {
     if (ausenteId == null) {
@@ -607,29 +692,47 @@ export async function createFacilitiesSubstitution(input: {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.data)) {
     throw new Error("Data inválida.");
   }
-  if (!Number.isFinite(input.horas) || input.horas <= 0) {
+  if (isRefeicaoAvulsa) {
+    if (Number.isFinite(input.horas) && input.horas < 0) {
+      throw new Error("Duração inválida.");
+    }
+  } else if (!Number.isFinite(input.horas) || input.horas <= 0) {
     throw new Error("Informe duração maior que zero.");
   }
   const periodo = input.periodo === "noturno" ? "noturno" : "diurno";
-  const horasExtra = Math.max(0, Number(input.horasExtra ?? 0) || 0);
+  const intervaloRefeicao = isRefeicaoAvulsa
+    ? null
+    : mapIntervaloRefeicao(input.intervaloRefeicao);
+  const horasExtra = isRefeicaoAvulsa
+    ? 0
+    : intervaloRefeicao
+      ? horasFromIntervaloRefeicao(intervaloRefeicao)
+      : Math.max(0, Number(input.horasExtra ?? 0) || 0);
   const periodoExtra =
     horasExtra > 0
       ? input.periodoExtra === "noturno"
         ? "noturno"
         : "diurno"
       : null;
-  if (input.motivo === "atestado") {
-    const data = input.atestadoData?.trim() || "";
-    if (!data) {
-      throw new Error("Anexe o atestado (PDF ou imagem) para este lançamento.");
-    }
-  }
-  const pagaAlmoco = Boolean(input.pagaAlmoco);
+  const pagaAlmoco = isRefeicaoAvulsa ? true : Boolean(input.pagaAlmoco);
   const valorAlmoco = pagaAlmoco ? Math.max(0, Number(input.valorAlmoco ?? 0)) : 0;
   if (pagaAlmoco && !(valorAlmoco > 0)) {
-    throw new Error("Informe o valor do almoço.");
+    throw new Error("Informe o valor da refeição.");
+  }
+  if (!isRefeicaoAvulsa && horasExtra > 0 && !intervaloRefeicao) {
+    throw new Error("Informe a duração da hora extra de refeição (30 min ou 1 hora).");
+  }
+  if (!isRefeicaoAvulsa && horasExtra > 0 && !periodoExtra) {
+    throw new Error("Informe o período da hora extra de refeição.");
   }
   const db = await getDb();
+  if (!isRefeicaoAvulsa) {
+    await assertCollaboratorsFreeOnDate({
+      data: input.data,
+      ausenteId,
+      substitutoId: input.substitutoId,
+    });
+  }
   const [subRow] = (await db`
     select funcao from facilities_collaborators where id = ${input.substitutoId} limit 1
   `) as Array<{ funcao: string }>;
@@ -640,34 +743,46 @@ export async function createFacilitiesSubstitution(input: {
     ausenteId != null && input.aplicaDesconto != null
       ? Boolean(input.aplicaDesconto)
       : ausenteId != null && defaultAplicaDesconto(input.motivo);
+  const horasDescontoInput = Math.max(0, Number(input.horasDesconto ?? 0) || 0);
+  if (aplicaDesconto && input.motivo === "atestado" && !(horasDescontoInput > 0)) {
+    throw new Error("Informe quantas horas serão descontadas no atestado.");
+  }
+  const horasLancamento = isRefeicaoAvulsa ? 0 : input.horas;
   const money = calcFacilitiesMoney({
     motivo: input.motivo,
-    horas: input.horas,
+    horas: horasLancamento,
     horasExtra,
     periodo,
     periodoExtra,
-    aplicaDesconto,
+    aplicaDesconto: isRefeicaoAvulsa ? false : aplicaDesconto,
     hasAusente: ausenteId != null,
     rate,
+    horasDesconto:
+      !isRefeicaoAvulsa && aplicaDesconto
+        ? horasDescontoInput > 0
+          ? horasDescontoInput
+          : horasLancamento
+        : 0,
   });
   const rows = (await db`
     insert into facilities_substitutions (
       data, motivo, posto_id, ausente_id, substituto_id, horas, periodo,
-      horas_extra, periodo_extra, aplica_desconto,
+      horas_extra, periodo_extra, aplica_desconto, horas_desconto,
       atestado_nome, atestado_mime, atestado_data,
       tarifa_hora, tarifa_extra, tarifa_desconto, valor_pagamento, valor_desconto,
-      observacao, paga_almoco, valor_almoco, created_by, created_at, updated_at
+      observacao, paga_almoco, valor_almoco, intervalo_refeicao, created_by, created_at, updated_at
     ) values (
       ${input.data}::date, ${input.motivo}, ${input.postoId}, ${ausenteId}, ${input.substitutoId},
-      ${input.horas}, ${periodo},
-      ${horasExtra}, ${periodoExtra}, ${aplicaDesconto},
+      ${horasLancamento}, ${periodo},
+      ${horasExtra}, ${periodoExtra}, ${isRefeicaoAvulsa ? false : aplicaDesconto}, ${money.horasDesconto},
       ${input.motivo === "atestado" ? input.atestadoNome?.trim() || null : null},
       ${input.motivo === "atestado" ? input.atestadoMime?.trim() || null : null},
       ${input.motivo === "atestado" ? input.atestadoData?.trim() || null : null},
       ${money.tarifaHora}, ${money.tarifaExtra}, ${money.tarifaDesconto},
       ${money.valorPagamento}, ${money.valorDesconto},
       ${input.observacao?.trim() || null},
-      ${pagaAlmoco}, ${valorAlmoco}, ${input.createdBy ?? null}, now(), now()
+      ${pagaAlmoco}, ${valorAlmoco}, ${intervaloRefeicao == null ? null : Number(intervaloRefeicao)},
+      ${input.createdBy ?? null}, now(), now()
     )
     returning id
   `) as Array<{ id: number }>;
@@ -712,6 +827,7 @@ export async function updateFacilitiesSubstitution(input: {
   horasExtra?: number;
   periodoExtra?: FacilitiesPeriodoId | null;
   aplicaDesconto?: boolean;
+  horasDesconto?: number | null;
   atestadoNome?: string | null;
   atestadoMime?: string | null;
   atestadoData?: string | null;
@@ -720,15 +836,21 @@ export async function updateFacilitiesSubstitution(input: {
   observacao?: string | null;
   pagaAlmoco?: boolean;
   valorAlmoco?: number;
+  intervaloRefeicao?: FacilitiesIntervaloRefeicao | null;
 }) {
   const isExtra = input.motivo === "extra";
   const ausenteId =
     input.ausenteId != null && Number.isFinite(input.ausenteId) && input.ausenteId > 0
       ? Number(input.ausenteId)
       : null;
-  if (isExtra) {
+  const isRefeicaoAvulsa = input.motivo === "refeicao_avulsa";
+  if (isExtra || isRefeicaoAvulsa) {
     if (ausenteId != null) {
-      throw new Error("Lançamento extra não usa ausente — só o colaborador setado no posto.");
+      throw new Error(
+        isRefeicaoAvulsa
+          ? "Refeição avulsa não usa ausente — informe só o colaborador e o valor."
+          : "Lançamento extra não usa ausente — só o colaborador setado no posto.",
+      );
     }
   } else {
     if (ausenteId == null) {
@@ -741,11 +863,22 @@ export async function updateFacilitiesSubstitution(input: {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.data)) {
     throw new Error("Data inválida.");
   }
-  if (!Number.isFinite(input.horas) || input.horas <= 0) {
+  if (isRefeicaoAvulsa) {
+    if (Number.isFinite(input.horas) && input.horas < 0) {
+      throw new Error("Duração inválida.");
+    }
+  } else if (!Number.isFinite(input.horas) || input.horas <= 0) {
     throw new Error("Informe duração maior que zero.");
   }
   const periodo = input.periodo === "noturno" ? "noturno" : "diurno";
-  const horasExtra = Math.max(0, Number(input.horasExtra ?? 0) || 0);
+  const intervaloRefeicao = isRefeicaoAvulsa
+    ? null
+    : mapIntervaloRefeicao(input.intervaloRefeicao);
+  const horasExtra = isRefeicaoAvulsa
+    ? 0
+    : intervaloRefeicao
+      ? horasFromIntervaloRefeicao(intervaloRefeicao)
+      : Math.max(0, Number(input.horasExtra ?? 0) || 0);
   const periodoExtra =
     horasExtra > 0
       ? input.periodoExtra === "noturno"
@@ -753,13 +886,16 @@ export async function updateFacilitiesSubstitution(input: {
         : "diurno"
       : null;
   const newAtestado = Boolean(input.atestadoData?.trim());
-  if (input.motivo === "atestado" && !newAtestado && !input.keepExistingAtestado) {
-    throw new Error("Anexe o atestado (PDF ou imagem) para este lançamento.");
-  }
-  const pagaAlmoco = Boolean(input.pagaAlmoco);
+  const pagaAlmoco = isRefeicaoAvulsa ? true : Boolean(input.pagaAlmoco);
   const valorAlmoco = pagaAlmoco ? Math.max(0, Number(input.valorAlmoco ?? 0)) : 0;
   if (pagaAlmoco && !(valorAlmoco > 0)) {
-    throw new Error("Informe o valor do almoço.");
+    throw new Error("Informe o valor da refeição.");
+  }
+  if (!isRefeicaoAvulsa && horasExtra > 0 && !intervaloRefeicao) {
+    throw new Error("Informe a duração da hora extra de refeição (30 min ou 1 hora).");
+  }
+  if (!isRefeicaoAvulsa && horasExtra > 0 && !periodoExtra) {
+    throw new Error("Informe o período da hora extra de refeição.");
   }
 
   const db = await getDb();
@@ -780,6 +916,15 @@ export async function updateFacilitiesSubstitution(input: {
   }>;
   if (!existing[0]) throw new Error("Lançamento não encontrado.");
 
+  if (!isRefeicaoAvulsa) {
+    await assertCollaboratorsFreeOnDate({
+      data: input.data,
+      ausenteId,
+      substitutoId: input.substitutoId,
+      excludeId: input.id,
+    });
+  }
+
   const [subRow] = (await db`
     select funcao from facilities_collaborators where id = ${input.substitutoId} limit 1
   `) as Array<{ funcao: string }>;
@@ -790,15 +935,26 @@ export async function updateFacilitiesSubstitution(input: {
     ausenteId != null && input.aplicaDesconto != null
       ? Boolean(input.aplicaDesconto)
       : ausenteId != null && defaultAplicaDesconto(input.motivo);
+  const horasDescontoInput = Math.max(0, Number(input.horasDesconto ?? 0) || 0);
+  if (aplicaDesconto && input.motivo === "atestado" && !(horasDescontoInput > 0)) {
+    throw new Error("Informe quantas horas serão descontadas no atestado.");
+  }
+  const horasLancamento = isRefeicaoAvulsa ? 0 : input.horas;
   const money = calcFacilitiesMoney({
     motivo: input.motivo,
-    horas: input.horas,
+    horas: horasLancamento,
     horasExtra,
     periodo,
     periodoExtra,
-    aplicaDesconto,
+    aplicaDesconto: isRefeicaoAvulsa ? false : aplicaDesconto,
     hasAusente: ausenteId != null,
     rate,
+    horasDesconto:
+      !isRefeicaoAvulsa && aplicaDesconto
+        ? horasDescontoInput > 0
+          ? horasDescontoInput
+          : horasLancamento
+        : 0,
   });
 
   let atestadoNome: string | null = null;
@@ -809,14 +965,12 @@ export async function updateFacilitiesSubstitution(input: {
       atestadoNome = input.atestadoNome?.trim() || null;
       atestadoMime = input.atestadoMime?.trim() || null;
       atestadoData = input.atestadoData?.trim() || null;
-    } else {
+    } else if (input.keepExistingAtestado) {
       atestadoNome = existing[0].atestado_nome;
       atestadoMime = existing[0].atestado_mime;
       atestadoData = existing[0].atestado_data;
-      if (!atestadoData) {
-        throw new Error("Anexe o atestado (PDF ou imagem) para este lançamento.");
-      }
     }
+    // Sem anexo e sem keep: fica pendente (permitido).
   }
 
   await db`
@@ -827,11 +981,12 @@ export async function updateFacilitiesSubstitution(input: {
       posto_id = ${input.postoId},
       ausente_id = ${ausenteId},
       substituto_id = ${input.substitutoId},
-      horas = ${input.horas},
+      horas = ${horasLancamento},
       periodo = ${periodo},
       horas_extra = ${horasExtra},
       periodo_extra = ${periodoExtra},
-      aplica_desconto = ${aplicaDesconto},
+      aplica_desconto = ${isRefeicaoAvulsa ? false : aplicaDesconto},
+      horas_desconto = ${money.horasDesconto},
       atestado_nome = ${atestadoNome},
       atestado_mime = ${atestadoMime},
       atestado_data = ${atestadoData},
@@ -843,6 +998,7 @@ export async function updateFacilitiesSubstitution(input: {
       observacao = ${input.observacao?.trim() || null},
       paga_almoco = ${pagaAlmoco},
       valor_almoco = ${valorAlmoco},
+      intervalo_refeicao = ${intervaloRefeicao == null ? null : Number(intervaloRefeicao)},
       updated_at = now()
     where id = ${input.id}
   `;
@@ -998,7 +1154,7 @@ export async function updateFacilitiesSubstitutionAlmoco(input: {
   const pagaAlmoco = Boolean(input.pagaAlmoco);
   const valorAlmoco = pagaAlmoco ? Math.max(0, Number(input.valorAlmoco ?? 0)) : 0;
   if (pagaAlmoco && !(valorAlmoco > 0)) {
-    throw new Error("Informe o valor do almoço.");
+    throw new Error("Informe o valor da refeição.");
   }
 
   const db = await getDb();
@@ -1016,7 +1172,7 @@ export async function updateFacilitiesSubstitutionAlmoco(input: {
 
   const dataIso = toDateOnly(row.data);
   if (dataIso < start || dataIso > end) {
-    throw new Error("Só é possível editar o almoço de lançamentos do mês atual.");
+    throw new Error("Só é possível editar a refeição de lançamentos do mês atual.");
   }
 
   await db`
@@ -1109,6 +1265,9 @@ export async function getFacilitiesMonthSummary(monthKey: string) {
       c.empresa,
       c.escala,
       count(*) filter (where s.motivo <> all(${semHoras}))::int as trocas,
+      count(*) filter (
+        where s.motivo = any(${semHoras}) and s.motivo <> 'refeicao_avulsa'
+      )::int as trocas_sem_pgto,
       count(*) filter (where s.motivo = 'troca')::int as permutas,
       coalesce(sum(case when s.motivo <> all(${semHoras}) then s.horas else 0 end), 0)::float as horas,
       coalesce(sum(case when s.motivo <> all(${semHoras}) then s.horas_extra else 0 end), 0)::float as horas_extra,
@@ -1119,11 +1278,7 @@ export async function getFacilitiesMonthSummary(monthKey: string) {
     join facilities_collaborators c on c.id = s.substituto_id
     where s.data >= ${start}::date and s.data <= ${end}::date
     group by c.id, c.nome, c.empresa, c.escala
-    having
-      count(*) filter (where s.motivo <> all(${semHoras})) > 0
-      or coalesce(sum(case when s.motivo <> all(${semHoras}) then s.horas else 0 end), 0) > 0
-      or coalesce(sum(case when s.paga_almoco then s.valor_almoco else 0 end), 0) > 0
-      or coalesce(sum(s.valor_pagamento), 0) > 0
+    having count(*) > 0
     order by horas desc, trocas desc, c.nome asc
   `) as Array<{
     id: number;
@@ -1131,6 +1286,7 @@ export async function getFacilitiesMonthSummary(monthKey: string) {
     empresa: string;
     escala: string;
     trocas: number;
+    trocas_sem_pgto: number;
     permutas: number;
     horas: number;
     horas_extra: number;
@@ -1280,6 +1436,7 @@ export async function getFacilitiesMonthSummary(monthKey: string) {
       empresa: facilitiesEmpresaLabel(row.empresa),
       escala: facilitiesEscalaLabel(row.escala),
       trocas: Number(row.trocas),
+      trocasSemPgto: Number(row.trocas_sem_pgto),
       permutas: Number(row.permutas),
       horas: Number(row.horas),
       horasExtra: Number(row.horas_extra),

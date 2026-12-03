@@ -205,9 +205,14 @@ function nfseIntegrationCode(
   nCodOS: number | null = null,
 ) {
   // Nunca gravar nfse:<nCodOS>: o PDF resolve nfse: como nIdNf e quebra o download.
-  if (nCodNFSe && nCodNFSe !== nCodOS && nCodNFSe !== nCodTitulo) return `nfse:${nCodNFSe}`;
-  if (nCodTitulo) return `titulo:${nCodTitulo}`;
+  if (nCodNFSe && nCodNFSe !== nCodOS && nCodNFSe !== nCodTitulo) {
+    return nCodTitulo ? `nfse:${nCodNFSe}:titulo:${nCodTitulo}` : `nfse:${nCodNFSe}`;
+  }
+  // Guarda a OS no integration_code para não depender de ConsultarContaReceber no envio
+  // (Omie costuma responder REDUNDANT e a nota sumia do template).
+  if (nCodOS && nCodTitulo) return `os:${nCodOS}:titulo:${nCodTitulo}`;
   if (nCodOS) return `os:${nCodOS}`;
+  if (nCodTitulo) return `titulo:${nCodTitulo}`;
   return null;
 }
 

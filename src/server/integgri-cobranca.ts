@@ -220,10 +220,11 @@ export async function notifyCobrancaViaWabaTemplate(
           clientName: doc.item.clientName,
         };
       } catch (error) {
+        const detail =
+          error instanceof Error ? error.message : `Falha ao resolver documento ${dueItemId}.`;
         return {
           ok: false as const,
-          error:
-            error instanceof Error ? error.message : `Falha ao resolver documento ${dueItemId}.`,
+          error: `#${dueItemId}: ${detail}`,
         };
       }
     }),

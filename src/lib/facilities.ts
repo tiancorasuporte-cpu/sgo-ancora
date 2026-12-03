@@ -279,24 +279,36 @@ export const createFacilitiesSubstitutionFn = createServerFn({ method: "POST" })
         postoId: z.number().int().positive(),
         ausenteId: z.number().int().positive().nullable().optional(),
         substitutoId: z.number().int().positive(),
-        horas: z.number().positive("Informe horas e minutos maiores que zero."),
+        horas: z.number().nonnegative("Informe horas e minutos válidos."),
         periodo: periodoSchema,
         horasExtra: z.number().nonnegative().optional(),
         periodoExtra: periodoSchema.nullable().optional(),
         aplicaDesconto: z.boolean().optional(),
+        horasDesconto: z.number().nonnegative().optional(),
         atestadoNome: z.string().trim().max(255).nullable().optional(),
         atestadoMime: z.string().trim().max(120).nullable().optional(),
         atestadoData: z.string().nullable().optional(),
         observacao: z.string().trim().nullable().optional(),
         pagaAlmoco: z.boolean().optional(),
         valorAlmoco: z.number().nonnegative().optional(),
+        intervaloRefeicao: z.enum(["0.5", "1"]).nullable().optional(),
       })
       .superRefine((value, ctx) => {
-        if (value.motivo === "extra") {
+        if (value.motivo !== "refeicao_avulsa" && !(value.horas > 0)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "Informe horas e minutos maiores que zero.",
+            path: ["horas"],
+          });
+        }
+        if (value.motivo === "extra" || value.motivo === "refeicao_avulsa") {
           if (value.ausenteId != null) {
             ctx.addIssue({
               code: z.ZodIssueCode.custom,
-              message: "Lançamento extra não deve informar ausente.",
+              message:
+                value.motivo === "refeicao_avulsa"
+                  ? "Refeição avulsa não deve informar ausente."
+                  : "Lançamento extra não deve informar ausente.",
               path: ["ausenteId"],
             });
           }
@@ -307,21 +319,39 @@ export const createFacilitiesSubstitutionFn = createServerFn({ method: "POST" })
             path: ["ausenteId"],
           });
         }
-        if (value.motivo === "atestado") {
-          if (!value.atestadoData?.trim()) {
+        if (value.motivo === "refeicao_avulsa") {
+          if (!(Number(value.valorAlmoco) > 0) || !value.pagaAlmoco) {
             ctx.addIssue({
               code: z.ZodIssueCode.custom,
-              message: "Anexe o atestado (PDF ou imagem).",
-              path: ["atestadoData"],
+              message: "Informe o valor da refeição avulsa.",
+              path: ["valorAlmoco"],
             });
           }
         }
-        const he = value.horasExtra ?? 0;
-        if (he > 0 && !value.periodoExtra) {
+        if (
+          value.motivo === "atestado" &&
+          value.aplicaDesconto &&
+          !(Number(value.horasDesconto) > 0)
+        ) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: "Informe o período da hora extra.",
+            message: "Informe quantas horas serão descontadas no atestado.",
+            path: ["horasDesconto"],
+          });
+        }
+        const he = value.horasExtra ?? 0;
+        if (value.motivo !== "refeicao_avulsa" && he > 0 && !value.periodoExtra) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "Informe o período da hora extra de refeição.",
             path: ["periodoExtra"],
+          });
+        }
+        if (value.motivo !== "refeicao_avulsa" && he > 0 && !value.intervaloRefeicao) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "Informe a duração da hora extra de refeição (30 min ou 1 hora).",
+            path: ["intervaloRefeicao"],
           });
         }
       })
@@ -336,7 +366,10 @@ export const createFacilitiesSubstitutionFn = createServerFn({ method: "POST" })
         data: data.data,
         motivo: data.motivo,
         postoId: data.postoId,
-        ausenteId: data.motivo === "extra" ? null : data.ausenteId ?? null,
+        ausenteId:
+          data.motivo === "extra" || data.motivo === "refeicao_avulsa"
+            ? null
+            : data.ausenteId ?? null,
         substitutoId: data.substitutoId,
         horas: data.horas,
         periodo: data.periodo,
@@ -345,12 +378,14 @@ export const createFacilitiesSubstitutionFn = createServerFn({ method: "POST" })
         ...(data.aplicaDesconto === undefined
           ? {}
           : { aplicaDesconto: data.aplicaDesconto }),
+        horasDesconto: data.horasDesconto ?? 0,
         atestadoNome: data.atestadoNome ?? null,
         atestadoMime: data.atestadoMime ?? null,
         atestadoData: data.atestadoData ?? null,
         observacao: data.observacao ?? null,
         pagaAlmoco: data.pagaAlmoco ?? false,
         valorAlmoco: data.valorAlmoco ?? 0,
+        intervaloRefeicao: data.intervaloRefeicao ?? null,
         createdBy: user.id,
       });
       return { ok: true as const, substitution };
@@ -372,8 +407,8 @@ export const saveFacilitiesHourRatesFn = createServerFn({ method: "POST" })
               funcao: funcaoSchema,
               valorDiurna: z.number().nonnegative(),
               valorNoturna: z.number().nonnegative(),
-              valorExtraDiurna: z.number().nonnegative(),
-              valorExtraNoturna: z.number().nonnegative(),
+              valorHeRefeicaoDiurna: z.number().nonnegative(),
+              valorHeRefeicaoNoturna: z.number().nonnegative(),
               valorDescontoDiurna: z.number().nonnegative(),
               valorDescontoNoturna: z.number().nonnegative(),
             }),
@@ -532,7 +567,7 @@ export const updateFacilitiesSubstitutionAlmocoFn = createServerFn({ method: "PO
     } catch (error) {
       return {
         ok: false as const,
-        error: error instanceof Error ? error.message : "Falha ao atualizar almoço.",
+        error: error instanceof Error ? error.message : "Falha ao atualizar refeição.",
       };
     }
   });
@@ -547,11 +582,12 @@ export const updateFacilitiesSubstitutionFn = createServerFn({ method: "POST" })
         postoId: z.number().int().positive(),
         ausenteId: z.number().int().positive().nullable().optional(),
         substitutoId: z.number().int().positive(),
-        horas: z.number().positive("Informe horas e minutos maiores que zero."),
+        horas: z.number().nonnegative("Informe horas e minutos válidos."),
         periodo: periodoSchema,
         horasExtra: z.number().nonnegative().optional(),
         periodoExtra: periodoSchema.nullable().optional(),
         aplicaDesconto: z.boolean().optional(),
+        horasDesconto: z.number().nonnegative().optional(),
         atestadoNome: z.string().trim().max(255).nullable().optional(),
         atestadoMime: z.string().trim().max(120).nullable().optional(),
         atestadoData: z.string().nullable().optional(),
@@ -559,13 +595,24 @@ export const updateFacilitiesSubstitutionFn = createServerFn({ method: "POST" })
         observacao: z.string().trim().nullable().optional(),
         pagaAlmoco: z.boolean().optional(),
         valorAlmoco: z.number().nonnegative().optional(),
+        intervaloRefeicao: z.enum(["0.5", "1"]).nullable().optional(),
       })
       .superRefine((value, ctx) => {
-        if (value.motivo === "extra") {
+        if (value.motivo !== "refeicao_avulsa" && !(value.horas > 0)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "Informe horas e minutos maiores que zero.",
+            path: ["horas"],
+          });
+        }
+        if (value.motivo === "extra" || value.motivo === "refeicao_avulsa") {
           if (value.ausenteId != null) {
             ctx.addIssue({
               code: z.ZodIssueCode.custom,
-              message: "Lançamento extra não deve informar ausente.",
+              message:
+                value.motivo === "refeicao_avulsa"
+                  ? "Refeição avulsa não deve informar ausente."
+                  : "Lançamento extra não deve informar ausente.",
               path: ["ausenteId"],
             });
           }
@@ -576,21 +623,39 @@ export const updateFacilitiesSubstitutionFn = createServerFn({ method: "POST" })
             path: ["ausenteId"],
           });
         }
-        if (value.motivo === "atestado") {
-          if (!value.atestadoData?.trim() && !value.keepExistingAtestado) {
+        if (value.motivo === "refeicao_avulsa") {
+          if (!(Number(value.valorAlmoco) > 0) || !value.pagaAlmoco) {
             ctx.addIssue({
               code: z.ZodIssueCode.custom,
-              message: "Anexe o atestado (PDF ou imagem).",
-              path: ["atestadoData"],
+              message: "Informe o valor da refeição avulsa.",
+              path: ["valorAlmoco"],
             });
           }
         }
-        const he = value.horasExtra ?? 0;
-        if (he > 0 && !value.periodoExtra) {
+        if (
+          value.motivo === "atestado" &&
+          value.aplicaDesconto &&
+          !(Number(value.horasDesconto) > 0)
+        ) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: "Informe o período da hora extra.",
+            message: "Informe quantas horas serão descontadas no atestado.",
+            path: ["horasDesconto"],
+          });
+        }
+        const he = value.horasExtra ?? 0;
+        if (value.motivo !== "refeicao_avulsa" && he > 0 && !value.periodoExtra) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "Informe o período da hora extra de refeição.",
             path: ["periodoExtra"],
+          });
+        }
+        if (value.motivo !== "refeicao_avulsa" && he > 0 && !value.intervaloRefeicao) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "Informe a duração da hora extra de refeição (30 min ou 1 hora).",
+            path: ["intervaloRefeicao"],
           });
         }
       })
@@ -606,7 +671,10 @@ export const updateFacilitiesSubstitutionFn = createServerFn({ method: "POST" })
         data: data.data,
         motivo: data.motivo,
         postoId: data.postoId,
-        ausenteId: data.motivo === "extra" ? null : data.ausenteId ?? null,
+        ausenteId:
+          data.motivo === "extra" || data.motivo === "refeicao_avulsa"
+            ? null
+            : data.ausenteId ?? null,
         substitutoId: data.substitutoId,
         horas: data.horas,
         periodo: data.periodo,
@@ -615,6 +683,7 @@ export const updateFacilitiesSubstitutionFn = createServerFn({ method: "POST" })
         ...(data.aplicaDesconto === undefined
           ? {}
           : { aplicaDesconto: data.aplicaDesconto }),
+        horasDesconto: data.horasDesconto ?? 0,
         atestadoNome: data.atestadoNome ?? null,
         atestadoMime: data.atestadoMime ?? null,
         atestadoData: data.atestadoData ?? null,
@@ -622,6 +691,7 @@ export const updateFacilitiesSubstitutionFn = createServerFn({ method: "POST" })
         observacao: data.observacao ?? null,
         pagaAlmoco: data.pagaAlmoco ?? false,
         valorAlmoco: data.valorAlmoco ?? 0,
+        intervaloRefeicao: data.intervaloRefeicao ?? null,
       });
       return { ok: true as const, substitution };
     } catch (error) {

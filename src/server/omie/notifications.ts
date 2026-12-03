@@ -809,10 +809,15 @@ async function sendReminderBatch(
         const sentIdSet = new Set(result?.sentDueItemIds ?? []);
         deliveredItems = group.items.filter((item) => sentIdSet.has(item.id));
         const missed = group.items.filter((item) => !sentIdSet.has(item.id));
+        const resolveErrors = (result?.resolveErrors ?? []).filter(Boolean);
         for (const item of missed) {
           skipped += 1;
+          const detail =
+            resolveErrors.find((msg) => msg.includes(`#${item.id}`) || msg.includes(String(item.id))) ??
+            resolveErrors[0] ??
+            "sem link/PDF na Omie ou falha ao montar o template";
           errors.push(
-            `${item.clientName ?? "Sem cliente"} (#${item.id}): não entrou no template (sem link ou falha no 2º envio).`,
+            `${item.clientName ?? "Sem cliente"} (#${item.id}): não entrou no template — ${detail}`,
           );
         }
         if ((result?.plannedMessages ?? 0) > (result?.messages ?? 0)) {

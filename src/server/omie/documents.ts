@@ -269,46 +269,63 @@ function pickXmlFromOmieResponse(response: Record<string, unknown>) {
   return null;
 }
 
-async function lookupNfseIdFromOrdemServico(app: OmieAppConfig, nCodOS: number) {
+async function lookupNfseMetaFromOrdemServico(app: OmieAppConfig, nCodOS: number) {
+  let nIdNf: number | null = null;
+  let pdfUrl: string | null = null;
+  let numero: string | null = null;
+
   try {
     const status = await omieCall<Record<string, unknown>>(app, "/servicos/os/", "StatusOS", { nCodOS });
-    const direct =
+    nIdNf =
       Number(status["nCodNF"] ?? status["nIdNf"] ?? status["nCodNFSe"] ?? status["nIdNF"] ?? 0) || null;
-    if (direct) return direct;
 
     const lista = status["ListaRpsNfse"] ?? status["listaRpsNfse"] ?? status["RpsNfse"];
     if (Array.isArray(lista)) {
       for (const entry of lista) {
         if (!entry || typeof entry !== "object") continue;
         const row = entry as Record<string, unknown>;
-        const id = Number(row["nCodNF"] ?? row["nIdNf"] ?? row["nCodNFSe"] ?? row["nIdNF"] ?? 0) || null;
-        if (id) return id;
+        if (!nIdNf) {
+          nIdNf =
+            Number(row["nCodNF"] ?? row["nIdNf"] ?? row["nCodNFSe"] ?? row["nIdNF"] ?? 0) || null;
+        }
+        const url = [row["cUrlNfse"], row["danfe"], row["cPdfNFSe"], row["cUrl"]]
+          .map((value) => (typeof value === "string" ? value.trim() : ""))
+          .find((value) => value.length > 0 && isHttpUrl(value));
+        if (url && !pdfUrl) pdfUrl = url;
+        const num = String(row["nNfse"] ?? row["cNumNFSe"] ?? "").replace(/\D/g, "");
+        if (num && !numero) numero = String(Number(num) || num);
       }
     }
   } catch {
     // status indisponível
   }
 
-  try {
-    const os = await omieCall<Record<string, unknown>>(app, "/servicos/os/", "ConsultarOS", { nCodOS });
-    const cab = (os["Cabecalho"] as Record<string, unknown> | undefined) ?? os;
-    const info = (os["InformacoesAdicionais"] as Record<string, unknown> | undefined) ?? {};
-    const direct =
-      Number(
-        cab["nCodNF"] ??
-          cab["nCodNFSe"] ??
-          info["nCodNF"] ??
-          info["nCodNFSe"] ??
-          os["nCodNF"] ??
-          os["nCodNFSe"] ??
-          0,
-      ) || null;
-    if (direct) return direct;
-  } catch {
-    // OS indisponível
+  if (!nIdNf) {
+    try {
+      const os = await omieCall<Record<string, unknown>>(app, "/servicos/os/", "ConsultarOS", { nCodOS });
+      const cab = (os["Cabecalho"] as Record<string, unknown> | undefined) ?? os;
+      const info = (os["InformacoesAdicionais"] as Record<string, unknown> | undefined) ?? {};
+      nIdNf =
+        Number(
+          cab["nCodNF"] ??
+            cab["nCodNFSe"] ??
+            info["nCodNF"] ??
+            info["nCodNFSe"] ??
+            os["nCodNF"] ??
+            os["nCodNFSe"] ??
+            0,
+        ) || null;
+    } catch {
+      // OS indisponível
+    }
   }
 
-  return null;
+  return { nIdNf, pdfUrl, numero };
+}
+
+async function lookupNfseIdFromOrdemServico(app: OmieAppConfig, nCodOS: number) {
+  const meta = await lookupNfseMetaFromOrdemServico(app, nCodOS);
+  return meta.nIdNf;
 }
 
 async function resolveNfeLookup(
@@ -748,10 +765,11 @@ export async function resolveNfsePdfWithStatus(
 ): Promise<DocumentPdfResult> {
   const lookup = await resolveNfseLookup(app, item);
   const nCodOS = lookup.nCodOS;
+  const osMeta = nCodOS ? await lookupNfseMetaFromOrdemServico(app, nCodOS) : null;
   // Preferir o nIdNf real; omie_code costuma ser o título e não serve em ObterNFSe.
   const nIdCandidates = [
     ...new Set(
-      [lookup.nIdNf].filter(
+      [lookup.nIdNf, osMeta?.nIdNf].filter(
         (value): value is number => value != null && Number.isFinite(value) && value > 0,
       ),
     ),
@@ -868,6 +886,21 @@ export async function resolveNfsePdfWithStatus(
     };
   }
 
+  // Último recurso: consulta pública / StatusOS (pode ser portal, não PDF binário).
+  if (osMeta?.pdfUrl && isHttpUrl(osMeta.pdfUrl)) {
+    return {
+      document: {
+        filename: `${safeFilename(item.documentNumber?.trim() || osMeta.numero || `nfse-${nCodOS}`)}.pdf`,
+        mimetype: "application/pdf",
+        url: osMeta.pdfUrl,
+      },
+      status: null,
+      link: osMeta.pdfUrl,
+      barcode: null,
+      documentNumber: item.documentNumber ?? osMeta.numero,
+    };
+  }
+
   return {
     document: null,
     status:
@@ -890,10 +923,25 @@ export async function resolveDueItemPdfWithStatus(app: OmieAppConfig, item: DueI
       documentNumber: item.documentNumber,
     });
   }
-  // Sem fallback cruzado nfe↔nfse: no 2º clique/refresh isso trocava o documento
-  // (e o /d/$token ainda gravava a URL errada em target_url).
   if (item.itemType === "nfe") {
-    return resolveNfePdfWithStatus(app, item);
+    const nfeResult = await resolveNfePdfWithStatus(app, item);
+    if (nfeResult.document?.base64 || (nfeResult.link && isHttpUrl(nfeResult.link))) {
+      return nfeResult;
+    }
+    // Título de serviço (OS) às vezes entra como NF-e sem DANFE — o PDF real está na NFS-e/OS.
+    const tituloId =
+      parseIntegrationRef(item.integrationCode, "titulo") ?? item.omieCode ?? null;
+    const titulo = tituloId ? await lookupTituloFinanceiro(app, tituloId) : null;
+    const nCodOS = Number(titulo?.["nCodOS"] ?? titulo?.["nCodigoOS"] ?? 0) || null;
+    const chave = String(titulo?.["cChaveNFe"] ?? titulo?.["chave_nfe"] ?? "").replace(/\D/g, "");
+    const nfeFromCode = parseIntegrationRef(item.integrationCode, "nfe");
+    if (nCodOS && !nfeFromCode && chave.length < 40) {
+      const nfseResult = await resolveNfsePdfWithStatus(app, item);
+      if (nfseResult.document?.base64 || (nfseResult.link && isHttpUrl(nfseResult.link))) {
+        return nfseResult;
+      }
+    }
+    return nfeResult;
   }
   if (item.itemType === "nfse") {
     return resolveNfsePdfWithStatus(app, item);

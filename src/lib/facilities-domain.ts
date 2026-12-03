@@ -55,6 +55,13 @@ export const FACILITIES_MOTIVOS = [
     hint:
       "Posto solicitou colaborador a mais no local — não é troca nem férias; quem for setado ganha as horas",
   },
+  {
+    id: "refeicao_avulsa",
+    label: "Refeição avulsa",
+    pagaHoras: false,
+    hint:
+      "Pagamento de refeição quando o posto não fornece — sem horas a pagar, só o valor da refeição",
+  },
   { id: "outro", label: "Outro", pagaHoras: true },
 ] as const;
 
@@ -103,8 +110,14 @@ export function isFacilitiesExtraMotivo(id: string) {
   return id === "extra";
 }
 
-/** Motivos do formulário de substituição (cobre ausente). Extra tem fluxo próprio. */
-export const FACILITIES_MOTIVOS_SUBSTITUICAO = FACILITIES_MOTIVOS.filter((m) => m.id !== "extra");
+export function isFacilitiesRefeicaoAvulsaMotivo(id: string) {
+  return id === "refeicao_avulsa";
+}
+
+/** Motivos do formulário de substituição (cobre ausente). Extra/refeição avulsa têm fluxo próprio. */
+export const FACILITIES_MOTIVOS_SUBSTITUICAO = FACILITIES_MOTIVOS.filter(
+  (m) => m.id !== "extra" && m.id !== "refeicao_avulsa",
+);
 
 export function defaultHoursForEscala(escalaId: string) {
   return FACILITIES_ESCALAS.find((e) => e.id === escalaId)?.defaultHours ?? 12;
@@ -135,15 +148,36 @@ export function defaultAplicaDesconto(motivoId: string) {
   return motivoId === "falta";
 }
 
+/** Duração da hora extra de refeição (meia hora ou 1 hora). */
+export type FacilitiesIntervaloRefeicao = "0.5" | "1";
+
 export type FacilitiesHourRate = {
   funcao: FacilitiesFuncaoId;
   valorDiurna: number;
   valorNoturna: number;
-  valorExtraDiurna: number;
-  valorExtraNoturna: number;
+  /** Tarifa da hora extra de refeição no período diurno (R$/h). */
+  valorHeRefeicaoDiurna: number;
+  /** Tarifa da hora extra de refeição no período noturno (R$/h). */
+  valorHeRefeicaoNoturna: number;
   valorDescontoDiurna: number;
   valorDescontoNoturna: number;
 };
+
+export function facilitiesIntervaloRefeicaoLabel(
+  intervalo: FacilitiesIntervaloRefeicao | null | undefined,
+) {
+  if (intervalo === "1") return "1 hora";
+  if (intervalo === "0.5") return "30 min";
+  return null;
+}
+
+export function horasFromIntervaloRefeicao(
+  intervalo: FacilitiesIntervaloRefeicao | null | undefined,
+) {
+  if (intervalo === "1") return 1;
+  if (intervalo === "0.5") return 0.5;
+  return 0;
+}
 
 export function pickHourRate(
   rates: FacilitiesHourRate[],
@@ -155,11 +189,11 @@ export function pickHourRate(
 export function rateForPeriodo(
   rate: FacilitiesHourRate | null,
   periodo: FacilitiesPeriodoId,
-  extra = false,
+  heRefeicao = false,
 ) {
   if (!rate) return 0;
-  if (extra) {
-    return periodo === "noturno" ? rate.valorExtraNoturna : rate.valorExtraDiurna;
+  if (heRefeicao) {
+    return periodo === "noturno" ? rate.valorHeRefeicaoNoturna : rate.valorHeRefeicaoDiurna;
   }
   return periodo === "noturno" ? rate.valorNoturna : rate.valorDiurna;
 }
@@ -176,6 +210,7 @@ export function rateForDesconto(
  * Pagamento do substituto e desconto do ausente (snapshot em R$).
  * Motivos sem horas a pagar → pagamento 0; desconto só se aplicaDesconto e há ausente.
  * Desconto usa a tarifa de desconto da função/período (não a de pagamento).
+ * `horasDesconto` (quando > 0) define a base do desconto; senão usa `horas`.
  */
 export function calcFacilitiesMoney(input: {
   motivo: string;
@@ -186,6 +221,7 @@ export function calcFacilitiesMoney(input: {
   aplicaDesconto: boolean;
   hasAusente: boolean;
   rate: FacilitiesHourRate | null;
+  horasDesconto?: number | null;
 }) {
   const pagaHoras = facilitiesMotivoPagaHoras(input.motivo);
   const tarifaHora = rateForPeriodo(input.rate, input.periodo, false);
@@ -194,22 +230,34 @@ export function calcFacilitiesMoney(input: {
   const tarifaDesconto = rateForDesconto(input.rate, input.periodo);
   const horas = Math.max(0, Number(input.horas) || 0);
   const horasExtra = Math.max(0, Number(input.horasExtra) || 0);
+  const horasDescontoRaw = Number(input.horasDesconto);
+  const horasDesconto =
+    Number.isFinite(horasDescontoRaw) && horasDescontoRaw > 0 ? horasDescontoRaw : horas;
 
   const valorPagamento = pagaHoras
     ? roundMoney(horas * tarifaHora + horasExtra * tarifaExtra)
     : 0;
   const valorDesconto =
     pagaHoras && input.hasAusente && input.aplicaDesconto
-      ? roundMoney(horas * tarifaDesconto)
+      ? roundMoney(horasDesconto * tarifaDesconto)
       : 0;
 
   return {
     tarifaHora,
     tarifaExtra,
     tarifaDesconto,
+    horasDesconto: input.aplicaDesconto ? horasDesconto : 0,
     valorPagamento,
     valorDesconto,
   };
+}
+
+/** Atestado lançado sem anexo — bloqueia fechamento até anexar. */
+export function facilitiesAtestadoPendente(row: {
+  motivo: string;
+  hasAtestado?: boolean;
+}) {
+  return row.motivo === "atestado" && !row.hasAtestado;
 }
 
 function roundMoney(n: number) {
