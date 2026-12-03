@@ -8,15 +8,16 @@
         j = w.eu,
         f = null,
         m = { q: "", setor: "", situacao: "ativos", pagina: 1, porPagina: 20 };
-      /* "Só o dele": só em Comissões e Relatórios comerciais (o vendedor vê apenas o que é dele) */
-      var PERM_PROPRIO = ["com-comissoes", "com-crm-rel"];
+      /* "Só o dele": Comissões e Relatórios comerciais (o vendedor vê apenas o que é dele).
+         Em Compras o mesmo nível vira "Só solicitação": abre e acompanha as próprias solicitações, sem mexer no resto. */
+      var PERM_PROPRIO = ["com-comissoes", "com-crm-rel", "op-compras"];
       function nivelUe(id, n) {
         if (n === "ver") return "ver";
         if (n === "proprio") return PERM_PROPRIO.indexOf(id) >= 0 ? "proprio" : "ver";
         return "usar";
       }
       function opProprio(id) {
-        return PERM_PROPRIO.indexOf(id) >= 0 ? '<option value="proprio">Só o dele</option>' : "";
+        return PERM_PROPRIO.indexOf(id) < 0 ? "" : '<option value="proprio">' + (id === "op-compras" ? "Só solicitação" : "Só o dele") + "</option>";
       }
       function C(e) {
         if (!e) return "Nunca entrou";

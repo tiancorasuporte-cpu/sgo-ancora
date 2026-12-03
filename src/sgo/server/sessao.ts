@@ -81,7 +81,11 @@ export async function appUserDoSgo(u: UsuarioSgo): Promise<AppUser> {
   const isVendedor = !!u.vendedor;
   const isComprador = !!u.comprador;
   const modulos = new Set<AppModuleId>();
-  for (const p of u.permissoes) for (const m of MODULOS_POR_PERMISSAO[p] ?? []) modulos.add(m);
+  for (const p of u.permissoes) {
+    // Compras "Só solicitação": só a tela de solicitação do SGO, sem o módulo de compras inteiro.
+    if (p === "op-compras" && u.permissoes_nivel?.[p] === "proprio") continue;
+    for (const m of MODULOS_POR_PERMISSAO[p] ?? []) modulos.add(m);
+  }
   // Flags de perfil liberam os módulos mesmo se o item de menu não estiver marcado à mão.
   if (isVendedor) {
     modulos.add("crm");
