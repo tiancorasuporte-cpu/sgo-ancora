@@ -890,6 +890,8 @@ async function historicoOs(env, url) {
   const id = String(url.searchParams.get("id") || "");
   const pagina = Math.max(1, parseInt(url.searchParams.get("pagina") || "1", 10) || 1);
   const por = Math.min(50, Math.max(10, parseInt(url.searchParams.get("por") || "20", 10) || 20));
+  const sit = String(url.searchParams.get("situacao") || "");
+  const situacao = sit === "excluidas" || sit === "todas" ? sit : "finalizadas";
   if (id) {
     if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) return json({ erro: "Identificador inválido" }, 400);
     const row = await env.DB.prepare("SELECT id, num, stage, dados, atualizado_em FROM ordens_servico WHERE id = ?").bind(id).first();
@@ -898,8 +900,26 @@ async function historicoOs(env, url) {
     try { d = JSON.parse(row.dados || "{}"); } catch { d = {}; }
     return json({ os: detalheHistorico(d, row) });
   }
-  const { results } = await env.DB.prepare("SELECT id, num, stage, dados, atualizado_em FROM ordens_servico WHERE stage >= 7 ORDER BY atualizado_em DESC LIMIT 2000").all();
   const todos = [];
+  // OS excluídas: a OS some do banco, mas a auditoria guarda o número, quem excluiu e quando
+  if (situacao !== "finalizadas") {
+    const { results: ex } = await env.DB.prepare("SELECT quando, email, doc_id, num FROM auditoria WHERE colecao = 'os' AND acao = 'OS excluída' ORDER BY quando DESC LIMIT 2000").all();
+    const nomes = new Map();
+    try {
+      const { results: us } = await env.DB.prepare("SELECT login, nome FROM usuarios").all();
+      for (const u of us || []) nomes.set(String(u.login || ""), String(u.nome || ""));
+    } catch { /* sem nome: mostra o login */ }
+    for (const a of ex || []) {
+      const dia = diaOs(a.quando);
+      if (de && dia && dia < de) continue;
+      if (ate && dia && dia > ate) continue;
+      const quem = nomes.get(String(a.email || "")) || String(a.email || "");
+      const item = { id: "exc-" + String(a.doc_id || "") + "-" + String(a.quando || ""), num: String(a.num || ""), cliente: "", cidade: "", servico: "", tecnico: "", tipo: "", sub: "", agenda: "", finDate: "", executou: "", quando: Number(a.quando) || 0, excluida: true, excluidoPor: txt(quem, 120) };
+      if (q && ![item.num, item.excluidoPor, "excluída excluida"].join(" ").toLowerCase().includes(q)) continue;
+      todos.push(item);
+    }
+  }
+  const { results } = situacao === "excluidas" ? { results: [] } : await env.DB.prepare("SELECT id, num, stage, dados, atualizado_em FROM ordens_servico WHERE stage >= 7 ORDER BY atualizado_em DESC LIMIT 2000").all();
   for (const row of results || []) {
     let d = {};
     try { d = JSON.parse(row.dados || "{}"); } catch { continue; }
@@ -913,6 +933,7 @@ async function historicoOs(env, url) {
     }
     todos.push(item);
   }
+  if (situacao === "todas") todos.sort((a, b) => (b.quando || 0) - (a.quando || 0));
   const total = todos.length;
   const totPag = Math.max(1, Math.ceil(total / por) || 1);
   const pag = Math.min(pagina, totPag);

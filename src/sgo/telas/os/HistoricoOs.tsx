@@ -13,7 +13,17 @@ type Resumo = {
   sub: string;
   agenda: string;
   quando: number;
+  /** OS excluída (vem da auditoria: só número, quem excluiu e quando) */
+  excluida?: boolean;
+  excluidoPor?: string;
 };
+
+type Situacao = "finalizadas" | "excluidas" | "todas";
+const SITUACOES: { v: Situacao; label: string }[] = [
+  { v: "finalizadas", label: "Finalizadas" },
+  { v: "excluidas", label: "Excluídas" },
+  { v: "todas", label: "Todas" },
+];
 
 type Item = { qtd: string; nome: string; st: string };
 type CheckItem = {
@@ -72,8 +82,15 @@ export function HistoricoOs() {
   const [aberta, setAberta] = useState<string | null>(null);
   const [erro, setErro] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  const [situacao, setSituacao] = useState<Situacao>("finalizadas");
 
-  async function buscar(extra?: { q?: string; de?: string; ate?: string; pagina?: number }) {
+  async function buscar(extra?: {
+    q?: string;
+    de?: string;
+    ate?: string;
+    pagina?: number;
+    situacao?: Situacao;
+  }) {
     const busca = extra?.q ?? q;
     const inicio = extra?.de ?? de;
     const fim = extra?.ate ?? ate;
@@ -86,6 +103,8 @@ export function HistoricoOs() {
     if (fim) params.set("ate", fim);
     params.set("pagina", String(pag));
     params.set("por", String(POR_PAGINA));
+    const sit = extra?.situacao ?? situacao;
+    if (sit !== "finalizadas") params.set("situacao", sit);
     try {
       const r = await apiDc(
         "GET",
@@ -184,7 +203,9 @@ export function HistoricoOs() {
         <div>
           <div className="ck-kicker">Assistência técnica</div>
           <h1>Histórico de OS</h1>
-          <p>OS finalizadas. Pesquise pelo número, cliente, cidade, técnico ou serviço.</p>
+          <p>
+            OS finalizadas e excluídas. Pesquise pelo número, cliente, cidade, técnico ou serviço.
+          </p>
         </div>
         <a className="btn-ghost" href="/assistencia/os">
           Voltar ao quadro
@@ -227,6 +248,24 @@ export function HistoricoOs() {
           {ocupado ? "Buscando…" : "Buscar"}
         </button>
         <div className="hist-atalhos">
+          <div className="hist-sit" role="group" aria-label="Situação da OS">
+            {SITUACOES.map((s) => (
+              <button
+                key={s.v}
+                type="button"
+                className={situacao === s.v ? "hist-sit-on" : ""}
+                aria-pressed={situacao === s.v}
+                onClick={() => {
+                  setSituacao(s.v);
+                  setPagina(1);
+                  fechar();
+                  void buscar({ pagina: 1, situacao: s.v });
+                }}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
           <button type="button" onClick={() => periodo(7)}>
             7 dias
           </button>
@@ -246,29 +285,51 @@ export function HistoricoOs() {
 
       <section className="ck-card">
         <h2>
-          {total === 0
-            ? "Nenhuma OS finalizada"
-            : total === 1
-              ? "1 OS finalizada"
-              : total + " OS finalizadas"}
+          {(() => {
+            const nome =
+              situacao === "excluidas"
+                ? ["excluída", "excluídas"]
+                : situacao === "todas"
+                  ? ["", ""]
+                  : ["finalizada", "finalizadas"];
+            if (total === 0) return situacao === "todas" ? "Nenhuma OS" : "Nenhuma OS " + nome[0];
+            return total === 1 ? ("1 OS " + nome[0]).trim() : (total + " OS " + nome[1]).trim();
+          })()}
         </h2>
+        {situacao !== "finalizadas" ? (
+          <p className="os-mute hist-nota">
+            A OS excluída sai do sistema; fica registrado só o número, quem excluiu e quando.
+          </p>
+        ) : null}
         <div className="hist-lista">
-          {itens.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={aberta === item.id ? "hist-linha hist-linha-on" : "hist-linha"}
-              onClick={() => void abrir(item.id)}
-            >
-              <strong>OS {item.num}</strong>
-              <span>{item.cliente}</span>
-              <span className="os-mute">
-                {[item.cidade, TIPOS[item.tipo] || item.tipo].filter(Boolean).join(" · ")}
-              </span>
-              <span className="os-mute">{item.tecnico || "—"}</span>
-              <span className="os-mute">{quando(item.quando)}</span>
-            </button>
-          ))}
+          {itens.map((item) =>
+            item.excluida ? (
+              <div key={item.id} className="hist-linha hist-linha-exc">
+                <strong>OS {item.num || "—"}</strong>
+                <span>
+                  <span className="hist-tag-exc">Excluída</span>
+                </span>
+                <span className="os-mute">Excluída por {item.excluidoPor || "—"}</span>
+                <span className="os-mute">—</span>
+                <span className="os-mute">{quando(item.quando)}</span>
+              </div>
+            ) : (
+              <button
+                key={item.id}
+                type="button"
+                className={aberta === item.id ? "hist-linha hist-linha-on" : "hist-linha"}
+                onClick={() => void abrir(item.id)}
+              >
+                <strong>OS {item.num}</strong>
+                <span>{item.cliente}</span>
+                <span className="os-mute">
+                  {[item.cidade, TIPOS[item.tipo] || item.tipo].filter(Boolean).join(" · ")}
+                </span>
+                <span className="os-mute">{item.tecnico || "—"}</span>
+                <span className="os-mute">{quando(item.quando)}</span>
+              </button>
+            ),
+          )}
         </div>
         {total > 0 ? (
           <div className="hist-pag">

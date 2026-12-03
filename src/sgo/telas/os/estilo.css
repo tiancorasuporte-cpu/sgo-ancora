@@ -313,3 +313,11 @@
 .tela-os .os-anexo-rm{box-sizing:border-box;cursor:pointer;position:absolute;top:-8px;right:-8px;width:24px;height:24px;padding:0;border:2px solid #FFD200;border-radius:50%;background:#141414;color:#FFD200;font:700 16px/20px Inter,sans-serif;text-align:center;z-index:5;box-shadow:0 1px 4px rgba(0,0,0,.25);appearance:none;-webkit-appearance:none}
 .tela-os .os-anexo-rm:hover{background:#000}
 .tela-os .os-anexo-rm:focus-visible{outline:2px solid #FFD200;outline-offset:1px}
+
+/* Histórico de OS · finalizadas / excluídas */
+.tela-os .hist-sit{display:inline-flex;gap:2px;padding:3px;border-radius:9px;background:#E9E9E4;margin-right:6px}
+.tela-os .hist-atalhos .hist-sit button{border:0;background:transparent;min-height:28px}
+.tela-os .hist-atalhos .hist-sit button.hist-sit-on{background:#141414;color:#FFD200}
+.tela-os .hist-nota{margin:-4px 0 10px;font-size:12.5px}
+.tela-os .hist-linha-exc{cursor:default;background:#FBF6F5;border-color:#EBD3D0}
+.tela-os .hist-tag-exc{display:inline-block;font:700 11px Inter,sans-serif;letter-spacing:.3px;text-transform:uppercase;padding:3px 8px;border-radius:5px;background:#FDE2E1;color:#8E1B1B}
