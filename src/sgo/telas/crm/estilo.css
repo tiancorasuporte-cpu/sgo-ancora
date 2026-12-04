@@ -14,3 +14,7 @@
 .chips.frases .chip{font-size:12.5px;padding:4px 10px}
 .chips.frases .chip:hover{border-color:var(--ink)}
 .chips.frases .chip:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+
+/* Excluir oportunidade (administrador) */
+.op-exc{color:#B3261E;border-color:#E3B5B1}
+.op-exc:hover{background:#FDE2E1}

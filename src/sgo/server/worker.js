@@ -823,6 +823,7 @@ async function salvarDoc(env, request, col, id, email, usuario) {
     env.DB.prepare("INSERT INTO auditoria (quando, email, colecao, doc_id, num, acao) VALUES (?,?,?,?,?,?)").bind(agora, email, col, id, dados.num, acao)
   ]);
   if (!r[0].meta.changes) return json({ erro: "conflito" }, 409);
+  if (col === "os" && Number(dados.stage) >= 7) { try { await crmLiberarDaOS(env, dados, email); } catch (e) {} }
   if (col === "os") { try { await crmDaOS(env, dados, email); } catch (e) {} try { await cmpSyncDaOS(env, dados, email); } catch (e) {} try { await estReconciliarOS(env, dados, email); } catch (e) {} if (avisoPush) { try { await avisarTecnicoPush(env, avisoPush, dados); } catch (e) {} } }
   return json({ id, versao: atual.versao + 1, dados });
 }
@@ -985,15 +986,144 @@ async function rotaDocs(request, env, url, usuario) {
 
 async function excluirOsDoc(env, id, email) {
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) return json({ erro: "Identificador inválido" }, 400);
-  const row = await env.DB.prepare("SELECT num, stage FROM ordens_servico WHERE id = ?").bind(id).first();
+  const row = await env.DB.prepare("SELECT num, stage, dados FROM ordens_servico WHERE id = ?").bind(id).first();
   if (!row) return json({ erro: "OS não encontrada." }, 404);
   if (Number(row.stage) >= 7) return json({ erro: "OS finalizada não pode ser excluída." }, 409);
   const agora = Date.now();
-  await env.DB.batch([
+  let d = {};
+  try { d = JSON.parse(row.dados || "{}"); } catch { d = {}; }
+  const ops = [
     env.DB.prepare("DELETE FROM ordens_servico WHERE id = ?").bind(id),
     env.DB.prepare("INSERT INTO auditoria (quando, email, colecao, doc_id, num, acao) VALUES (?,?,?,?,?,?)").bind(agora, email, "os", id, row.num, "OS excluída")
-  ]);
+  ];
+  try { ops.push(...(await crmDesfazerVendaDaOS(env, id, row.num, d, email, agora))); } catch (e) { /* a OS é excluída mesmo assim */ }
+  await env.DB.batch(ops);
   return json({ ok: true });
+}
+/* Excluir oportunidade (só administrador): apaga a oportunidade e as comissões dela.
+ * O orçamento e o lead ligados continuam existindo, só perdem o vínculo; a OS (se houver) não é mexida. */
+async function crmExcluir(env, id, u) {
+  if (!/^[A-Za-z0-9_-]{2,60}$/.test(String(id))) return json({ erro: "Identificador inválido" }, 400);
+  const atual = await env.DB.prepare("SELECT cod, dados FROM crm_oportunidades WHERE id = ?").bind(id).first();
+  if (!atual) return json({ erro: "Oportunidade não encontrada." }, 404);
+  let d = {};
+  try { d = JSON.parse(atual.dados || "{}"); } catch { d = {}; }
+  const agora = Date.now();
+  const osTxt = d.osInstalacao && d.osInstalacao.num ? " · a OS " + d.osInstalacao.num + " continua no Quadro de OS" : "";
+  const ops = [
+    env.DB.prepare("DELETE FROM crm_comissoes WHERE op_id = ?").bind(id),
+    env.DB.prepare("UPDATE orcamentos SET op_id = NULL, versao = versao + 1, atualizado_em = ?, atualizado_por = ? WHERE op_id = ?").bind(agora, u.login, id),
+    env.DB.prepare("DELETE FROM crm_oportunidades WHERE id = ?").bind(id),
+    env.DB.prepare("INSERT INTO auditoria (quando, email, colecao, doc_id, num, acao) VALUES (?,?,?,?,?,?)").bind(agora, u.login, "crm", id, atual.cod, ("Oportunidade excluída" + (d.cliente ? " (" + String(d.cliente).slice(0, 80) + ")" : "") + " · comissões removidas" + osTxt).slice(0, 300))
+  ];
+  try { await env.DB.prepare("SELECT 1 FROM leads LIMIT 1").first(); ops.splice(2, 0, env.DB.prepare("UPDATE leads SET op_id = NULL WHERE op_id = ?").bind(id)); } catch (e) { /* sem tabela de leads */ }
+  await env.DB.batch(ops);
+  return json({ ok: true });
+}
+/* Comissão só entra quando a OS principal da venda é finalizada (mês da finalização).
+ * op.comLib = { data: "AAAA-MM-DD", os: "00012" } marca a liberação; crm_comissoes recebe as linhas nessa hora. */
+function crmLiberarOps(env, opId, op, dataIso, osNum, quem, agora) {
+  op.comLib = { data: dataIso, os: String(osNum || "") };
+  if (!Array.isArray(op.hist)) op.hist = [];
+  op.hist.push({ data: crmHoje(), tipo: "sis", autor: "Sistema", texto: "Comissão liberada: OS " + osNum + " finalizada em " + dataIso.split("-").reverse().join("/") + (quem ? " por " + quem : "") + "." });
+  const c = crmCalcComissao(op, op.comRegras || CRM_REGRAS_PADRAO_SEGURO());
+  const ops = [env.DB.prepare("DELETE FROM crm_comissoes WHERE op_id = ?").bind(opId)];
+  for (const p of c.pessoas) ops.push(env.DB.prepare("INSERT OR REPLACE INTO crm_comissoes (op_id, pessoa, papel, base, venda, equipe, total, regras, fechado_em, criado_em) VALUES (?,?,?,?,?,?,?,?,?,?)")
+    .bind(opId, p.nome || "", p.papel, c.base, p.venda, p.equipe, p.total, JSON.stringify({ regras: op.comRegras, recorrente: c.rec, contrato: c.contrato, unica: c.unica, parcelas: c.parcelas, inicio: c.inicio, implVenda: p.implVenda, implEquipe: p.implEquipe }), dataIso, agora));
+  return ops;
+}
+function CRM_REGRAS_PADRAO_SEGURO() {
+  return { execucao: { venda: 0, equipe: 0 }, recorrente: { implantacao: false, inicio: 0 }, contratos: CRM_CONTRATOS_PADRAO, pesos: { auxiliar: 0, apoio: 0 } };
+}
+async function crmLiberarDaOS(env, os, email) {
+  const opId = os && os.crm && os.crm.id ? String(os.crm.id) : "";
+  if (!opId) return;
+  const atual = await env.DB.prepare("SELECT versao, dados FROM crm_oportunidades WHERE id = ?").bind(opId).first();
+  if (!atual) return;
+  const op = JSON.parse(atual.dados || "{}");
+  if (!(op.res && op.res.st === "ganho") || op.comLib || !op.osInstalacao || String(op.osInstalacao.id || "") !== String(os.id)) return;
+  let quem = String(email || "");
+  try { const u = await env.DB.prepare("SELECT nome FROM usuarios WHERE login = ?").bind(quem).first(); if (u && u.nome) quem = String(u.nome); } catch (e) {}
+  const agora = Date.now();
+  const ops = crmLiberarOps(env, opId, op, /^\d{4}-\d{2}-\d{2}$/.test(String(os.finDate || "")) ? String(os.finDate) : isoDia(agora), os.num, quem, agora);
+  ops.unshift(env.DB.prepare("UPDATE crm_oportunidades SET dados = ?, versao = versao + 1, atualizado_em = ?, atualizado_por = ? WHERE id = ? AND versao = ?").bind(JSON.stringify(op), agora, String(email || ""), opId, atual.versao));
+  await env.DB.batch(ops);
+}
+/* Ao abrir o CRM: libera a comissão das vendas cuja OS já foi finalizada (inclusive antes desta regra)
+ * e, uma vez por início do servidor, apaga as comissões gravadas no fechamento de vendas cuja OS ainda não terminou. */
+var CRM_LIMPOU_COMISSOES = false;
+async function crmRevisarComissoes(env) {
+  const { results } = await env.DB.prepare("SELECT id, versao, dados FROM crm_oportunidades").all();
+  const pend = [];
+  for (const r of results || []) {
+    let op;
+    try { op = JSON.parse(r.dados || "{}"); } catch { continue; }
+    if (op && op.res && op.res.st === "ganho" && !op.comLib && op.osInstalacao && op.osInstalacao.id) pend.push({ r, op });
+  }
+  const limpar = [];
+  for (const { r, op } of pend) {
+    const os = await env.DB.prepare("SELECT num, stage, dados, atualizado_em FROM ordens_servico WHERE id = ?").bind(String(op.osInstalacao.id)).first();
+    if (!os) continue; // OS excluída: tratada por crmRevisarOsExcluidas
+    if (Number(os.stage) >= 7) {
+      let od = {};
+      try { od = JSON.parse(os.dados || "{}"); } catch { od = {}; }
+      const data = /^\d{4}-\d{2}-\d{2}$/.test(String(od.finDate || "")) ? String(od.finDate) : isoDia(Number(os.atualizado_em) || Date.now());
+      const agora = Date.now();
+      const ops = crmLiberarOps(env, r.id, op, data, os.num, "", agora);
+      ops.unshift(env.DB.prepare("UPDATE crm_oportunidades SET dados = ?, versao = versao + 1, atualizado_em = ? WHERE id = ? AND versao = ?").bind(JSON.stringify(op), agora, r.id, r.versao));
+      await env.DB.batch(ops);
+    } else if (!CRM_LIMPOU_COMISSOES) limpar.push(env.DB.prepare("DELETE FROM crm_comissoes WHERE op_id = ?").bind(r.id));
+  }
+  if (limpar.length) await env.DB.batch(limpar);
+  CRM_LIMPOU_COMISSOES = true;
+}
+/* Vendas cuja OS principal foi excluída antes desta regra existir: desfaz do mesmo jeito (uma vez por início do servidor). */
+var CRM_REVISOU_EXCLUIDAS = false;
+async function crmRevisarOsExcluidas(env) {
+  const { results: exc } = await env.DB.prepare("SELECT doc_id, num, email, quando FROM auditoria WHERE colecao = 'os' AND acao = 'OS excluída'").all();
+  if (!exc || !exc.length) return;
+  const porId = new Map(exc.map((a) => [String(a.doc_id), a]));
+  const { results: opsR } = await env.DB.prepare("SELECT id, dados FROM crm_oportunidades").all();
+  for (const r of opsR || []) {
+    let op;
+    try { op = JSON.parse(r.dados || "{}"); } catch { continue; }
+    const osId = op && op.res && op.res.st === "ganho" && op.osInstalacao ? String(op.osInstalacao.id || "") : "";
+    const a = osId && porId.get(osId);
+    if (!a) continue;
+    const ainda = await env.DB.prepare("SELECT id FROM ordens_servico WHERE id = ?").bind(osId).first();
+    if (ainda) continue;
+    const ops = await crmDesfazerVendaDaOS(env, osId, String(a.num || op.osInstalacao.num || ""), { crm: { id: r.id } }, String(a.email || "sistema"), Date.now());
+    if (ops.length) await env.DB.batch(ops);
+  }
+}
+/* OS que veio de uma oportunidade do CRM: se for a OS principal da venda, a venda é desfeita
+ * (oportunidade "Não fechado", comissões apagadas, orçamento volta a "salvo"); se for outra OS
+ * da mesma venda (ex.: conectar monitoramento), só fica anotado no histórico da oportunidade. */
+async function crmDesfazerVendaDaOS(env, osId, osNum, d, email, agora) {
+  const opId = d && d.crm && d.crm.id ? String(d.crm.id) : "";
+  if (!opId) return [];
+  const atual = await env.DB.prepare("SELECT versao, cod, dados FROM crm_oportunidades WHERE id = ?").bind(opId).first();
+  if (!atual) return [];
+  const op = JSON.parse(atual.dados || "{}");
+  let quem = String(email || "");
+  try { const u = await env.DB.prepare("SELECT nome FROM usuarios WHERE login = ?").bind(quem).first(); if (u && u.nome) quem = String(u.nome); } catch (e) {}
+  if (!Array.isArray(op.hist)) op.hist = [];
+  const principal = op.osInstalacao && String(op.osInstalacao.id || "") === String(osId);
+  const out = [];
+  if (principal) {
+    const texto = "OS " + osNum + " excluída por " + quem + " · venda desfeita: oportunidade marcada como Não fechado e comissões removidas.";
+    op.res = { st: "perdido", motivo: "Outro", obs: "OS " + osNum + " excluída por " + quem + ".", concorrente: "", data: crmHoje(), retomar: "" };
+    op.etapa = "final";
+    delete op.osInstalacao;
+    op.hist.push({ data: crmHoje(), tipo: "sis", autor: "Sistema", texto });
+    out.push(env.DB.prepare("DELETE FROM crm_comissoes WHERE op_id = ?").bind(opId));
+    out.push(env.DB.prepare("UPDATE orcamentos SET os_id = NULL, os_num = NULL, status = 'salvo', versao = versao + 1, atualizado_em = ?, atualizado_por = ? WHERE os_id = ?").bind(agora, String(email || ""), osId));
+    out.push(env.DB.prepare("INSERT INTO auditoria (quando, email, colecao, doc_id, num, acao) VALUES (?,?,?,?,?,?)").bind(agora, String(email || ""), "crm", opId, atual.cod, texto.slice(0, 300)));
+  } else {
+    op.hist.push({ data: crmHoje(), tipo: "sis", autor: "Sistema", texto: "OS " + osNum + " excluída por " + quem + " (a venda continua valendo)." });
+  }
+  out.push(env.DB.prepare("UPDATE crm_oportunidades SET etapa = ?, dados = ?, versao = versao + 1, atualizado_em = ?, atualizado_por = ? WHERE id = ? AND versao = ?").bind(op.etapa || "final", JSON.stringify(op), agora, String(email || ""), opId, atual.versao));
+  return out;
 }
 async function excluirTicketDoc(env, id, email, usuario) {
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) return json({ erro: "Identificador inválido" }, 400);
@@ -4422,6 +4552,7 @@ async function crmSalvar(request, env, id, u) {
   if (!(ehAdmin(u) || (crmPode(u, "com") && !soProprio(u, "com-comissoes")) || crmPodeVer(antes, u))) return json({ erro: "Esta oportunidade está com o vendedor " + antes.vendedor + "." }, 403);
   dados.cod = atual.cod; dados.osId = antes.osId || dados.osId || null;
   if (antes.osInstalacao) dados.osInstalacao = antes.osInstalacao;      // a OS já criada nunca se perde
+  if (antes.comLib) dados.comLib = antes.comLib;                         // comissão liberada pela OS finalizada
   if (antes.comRegras) dados.comRegras = antes.comRegras;                // regras de comissão do dia do fechamento não mudam
   let criouOS = null;
   const ops = [];
@@ -4432,10 +4563,9 @@ async function crmSalvar(request, env, id, u) {
     const R = await crmRegras(env), agora = Date.now();
     if (!dados.comRegras) dados.comRegras = R;
     if (!dados.modalidade && (dados.tv === "recorrente" || dados.tv === "misto")) { const c0 = crmCalcComissao(dados, R), t0 = (R.contratos || CRM_CONTRATOS_PADRAO).find((t) => t.nome === c0.contrato); if (t0) dados.modalidade = t0.id; }
-    const c = crmCalcComissao(dados, dados.comRegras);
+    // A comissão só entra quando a OS desta venda for finalizada no Quadro de OS (crmLiberarComissao).
     ops.push(env.DB.prepare("DELETE FROM crm_comissoes WHERE op_id = ?").bind(id));
-    for (const p of c.pessoas) ops.push(env.DB.prepare("INSERT OR REPLACE INTO crm_comissoes (op_id, pessoa, papel, base, venda, equipe, total, regras, fechado_em, criado_em) VALUES (?,?,?,?,?,?,?,?,?,?)")
-      .bind(id, p.nome || "", p.papel, c.base, p.venda, p.equipe, p.total, JSON.stringify({ regras: dados.comRegras, recorrente: c.rec, contrato: c.contrato, unica: c.unica, parcelas: c.parcelas, inicio: c.inicio, implVenda: p.implVenda, implEquipe: p.implEquipe }), dados.res.data || crmHoje(), agora));
+    if (Array.isArray(dados.hist)) dados.hist.push({ data: crmHoje(), tipo: "sis", autor: "Sistema", texto: "A comissão desta venda entra quando a OS " + criouOS.num + " for finalizada no Quadro de OS." });
   }
   const agora = Date.now(), ult = Array.isArray(dados.hist) && dados.hist.length ? dados.hist[dados.hist.length - 1].texto : null;
   const r = await env.DB.batch([
@@ -4459,11 +4589,17 @@ async function crmRotas(request, env, url, u) {
   pode.tudoRel = ehAdmin(u) || (pode.rel && !pode.relProprio);
   pode.tudoBoard = pode.tudoCom; // o quadro do CRM segue a regra de antes (tudo só com Comissões completa)
   if (p === "/api/crm/ops" && m === "GET") {
+    if (!CRM_REVISOU_EXCLUIDAS) { CRM_REVISOU_EXCLUIDAS = true; try { await crmRevisarOsExcluidas(env); } catch (e) { /* tenta de novo no próximo início */ CRM_REVISOU_EXCLUIDAS = false; } }
+    try { await crmRevisarComissoes(env); } catch (e) { /* a lista abre mesmo assim */ }
     const { results } = await env.DB.prepare("SELECT versao, dados FROM crm_oportunidades ORDER BY criado_em").all();
     const verTudo = pode.tudoCom || pode.tudoRel;
-    return json({ docs: results.map((r) => ({ versao: r.versao, dados: JSON.parse(r.dados) })).filter((x) => verTudo || crmPodeVer(x.dados, u)), verTudo, pessoas: await crmPessoas(env), pode, eu: { id: u.id, nome: u.nome, login: u.login }, regras: await crmRegras(env), agora: Date.now(), vinc: await crmVinculos(env).catch(() => ({})) });
+    return json({ docs: results.map((r) => ({ versao: r.versao, dados: JSON.parse(r.dados) })).filter((x) => verTudo || crmPodeVer(x.dados, u)), verTudo, pessoas: await crmPessoas(env), pode, eu: { id: u.id, nome: u.nome, login: u.login, admin: ehAdmin(u) }, regras: await crmRegras(env), agora: Date.now(), vinc: await crmVinculos(env).catch(() => ({})) });
   }
   const mo = p.match(/^\/api\/crm\/ops\/([^/]+)$/);
+  if (mo && m === "DELETE") {
+    if (!ehAdmin(u)) return json({ erro: "Só o administrador pode excluir oportunidades." }, 403);
+    return crmExcluir(env, mo[1], u);
+  }
   if (mo && m === "PUT") {
     if (!pode.crm) return json({ erro: "Sem permissão para alterar oportunidades." }, 403);
     return crmSalvar(request, env, mo[1], u);
