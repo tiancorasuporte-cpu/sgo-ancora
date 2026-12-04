@@ -50,7 +50,7 @@ const ES = {
     h += '<section class="bloco"><h2>Comigo agora \xB7 ' + r(d.equipe.nome) + "</h2>";
     h += its.length ? '<div class="est-lista">' + its.map((i) => {
       const di = ES.disp(i);
-      return '<div class="est-it"><div><b>' + r(i.descricao) + "</b><small>" + r(i.codigo) + (i.reservado ? " \xB7 " + ES.nf(i.reservado) + " j\xE1 usado na OS " + r((i.reservado_os || []).join(", ")) + " (sai quando executar)" : "") + '</small></div><span class="est-q' + (di < 0 ? " neg" : "") + '">' + ES.nf(di) + "<small>" + r(ES.un(i)) + "</small></span></div>";
+      return '<div class="est-it">' + (i.foto_id ? '<img class="prod-foto" alt="" src="/api/tecnico/produtos/' + Number(i.foto_id) + "/foto?v=" + Number(i.foto || 0) + '">' : "") + '<div><b>' + r(i.descricao) + "</b><small>" + r(i.codigo) + (i.reservado ? " \xB7 " + ES.nf(i.reservado) + " j\xE1 usado na OS " + r((i.reservado_os || []).join(", ")) + " (sai quando executar)" : "") + '</small></div><span class="est-q' + (di < 0 ? " neg" : "") + '">' + ES.nf(di) + "<small>" + r(ES.un(i)) + "</small></span></div>";
     }).join("") + "</div>" : '<p class="dica" style="margin:0">Voc\xEA n\xE3o tem material com voc\xEA.</p>';
     h += '<div class="acoes">' + (its.some((i) => ES.disp(i) > 0) ? '<button type="button" class="big big-ghost" data-est-devolver>Devolver material ao Estoque</button>' : "") + '<button type="button" class="big big-ghost" data-est-atualizar>' + (ES.carregando ? "Atualizando…" : "Atualizar") + "</button></div></section>";
     for (const x of dev) h += '<section class="bloco"><h2>' + r(x.num) + ' \xB7 devolu\xE7\xE3o aguardando o Estoque</h2><p class="dica" style="margin:0 0 6px">Entregue o material no Estoque; ele confere e d\xE1 a entrada.</p>' + lst(x.itens) + "</section>";
@@ -64,7 +64,7 @@ const ES = {
     st.textContent = ".est-pend{box-shadow:inset 0 0 0 2px #141414;background:#FFF8D6}.est-ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font:500 15px Inter,sans-serif}" +
       ".est-lista{display:flex;flex-direction:column}.est-it{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #EEEEEA}.est-it:last-child{border-bottom:0}.est-it>div{flex:1;min-width:0}.est-it b{display:block;font:600 15px Inter,sans-serif}.est-it small{display:block;font:400 12.5px Inter,sans-serif;color:#5a5a5a}" +
       ".est-q{font:800 22px Inter,sans-serif;text-align:right;white-space:nowrap}.est-q small{display:block;font:600 11px Inter,sans-serif;color:#5a5a5a;text-transform:uppercase}.est-q.neg{color:#B3261E}" +
-      ".est-esc{display:flex;flex-direction:column;gap:6px;max-height:42vh;overflow:auto;margin:4px 0}.est-esc .opc small{display:block}.est-dv{display:grid;grid-template-columns:1fr 90px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #EEEEEA}.est-dv b{display:block;font:600 14.5px Inter,sans-serif}.est-dv small{color:#5a5a5a}";
+      ".est-esc{display:flex;flex-direction:column;gap:6px;max-height:42vh;overflow:auto;margin:4px 0}.est-esc .opc small{display:block}.est-dv{display:grid;grid-template-columns:1fr 90px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #EEEEEA}.est-dv b{display:block;font:600 14.5px Inter,sans-serif}.est-dv small{color:#5a5a5a}.prod-foto{width:56px;height:56px;object-fit:contain;border-radius:8px;background:#F6F6F4;flex:none}";
     document.head.appendChild(st);
   },
   async acao(btn, fn) {
@@ -106,7 +106,7 @@ const ES = {
   /* "Usei um item a mais": escolher do meu estoque (ou outro produto, do estoque da empresa) */
   extra(a) {
     const its = (ES.d && ES.d.itens || []).filter((i) => ES.disp(i) > 0);
-    const lista = its.length ? its.map((i, n) => '<label class="opc" data-busca="' + r((i.descricao + " " + i.codigo).toLowerCase()) + '"><input type="radio" name="f-p" value="' + n + '"><span><b>' + r(i.descricao) + "</b><small>Tenho " + ES.nf(ES.disp(i)) + " " + r(ES.un(i)) + "</small></span></label>").join("") : '<p class="dica" style="margin:0">Voc\xEA n\xE3o tem material no seu estoque' + (ES.d ? "" : " (ou ele ainda n\xE3o carregou)") + ".</p>";
+    const lista = its.length ? its.map((i, n) => '<label class="opc" data-busca="' + r((i.descricao + " " + i.codigo).toLowerCase()) + '"><input type="radio" name="f-p" value="' + n + '">' + (i.foto_id ? '<img class="prod-foto" alt="" src="/api/tecnico/produtos/' + Number(i.foto_id) + "/foto?v=" + Number(i.foto || 0) + '">' : "") + '<span><b>' + r(i.descricao) + "</b><small>Tenho " + ES.nf(ES.disp(i)) + " " + r(ES.un(i)) + "</small></span></label>").join("") : '<p class="dica" style="margin:0">Voc\xEA n\xE3o tem material no seu estoque' + (ES.d ? "" : " (ou ele ainda n\xE3o carregou)") + ".</p>";
     E('<h2>Usei um item a mais</h2><p class="sub">Entra na OS para cobrar do cliente. Sai do seu estoque quando a OS for executada.</p>' +
       (its.length > 6 ? '<input id="f-bus" class="field" type="search" placeholder="Filtrar meu estoque" aria-label="Filtrar meu estoque">' : "") +
       '<div class="est-esc" role="radiogroup" aria-label="Produto">' + lista + '<label class="opc"><input type="radio" name="f-p" value="outro"' + (its.length ? "" : " checked") + '><span><b>Outro produto</b><small>N\xE3o est\xE1 no meu estoque \xB7 saiu do estoque da empresa</small></span></label></div>' +

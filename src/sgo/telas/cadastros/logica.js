@@ -151,7 +151,8 @@ function desenhar() {
     $("#th").innerHTML = '<tr><th>Código</th><th>Descrição</th><th>' + thFamilia() + '</th><th>Un.</th><th style="text-align:right">Estoque</th><th style="text-align:right">Preço de venda</th><th style="text-align:right">' + thFiltro("custo", "Custo", S.fCusto, "Sem custo", "Mostrar só os produtos sem custo") + '</th><th style="text-align:right">Última compra</th><th style="text-align:right">' + thFiltro("markup", "Markup", S.fMarkup, "Abaixo do mínimo", "Mostrar só os produtos com preço abaixo do markup mínimo (preço ÷ custo de referência, o maior entre o custo e a última compra)") + "</th></tr>";
     $("#tb").innerHTML = d.itens.map(function (p) {
       var pr = p.prec || {};
-      return '<tr class="lin' + (pr.alerta ? " alerta" : "") + '" tabindex="0" data-id="' + p.id + '"><td style="font-weight:700;white-space:nowrap">' + esc(p.codigo) + "</td><td><div style=\"font-weight:500\">" + esc(p.descricao) + (p.situacao === "Inativo" ? ' <span class="pill t-ina">Inativo</span>' : "") + '</div><div class="sub">' + esc([p.marca, p.modelo, p.ncm ? "NCM " + p.ncm : ""].filter(Boolean).join(" · ")) + "</div></td><td>" + (p.familia ? '<span class="fam">' + esc(p.familia) + "</span>" : '<span class="sub">—</span>') + "</td><td>" + esc(p.unidade) + '</td><td class="num" style="font-weight:600">' + num(p.estoque) + '</td><td class="num">' + brl(p.preco_venda) + (pr.pendente ? '<div class="sub mk-pend" title="O cálculo da última compra deu um preço menor. Abra o produto para aplicar ou manter.">sugerido ' + brl(pr.pendente) + "</div>" : "") + '</td><td class="num">' + brl(p.custo) + '</td><td class="num">' + (p.ultima ? brl(p.ultima.preco) + '<div class="sub">' + esc(p.ultima.fornecedor || "") + " · " + esc(String(p.ultima.data).split("-").reverse().join("/")) + "</div>" : '<span class="sub">sem compra no SGO</span>') + '</td><td class="num">' + (pr.fator == null ? '<span class="sub">' + (pr.custo_ref ? "sem preço" : "sem custo") + "</span>" : '<span class="' + (pr.alerta ? "mk-al" : "mk-ok") + '">' + fat(pr.fator) + "</span>" + (pr.alerta ? '<div class="sub mk-al">abaixo de ' + fat(pr.minimo) + "</div>" : "")) + "</td></tr>";
+      var foto = p.foto_em ? '<img alt="" src="/api/cadastros/produtos/' + p.id + '/foto?v=' + p.foto_em + '" style="width:44px;height:44px;object-fit:contain;border-radius:6px;background:#f6f6f4;flex:none">' : "";
+      return '<tr class="lin' + (pr.alerta ? " alerta" : "") + '" tabindex="0" data-id="' + p.id + '"><td style="font-weight:700;white-space:nowrap">' + esc(p.codigo) + '</td><td><div style="display:flex;gap:8px;align-items:center">' + foto + '<div><div style="font-weight:500">' + esc(p.descricao) + (p.situacao === "Inativo" ? ' <span class="pill t-ina">Inativo</span>' : "") + '</div><div class="sub">' + esc([p.marca, p.modelo, p.ncm ? "NCM " + p.ncm : ""].filter(Boolean).join(" · ")) + "</div></div></div></td><td>" + (p.familia ? '<span class="fam">' + esc(p.familia) + "</span>" : '<span class="sub">—</span>') + "</td><td>" + esc(p.unidade) + '</td><td class="num" style="font-weight:600">' + num(p.estoque) + '</td><td class="num">' + brl(p.preco_venda) + (pr.pendente ? '<div class="sub mk-pend" title="O cálculo da última compra deu um preço menor. Abra o produto para aplicar ou manter.">sugerido ' + brl(pr.pendente) + "</div>" : "") + '</td><td class="num">' + brl(p.custo) + '</td><td class="num">' + (p.ultima ? brl(p.ultima.preco) + '<div class="sub">' + esc(p.ultima.fornecedor || "") + " · " + esc(String(p.ultima.data).split("-").reverse().join("/")) + "</div>" : '<span class="sub">sem compra no SGO</span>') + '</td><td class="num">' + (pr.fator == null ? '<span class="sub">' + (pr.custo_ref ? "sem preço" : "sem custo") + "</span>" : '<span class="' + (pr.alerta ? "mk-al" : "mk-ok") + '">' + fat(pr.fator) + "</span>" + (pr.alerta ? '<div class="sub mk-al">abaixo de ' + fat(pr.minimo) + "</div>" : "")) + "</td></tr>";
     }).join("") || '<tr><td colspan="9" class="vazio">' + (S.fCusto || S.fMarkup || S.famFora.length ? "Nenhum produto neste filtro." : "Nenhum produto encontrado.") + "</td></tr>";
   }
   var ini = d.total ? (d.pagina - 1) * d.por + 1 : 0, fim = Math.min(d.total, d.pagina * d.por);
@@ -209,7 +210,10 @@ function abrir(item) {
     else inp = '<input class="field" id="' + id + '" value="' + esc(valIn(v, c[3] === "dec")) + '"' + (c[3] === "dec" ? ' inputmode="decimal"' : "") + ">";
     h += '<div class="' + cls + '"><label class="flabel" for="' + id + '">' + c[1] + "</label>" + inp + "</div>";
   });
-  if (t === "produtos" && item && item.id) h += '<div class="info">Última compra pelo SGO: <b>' + (item.ultima ? brl(item.ultima.preco) + " · " + esc(item.ultima.fornecedor || "") : "nenhuma ainda") + "</b>. O custo médio (CMC) vem da sincronização com o Omie; se não vier, preencha aqui.</div>";
+  if (t === "produtos" && item && item.id) {
+    h += '<div class="f full"><span class="flabel">Foto do produto</span><div style="display:flex;gap:12px;align-items:center"><img id="f-foto" alt="" style="width:96px;height:96px;object-fit:contain;border:1px solid #e4e4df;border-radius:8px;background:#f6f6f4;display:none"><div><input type="file" id="f-foto-arq" accept="image/jpeg,image/png,image/webp"><div class="sub">O técnico vê esta foto junto do nome ao escolher o produto. JPG, PNG ou WEBP, até 4 MB.</div><button type="button" class="btn ghost sm" id="f-foto-tirar" style="display:none;margin-top:6px">Remover foto</button></div></div></div>';
+    h += '<div class="info">Última compra pelo SGO: <b>' + (item.ultima ? brl(item.ultima.preco) + " · " + esc(item.ultima.fornecedor || "") : "nenhuma ainda") + "</b>. O custo médio (CMC) vem da sincronização com o Omie; se não vier, preencha aqui.</div>";
+  } else if (t === "produtos") h += '<div class="info">Salve o produto primeiro. Depois dá para anexar a foto que o técnico vê na escolha.</div>';
   if (t === "maoobra") h += '<div class="info">A mão de obra aparece na <b>Tabela de preços</b> (Comercial) junto com os serviços mensais, para o vendedor consultar. O custo e a margem só o administrador vê lá.</div>';
   if (t === "servicos") h += '<div class="info">Estes serviços aparecem nos orçamentos ao marcar <b>Incluir serviço mensal</b>. O valor de venda vem sugerido no orçamento e pode ser ajustado lá.</div>';
   h += '<p class="erro" id="f-erro"></p>';
@@ -220,6 +224,7 @@ function abrir(item) {
     $("#f-tags").onclick = function (e) { var b = e.target.closest("[data-t]"); if (!b) return; var on = !b.classList.contains("on"); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); b.textContent = (on ? "✓ " : "") + b.dataset.t; };
     $("#f-addtag").onclick = function () { var v = $("#f-novatag").value.trim(); if (!v) return; var b = document.createElement("button"); b.type = "button"; b.className = "chip on"; b.dataset.t = v; b.setAttribute("aria-pressed", "true"); b.textContent = "✓ " + v; $("#f-tags").appendChild(b); $("#f-novatag").value = ""; };
   }
+  if (t === "produtos" && item && item.id) ligarFotoProduto(item);
   $("#gav").classList.add("on"); $("#fundo").classList.add("on");
   setTimeout(function () { var p = $("#form .field"); if (p && novo) p.focus(); }, 60);
 }
@@ -255,6 +260,49 @@ function precLigar(item) {
 }
 function precHistHTML(hi) {
   return "<small>Últimas mudanças de preço</small>" + hi.map(function (x) { return "<div>" + dataBR(x.quando) + " · " + esc(x.motivo === "compra" ? "compra " + (x.ref || "") : x.ref || "manual") + " · " + brl(x.preco_antigo) + " → <b>" + brl(x.preco_novo) + "</b>" + (x.markup ? " (" + fat(x.markup) + ")" : "") + " · " + esc(x.por || "") + "</div>"; }).join("");
+}
+function ligarFotoProduto(item) {
+  var img = $("#f-foto"), arq = $("#f-foto-arq"), tirar = $("#f-foto-tirar");
+  if (!img || !item || !item.id) return;
+  function mostrar(v) {
+    img.style.display = "";
+    img.src = "/api/cadastros/produtos/" + item.id + "/foto?v=" + (v || Date.now());
+    if (tirar) tirar.style.display = "";
+  }
+  img.onload = function () { img.style.display = ""; if (tirar) tirar.style.display = ""; };
+  img.onerror = function () { img.style.display = "none"; if (tirar) tirar.style.display = "none"; };
+  if (item.foto_em) mostrar(item.foto_em);
+  if (arq) arq.onchange = function () {
+    var f = arq.files && arq.files[0];
+    if (!f) return;
+    if (f.size > 4 * 1024 * 1024) { toast("Imagem maior que 4 MB."); arq.value = ""; return; }
+    fetch("/api/cadastros/produtos/" + item.id + "/foto", {
+      method: "POST", credentials: "same-origin",
+      headers: { "content-type": f.type || "image/jpeg", "x-sgo": "1" }, body: f,
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        if (!r.ok) throw new Error(d.erro || "Não foi possível enviar a foto.");
+        item.foto_em = d.foto_em || Date.now();
+        if (S.aberto && S.aberto.id === item.id) S.aberto.foto_em = item.foto_em;
+        mostrar(item.foto_em);
+        toast("Foto do produto atualizada.");
+        avisarShell();
+      });
+    }).catch(function (e) { toast(e.message); }).finally(function () { arq.value = ""; });
+  };
+  if (tirar) tirar.onclick = function () {
+    fetch("/api/cadastros/produtos/" + item.id + "/foto", { method: "DELETE", credentials: "same-origin", headers: { "x-sgo": "1" } })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) throw new Error(d.erro || "Não foi possível remover a foto."); return d; }); })
+      .then(function () {
+        item.foto_em = null;
+        if (S.aberto && S.aberto.id === item.id) S.aberto.foto_em = null;
+        img.removeAttribute("src");
+        img.style.display = "none";
+        tirar.style.display = "none";
+        toast("Foto removida.");
+        avisarShell();
+      }).catch(function (e) { toast(e.message); });
+  };
 }
 function fechar() { $("#gav").classList.remove("on"); $("#fundo").classList.remove("on"); S.aberto = null; }
 function salvar() {
