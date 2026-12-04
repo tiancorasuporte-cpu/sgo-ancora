@@ -31,8 +31,8 @@ export const PERM_FIN = "pst-fin";
 export const ESCALAS: Record<string, { nome: string; dica: string }> = {
   "12x36": { nome: "12x36", dica: "Trabalha 12h e folga 36h: a equipe reveza dia sim, dia não (normalmente 2 pessoas)." },
   "6x1": { nome: "6x1", dica: "O titular trabalha 6 dias e folga 1 na semana; no dia da folga entra o folguista (2º da equipe)." },
-  "5x2": { nome: "5x2 / comercial", dica: "O titular trabalha de segunda a sexta (ou conforme os dias cobertos)." },
-  manual: { nome: "Manual", dica: "O sistema não preenche: a escala é montada dia a dia." },
+  "5x2": { nome: "5x2 / comercial", dica: "Trabalha de segunda a sexta (ou conforme os dias cobertos). Com 2 ou mais na equipe, eles revezam a cada semana." },
+  manual: { nome: "Manual", dica: "Com 1 pessoa, o sistema não preenche: a escala é montada dia a dia. Com 2 ou mais na equipe, eles revezam a cada semana nos dias cobertos." },
 };
 export const DIAS_COBERTOS: Record<string, string> = {
   todos: "Todos os dias",
@@ -459,12 +459,19 @@ type Vaga = Posto["vagas"][number];
 function previstoDoDia(f: Funcao, v: Vaga, dia: string): { cobre: boolean; quem: number | null } {
   if (!cobre(f.dias, dia)) return { cobre: false, quem: null };
   const eq = v.equipe;
-  if (f.escala === "manual" || !eq.length) return { cobre: true, quem: null };
+  if ((f.escala === "manual" && eq.length < 2) || !eq.length) return { cobre: true, quem: null };
   if (f.escala === "12x36") {
     const n = Math.round((diaUtc(dia) - diaUtc(v.inicio)) / DIA);
     return { cobre: true, quem: eq[((n % eq.length) + eq.length) % eq.length] ?? null };
   }
   if (f.escala === "6x1" && f.folgaDia != null && semana(dia) === f.folgaDia) return { cobre: true, quem: eq[1] ?? null };
+  if ((f.escala === "5x2" || f.escala === "manual") && eq.length > 1) {
+    // 5x2 ou manual com 2 ou mais na equipe: revezam a cada semana (segunda a domingo), a partir da semana do início
+    // ex.: vigilância só de domingo com 2 vigilantes = um domingo de cada
+    const seg = (iso: string) => diaUtc(iso) - ((semana(iso) + 6) % 7) * DIA;
+    const n = Math.round((seg(dia) - seg(v.inicio)) / (7 * DIA));
+    return { cobre: true, quem: eq[((n % eq.length) + eq.length) % eq.length] ?? null };
+  }
   return { cobre: true, quem: eq[0] ?? null };
 }
 
@@ -1216,6 +1223,44 @@ export async function atenderPostosServico(request: Request): Promise<Response |
         return json({ erro: (e as Error).message }, 400);
       }
       return json({ ok: true, dias: n });
+    }
+
+    /* ---- quem já está em escala num dia, em qualquer posto (para escolher quem cobre uma troca) ----
+     * Mês gerado: o que está gravado na escala (na cobertura por horas, quem cobriu e o titular).
+     * Mês ainda não gerado: o que a regra da função põe no dia. */
+    if (metodo === "GET" && rota === "/ocupados") {
+      if (!ver(PERM_ESCALA)) return json({ erro: "Sem permissão para Escalas." }, 403);
+      const dia = diaValido(url.searchParams.get("dia"));
+      if (!dia) return json({ erro: "Dia inválido." }, 400);
+      // o dia anterior e o seguinte entram para o aviso de quem emendaria 24 h de trabalho
+      const dias = [isoDe(diaUtc(dia) - DIA), dia, isoDe(diaUtc(dia) + DIA)];
+      const [postos, funcs] = await Promise.all([lerPostos(sql), lerFuncoes(sql)]);
+      const fmap = new Map(funcs.map((f) => [f.id, f]));
+      const rows = await sql`select vaga_id, to_char(dia, 'YYYY-MM-DD') dia, prev_id, real_id, cob_ini, cob_fim from sgo.pst_escala where dia in (${dias[0]}, ${dias[1]}, ${dias[2]})`;
+      const grav = new Map(rows.map((r) => [Number(r["vaga_id"]) + "|" + String(r["dia"]), r]));
+      const itens: { colab: number; vagaId: number; dia: string; posto: string; funcao: string; horario: string; ini: string; fim: string }[] = [];
+      for (const p of postos) {
+        if (!p.ativo) continue;
+        for (const v of p.vagas) {
+          const f = fmap.get(v.funcaoId);
+          const hi = f ? f.horaIni : "", hf = f ? f.horaFim : "";
+          for (const d of dias) {
+            const quem: { c: number; ini: string; fim: string }[] = [];
+            const g = grav.get(v.id + "|" + d);
+            if (g) {
+              const ci = (g["cob_ini"] as string) || "", cf = (g["cob_fim"] as string) || "";
+              if (g["real_id"] != null) quem.push({ c: Number(g["real_id"]), ini: ci || hi, fim: ci ? cf : hf });
+              // cobertura por horas: o titular fez o resto do turno (conta o turno inteiro dele, para não esconder o aviso)
+              if (ci && g["prev_id"] != null) quem.push({ c: Number(g["prev_id"]), ini: hi, fim: hf });
+            } else if (f && d >= v.inicio) {
+              const pr = previstoDoDia(f as Funcao, v, d);
+              if (pr.quem != null) quem.push({ c: pr.quem, ini: hi, fim: hf });
+            }
+            for (const q of quem) itens.push({ colab: q.c, vagaId: v.id, dia: d, posto: nomeP(p), funcao: f ? f.nome : "", horario: f && hi ? hi + "–" + hf : "", ini: q.ini, fim: q.fim });
+          }
+        }
+      }
+      return json({ dia, itens });
     }
 
     /* ---- visão do dia: quem está em cada posto hoje e amanhã ---- */

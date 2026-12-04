@@ -165,6 +165,154 @@ function Janela(props: { titulo: string; sub?: string; onFechar: () => void; chi
   );
 }
 
+/** Quem pode cobrir a troca, em cards: tem a função do posto (principal ou secundária) e não está em escala em outro posto no dia. */
+type Ocupado = { colab: number; vagaId: number; dia: string; posto: string; funcao: string; horario: string; ini: string; fim: string };
+/** Minutos desde 00:00 do dia-base até "hh:mm" do dia d. */
+function minDe(base: string, d: string, hm: string) {
+  const dd = (Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) - Date.UTC(+base.slice(0, 4), +base.slice(5, 7) - 1, +base.slice(8, 10))) / 864e5;
+  const [h, m] = (hm || "0:0").split(":").map(Number);
+  return dd * 1440 + (h || 0) * 60 + (m || 0);
+}
+/** Turno em minutos [início, fim) a partir do dia-base; fim antes do início = vira o dia. */
+function turno(base: string, d: string, ini: string, fim: string): [number, number] | null {
+  if (!ini || !fim) return null;
+  const a = minDe(base, d, ini);
+  let b = minDe(base, d, fim);
+  if (b <= a) b += 1440;
+  return [a, b];
+}
+/** Se colocar o colaborador neste turno faz ele trabalhar 24 h ou mais seguidas (com até 1 h de intervalo entre os turnos). */
+function emenda24(colab: number, itens: Ocupado[], dia: string, ini: string, fim: string, vagaId: number) {
+  const alvo = turno(dia, dia, ini, fim);
+  if (!alvo) return null;
+  const outros = itens
+    .filter((o) => o.colab === colab && !(o.vagaId === vagaId && o.dia === dia))
+    .map((o) => ({ o, t: turno(dia, o.dia, o.ini, o.fim) }))
+    .filter((x): x is { o: Ocupado; t: [number, number] } => !!x.t)
+    .sort((a, b) => a.t[0] - b.t[0]);
+  let [a, b] = alvo;
+  const juntos: Ocupado[] = [];
+  let mudou = true;
+  while (mudou) {
+    mudou = false;
+    for (const x of outros) {
+      if (juntos.includes(x.o)) continue;
+      if (x.t[0] <= b + 60 && x.t[1] >= a - 60) { a = Math.min(a, x.t[0]); b = Math.max(b, x.t[1]); juntos.push(x.o); mudou = true; }
+    }
+  }
+  const horas = (b - a) / 60;
+  if (!juntos.length || horas < 24) return null;
+  const txt = juntos.map((o) => o.posto + " · " + o.funcao + " " + o.ini + "–" + o.fim + " (" + dm(o.dia) + ")").join(" + ");
+  return "Cumpre os requisitos, mas vai emendar " + String(Math.round(horas * 10) / 10).replace(".", ",") + " h seguidas: " + txt + " + este turno.";
+}
+function EscolheCobertura(props: {
+  colabs: Colab[];
+  valor: number | null;
+  onEscolher: (id: number | null) => void;
+  funcao: Funcao | undefined;
+  dia: string;
+  vagaId: number;
+  permitirVazio?: string;
+  rotulo: string;
+  /** horário do turno a cobrir (na cobertura por horas, das… às…); sem isso, o da função */
+  ini?: string;
+  fim?: string;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const [ocup, setOcup] = useState<Ocupado[] | null>(null);
+  const [erro, setErro] = useState("");
+  const [todos, setTodos] = useState(false);
+  const [q, setQ] = useState("");
+  const atual = props.colabs.find((c) => c.id === props.valor);
+  const fid = props.funcao?.id;
+  function abrir() {
+    setAberto(true);
+    setTodos(false);
+    setQ("");
+    setErro("");
+    apiDc("GET", "/api/postos-servico/ocupados?dia=" + props.dia)
+      .then((r) => { if (r.__status !== 200) throw new Error(String(r.erro || "Não consegui ver a escala dos outros postos.")); setOcup((r.itens as Ocupado[]) || []); })
+      .catch((e: unknown) => { setErro(e instanceof Error ? e.message : "Não consegui ver a escala dos outros postos."); setOcup([]); });
+  }
+  const grupos = useMemo(() => {
+    const emOutro = new Map<number, Ocupado>();
+    for (const o of ocup || []) if (o.dia === props.dia && o.vagaId !== props.vagaId && !emOutro.has(o.colab)) emOutro.set(o.colab, o);
+    const t = norm(q.trim());
+    const ativos = props.colabs.filter((c) => c.ativo && (!t || norm(c.nome).includes(t)));
+    const temFuncao = (c: Colab) => !!fid && (c.funcaoPrincipal === fid || c.funcoesSec.includes(fid));
+    const ordem = (a: Colab, b: Colab) => (a.funcaoPrincipal === fid ? 0 : 1) - (b.funcaoPrincipal === fid ? 0 : 1) || a.nome.localeCompare(b.nome, "pt-BR");
+    const livres = ativos.filter((c) => temFuncao(c) && !emOutro.has(c.id)).sort(ordem);
+    const outros = ativos.filter((c) => !livres.includes(c)).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))
+      .map((c) => ({ c, motivo: emOutro.has(c.id) ? "Em escala: " + [emOutro.get(c.id)!.posto, emOutro.get(c.id)!.funcao, emOutro.get(c.id)!.horario].filter(Boolean).join(" · ") : "Não tem a função " + (props.funcao?.nome || "do posto") }));
+    return { livres, outros };
+  }, [ocup, props.colabs, props.vagaId, fid, q, props.funcao]);
+  const tIni = props.ini || props.funcao?.horaIni || "", tFim = props.fim || props.funcao?.horaFim || "";
+  const aviso = (id: number) => (ocup ? emenda24(id, ocup, props.dia, tIni, tFim, props.vagaId) : null);
+  const avisoEscolhido = props.valor != null ? aviso(props.valor) : null;
+  function escolher(id: number | null) {
+    props.onEscolher(id);
+    setAberto(false);
+  }
+  const card = (c: Colab, motivo?: string) => (
+    <button key={c.id} type="button" className={"ps-cob-card" + (c.id === props.valor ? " on" : "") + (motivo ? " ps-cob-fora" : "")} onClick={() => escolher(c.id)} aria-pressed={c.id === props.valor}>
+      <b>{c.nome}</b>
+      {motivo ? <span className="ps-cob-motivo">{motivo}</span> : <span className="ps-sug-tag">{c.funcaoPrincipal === fid ? "função principal" : "função secundária"}</span>}
+      {c.telefone ? <span className="os-mute">{c.telefone}</span> : null}
+      {aviso(c.id) ? <span className="ps-cob-24" role="note">⚠ {aviso(c.id)}</span> : null}
+    </button>
+  );
+  return (
+    <>
+      <button type="button" className="field ps-cob-campo" onClick={abrir}>
+        <span>{atual ? atual.nome : props.valor == null ? props.permitirVazio || "Escolher colaborador" : "#" + props.valor}</span>
+        <span className="ps-cob-trocar">Escolher ›</span>
+      </button>
+      {avisoEscolhido ? <span className="ps-cob-24" role="alert">⚠ {avisoEscolhido}</span> : null}
+      {aberto ? (
+        <Janela
+          titulo={props.rotulo}
+          sub={(props.funcao ? props.funcao.nome + (horario(props.funcao) ? " · " + horario(props.funcao) : "") + " · " : "") + dm(props.dia)}
+          largo
+          onFechar={() => setAberto(false)}
+          pe={<button type="button" className="btn-ghost" onClick={() => setAberto(false)}>Fechar</button>}
+        >
+          <p className="os-mute" style={{ margin: 0 }}>
+            Aparece quem tem <b>{props.funcao?.nome || "esta função"}</b> como função principal ou secundária e <b>não está em escala em nenhum outro posto</b> neste dia.
+          </p>
+          <input className="field" placeholder="Filtrar pelo nome (opcional)" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filtrar pelo nome" />
+          {erro ? <p className="ps-desc">{erro}</p> : null}
+          {ocup == null ? (
+            <p className="os-mute">Conferindo a escala de todos os postos…</p>
+          ) : (
+            <>
+              <div className="ps-cob-grade">
+                {props.permitirVazio ? (
+                  <button type="button" className={"ps-cob-card ps-cob-vazio" + (props.valor == null ? " on" : "")} onClick={() => escolher(null)}>
+                    <b>{props.permitirVazio}</b>
+                    <span className="os-mute">deixa o dia descoberto</span>
+                  </button>
+                ) : null}
+                {grupos.livres.map((c) => card(c))}
+              </div>
+              {!grupos.livres.length ? (
+                <p className="ps-desc" style={{ margin: 0 }}>
+                  Ninguém disponível com essa função neste dia. Confira as funções em Colaboradores ou veja abaixo quem está fora da regra.
+                </p>
+              ) : null}
+              {grupos.outros.length ? (
+                <button type="button" className="lnk-btn" style={{ alignSelf: "flex-start" }} onClick={() => setTodos((v) => !v)} aria-expanded={todos}>
+                  {todos ? "Esconder" : "Mostrar"} quem está fora da regra ({grupos.outros.length})
+                </button>
+              ) : null}
+              {todos ? <div className="ps-cob-grade">{grupos.outros.map((o) => card(o.c, o.motivo))}</div> : null}
+            </>
+          )}
+        </Janela>
+      ) : null}
+    </>
+  );
+}
+
 /** Escolha de colaborador (Cadastros › Colaboradores: funcionários e freelancers do Omie). */
 function EscolheColab(props: {
   id: string;
@@ -1152,13 +1300,17 @@ function Troca(props: {
         </div>
       ) : null}
       <div className="ps-campo">
-        <label className="flabel" htmlFor="ps-quem">{ehParcial ? "Quem cobriu essas horas" : lancada ? "Quem vai trabalhar neste dia" : "Colaborador"}</label>
-        <EscolheColab
-          id="ps-quem"
+        <label className="flabel">{ehParcial ? "Quem cobriu essas horas" : lancada ? "Quem vai trabalhar neste dia" : "Colaborador"}</label>
+        <EscolheCobertura
           colabs={base.colaboradores}
           valor={quem}
           onEscolher={setQuem}
-          funcaoId={funcao?.id}
+          funcao={funcao}
+          dia={dia}
+          vagaId={vaga.id}
+          rotulo={ehParcial ? "Quem cobriu essas horas" : "Quem pode cobrir"}
+          ini={ehParcial ? cobIni : undefined}
+          fim={ehParcial ? cobFim : undefined}
           permitirVazio={ehParcial ? undefined : "Sem ninguém neste dia"}
         />
         <span className="ps-escolhido">
@@ -1551,7 +1703,7 @@ function Cadastro({ base, recarregar, setErro, setAviso }: PropsAba & { recarreg
                     {v.equipe.length
                       ? v.equipe.map((id, i) => (
                           <span key={id} className="ps-pessoa">
-                            {f?.escala === "6x1" ? (i === 0 ? "Titular: " : i === 1 ? "Folguista: " : "") : f?.escala === "5x2" && i === 0 ? "Titular: " : ""}
+                            {f?.escala === "6x1" ? (i === 0 ? "Titular: " : i === 1 ? "Folguista: " : "") : (f?.escala === "5x2" || f?.escala === "manual") && v.equipe.length > 1 ? i + 1 + "ª semana: " : f?.escala === "5x2" && i === 0 ? "Titular: " : ""}
                             {colabs.get(id)?.nome || "#" + id}
                           </span>
                         ))
@@ -2154,7 +2306,7 @@ function FormVaga(props: { base: Base; posto: Posto; inicial: Vaga; onFechar: ()
     set({ equipe: eq });
   };
   const papel = (i: number) =>
-    funcao?.escala === "12x36" ? (i === 0 ? "trabalha no dia de início" : "reveza (" + (i + 1) + "º)") : funcao?.escala === "6x1" ? (i === 0 ? "titular" : i === 1 ? "folguista (cobre a folga)" : "reserva") : funcao?.escala === "5x2" ? (i === 0 ? "titular" : "reserva") : "";
+    funcao?.escala === "12x36" ? (i === 0 ? "trabalha no dia de início" : "reveza (" + (i + 1) + "º)") : funcao?.escala === "6x1" ? (i === 0 ? "titular" : i === 1 ? "folguista (cobre a folga)" : "reserva") : (funcao?.escala === "5x2" || funcao?.escala === "manual") && f.equipe.length > 1 ? (i === 0 ? "semana do início" : "reveza por semana (" + (i + 1) + "º)") : funcao?.escala === "5x2" ? (f.equipe.length > 1 ? (i === 0 ? "semana do início" : "reveza por semana (" + (i + 1) + "º)") : "titular") : "";
   async function salvar() {
     if (!f.funcaoId) return setErro("Escolha a função.");
     setSalvando(true);

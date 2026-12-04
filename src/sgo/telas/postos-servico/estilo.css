@@ -219,3 +219,17 @@
 .tela-os .ps-pan-det{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px 16px}
 .tela-os .ps-pan-det .ps-pan-l{padding-top:6px}
 .tela-os .ps-pan .ps-pan-cod{align-self:flex-start;font:800 11.5px Inter,system-ui,sans-serif;letter-spacing:.5px;background:#141414;color:#FFD200;border-radius:5px;padding:2px 7px;margin-bottom:2px}
+.tela-os .ps-cob-campo{display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;cursor:pointer;font-weight:600}
+.tela-os .ps-cob-campo:hover{border-color:#141414}
+.tela-os .ps-cob-trocar{font:700 12.5px Inter,system-ui,sans-serif;color:#141414;text-decoration:underline;flex:none}
+.tela-os .ps-cob-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.tela-os .ps-cob-card{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:4px;background:#fff;border:1.5px solid #E0E0DA;border-radius:12px;padding:12px 14px;min-height:74px;font:400 13px Inter,system-ui,sans-serif;color:#141414}
+.tela-os .ps-cob-card b{font-weight:700;font-size:13.5px;text-transform:uppercase}
+.tela-os .ps-cob-card .ps-sug-tag{align-self:flex-start;margin:0}
+.tela-os .ps-cob-card:hover{border-color:#141414;box-shadow:0 4px 14px #0000001a}
+.tela-os .ps-cob-card:focus-visible{outline:3px solid #141414;outline-offset:2px}
+.tela-os .ps-cob-card.on{border-color:#141414;background:#FFF6CC;box-shadow:inset 0 0 0 1px #141414}
+.tela-os .ps-cob-vazio{background:#FAFAF7;border-style:dashed}
+.tela-os .ps-cob-fora{background:#F6F6F2;color:#5a5a5a}
+.tela-os .ps-cob-motivo{font-size:12px;color:#8E1B14;font-weight:600}
+.tela-os .ps-cob-24{display:block;background:#FFF1D6;color:#7A4A00;border-left:4px solid #E0A100;border-radius:6px;padding:6px 8px;font:600 12px/1.4 Inter,system-ui,sans-serif}
