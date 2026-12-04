@@ -90,7 +90,7 @@ async function usuarioDaSessao(request, env) {
   const id = await sha256(token);
   const agora = Date.now();
   const u = await env.DB.prepare(
-    `SELECT u.id, u.login, u.nome, u.email, u.setor_id, u.perfil, u.equipe, u.vendedor, u.comprador, u.autoriza_sc, u.abre_retrab, s.nome AS setor_nome, ss.ultimo_uso
+    `SELECT u.id, u.login, u.nome, u.email, u.setor_id, u.perfil, u.equipe, u.vendedor, u.comprador, u.autoriza_sc, u.abre_retrab, u.ver_financeiro, s.nome AS setor_nome, ss.ultimo_uso
        FROM sessoes ss JOIN usuarios u ON u.id = ss.usuario_id LEFT JOIN setores s ON s.id = u.setor_id
       WHERE ss.id = ? AND ss.expira_em > ? AND u.ativo = 1`
   ).bind(id, agora).first();
@@ -101,6 +101,7 @@ async function usuarioDaSessao(request, env) {
   u.vendedor = !!u.vendedor;
   u.comprador = !!u.comprador;
   u.autoriza_sc = !!u.autoriza_sc;
+  u.ver_financeiro = !!u.ver_financeiro;
   u.abre_retrab = !!u.abre_retrab;
   const perm = await carregarPermissoesUsuario(env, u);
   u.permissoes = perm.ids;
@@ -323,7 +324,7 @@ function validarSenha(s) {
 var PERFIS = { superadmin: "Super Admin", administrador: "Administrador", usuario: "Usu\xE1rio", tecnico: "T\xE9cnico" };
 async function carregar(env) {
   const [us, setores, itens] = await env.DB.batch([
-    env.DB.prepare(`SELECT id, login, nome, email, setor_id, perfil, equipe, ativo, ultimo_acesso, bloqueado_ate, vendedor, comprador, autoriza_sc, abre_retrab
+    env.DB.prepare(`SELECT id, login, nome, email, setor_id, perfil, equipe, ativo, ultimo_acesso, bloqueado_ate, vendedor, comprador, autoriza_sc, abre_retrab, ver_financeiro
                       FROM usuarios ORDER BY perfil = 'superadmin' DESC, nome COLLATE NOCASE`),
     env.DB.prepare("SELECT id, nome FROM setores WHERE ativo = 1 ORDER BY nome"),
     env.DB.prepare("SELECT id, grupo, titulo, ordem, pai, destino FROM menu_itens WHERE ativo = 1 ORDER BY ordem")
@@ -397,6 +398,7 @@ async function carregar(env) {
         vendedor: !!u.vendedor,
         comprador: !!u.comprador,
         autoriza_sc: !!u.autoriza_sc,
+        ver_financeiro: !!u.ver_financeiro,
         abre_retrab: !!u.abre_retrab,
         veiculos_ids: porUser.get(u.id) || [],
         setores_ids,
@@ -478,6 +480,7 @@ function limpar(d) {
     vendedor: d.vendedor ? 1 : 0,
     comprador: d.comprador ? 1 : 0,
     autoriza_sc: d.autoriza_sc ? 1 : 0,
+    ver_financeiro: d.ver_financeiro ? 1 : 0,
     abre_retrab: d.abre_retrab ? 1 : 0,
     veiculos_ids,
     senha: d.senha ? String(d.senha) : "",
@@ -623,8 +626,8 @@ async function rotaUsuarios(request, env, url, eu) {
     const salt = aleatorio(16);
     enriquecerPermissoesFlags(v);
     const r = await env.DB.prepare(
-      "INSERT INTO usuarios (login, nome, email, setor_id, perfil, equipe, ativo, vendedor, comprador, autoriza_sc, abre_retrab, senha_hash, senha_salt, senha_iter) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,100000)"
-    ).bind(v.login, v.nome, v.email, v.setor_id, v.perfil, v.equipe, v.ativo, v.vendedor, v.comprador, v.autoriza_sc, v.abre_retrab, await hashSenha(v.senha, salt), salt).run();
+      "INSERT INTO usuarios (login, nome, email, setor_id, perfil, equipe, ativo, vendedor, comprador, autoriza_sc, abre_retrab, ver_financeiro, senha_hash, senha_salt, senha_iter) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,100000)"
+    ).bind(v.login, v.nome, v.email, v.setor_id, v.perfil, v.equipe, v.ativo, v.vendedor, v.comprador, v.autoriza_sc, v.abre_retrab, v.ver_financeiro, await hashSenha(v.senha, salt), salt).run();
     const novo = r.meta.last_row_id;
     await gravarPermissoes(env, novo, v.perfil === "tecnico" ? [] : v.permissoes_detalhe);
     await gravarSetoresUsuario(env, novo, v.setores_ids, v.setor_id);
@@ -643,8 +646,8 @@ async function rotaUsuarios(request, env, url, eu) {
     if (erro) return json({ erro }, 400);
     enriquecerPermissoesFlags(v);
     const ops = [env.DB.prepare(
-      "UPDATE usuarios SET login = ?, nome = ?, email = ?, setor_id = ?, perfil = ?, equipe = ?, ativo = ?, vendedor = ?, comprador = ?, autoriza_sc = ?, abre_retrab = ?, atualizado_em = datetime('now') WHERE id = ?"
-    ).bind(v.login, v.nome, v.email, v.setor_id, v.perfil, v.equipe, v.ativo, v.vendedor, v.comprador, v.autoriza_sc, v.abre_retrab, id)];
+      "UPDATE usuarios SET login = ?, nome = ?, email = ?, setor_id = ?, perfil = ?, equipe = ?, ativo = ?, vendedor = ?, comprador = ?, autoriza_sc = ?, abre_retrab = ?, ver_financeiro = ?, atualizado_em = datetime('now') WHERE id = ?"
+    ).bind(v.login, v.nome, v.email, v.setor_id, v.perfil, v.equipe, v.ativo, v.vendedor, v.comprador, v.autoriza_sc, v.abre_retrab, v.ver_financeiro, id)];
     if (v.senha) {
       const salt = aleatorio(16);
       ops.push(env.DB.prepare("UPDATE usuarios SET senha_hash = ?, senha_salt = ?, senha_iter = 100000, tentativas = 0, bloqueado_ate = 0 WHERE id = ?").bind(await hashSenha(v.senha, salt), salt, id));
@@ -4659,6 +4662,8 @@ async function crmTela(env) {
 
 var CAD_PERM={parceiros:"cad-parceiros",produtos:"cad-produtos"};var cadPode=(u,k,write)=>ehAdmin(u)||(write?podeUsar(u,CAD_PERM[k]):podeVer(u,CAD_PERM[k]));var CAD_TAGS_PADRAO=["Cliente","Fornecedor","Transportadora","Funcionário","Belfer"];function cadNorm(s){return String(s==null?"":s).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim()}var soDig=s=>String(s==null?"":s).replace(/\D+/g,"");var cadTxt=(v,max)=>v==null||v===""?null:String(v).replace(/\s+/g," ").trim().slice(0,max||200)||null;function cadNum(v){if(v==null||v==="")return null;if(typeof v==="number")return isFinite(v)?v:null;let s=String(v).replace(/[^\d.,-]/g,"");if(!s)return null;if(s.indexOf(",")>=0)s=s.replace(/\./g,"").replace(",",".");const n=parseFloat(s);return isFinite(n)?n:null}function cadTags(v){let arr=Array.isArray(v)?v:String(v||"").split(",");const out=[];for(const t of arr){const x=String(t||"").replace(/\s+/g," ").trim().slice(0,30);if(x&&!out.some(o=>o.toLowerCase()===x.toLowerCase()))out.push(x)}return out.slice(0,12)}function cadBuscaParceiro(p){return cadNorm([p.razao,p.fantasia,p.documento,p.contato,p.cidade,p.email,p.telefone,(p.tags||[]).join(" ")].join(" "))}function cadBuscaProduto(p){return cadNorm([p.codigo,p.descricao,p.marca,p.modelo,p.ean,p.caracteristicas,p.familia].join(" "))}function cadLimpaParceiro(d){const doc=soDig(d.documento);const p={documento:doc||null,tipo_pessoa:doc.length===11?"PF":doc.length===14?"PJ":null,razao:cadTxt(d.razao,160),fantasia:cadTxt(d.fantasia,160),tags:cadTags(d.tags),situacao:d.situacao==="Inativo"?"Inativo":"Ativo",telefone:cadTxt(d.telefone,80),contato:cadTxt(d.contato,120),email:cadTxt(d.email,200),cidade:cadTxt(d.cidade,80),uf:cadTxt(d.uf,2),endereco:cadTxt(d.endereco,200),bairro:cadTxt(d.bairro,100),cep:cadTxt(d.cep,10),ie:cadTxt(d.ie,30),im:cadTxt(d.im,30),obs:cadTxt(d.obs,1e3)};if(p.uf)p.uf=p.uf.toUpperCase();return p}function cadLimpaProduto(d){return{codigo:cadTxt(d.codigo,40),descricao:cadTxt(d.descricao,200),familia:cadTxt(d.familia,60),unidade:(cadTxt(d.unidade,6)||"UN").toUpperCase(),ncm:cadTxt(d.ncm,12),cest:cadTxt(d.cest,12),ean:cadTxt(d.ean,20),marca:cadTxt(d.marca,60),modelo:cadTxt(d.modelo,60),preco_venda:cadNum(d.preco_venda),custo:cadNum(d.custo),estoque:cadNum(d.estoque)||0,garantia_dias:cadNum(d.garantia_dias)==null?null:Math.round(cadNum(d.garantia_dias)),tipo_item:cadTxt(d.tipo_item,60),caracteristicas:cadTxt(precTextoLivre(d.caracteristicas),500),situacao:d.situacao==="Inativo"?"Inativo":"Ativo"}}var PARC_COLS=["documento","tipo_pessoa","razao","fantasia","tags","situacao","telefone","contato","email","cidade","uf","endereco","bairro","cep","ie","im","obs"];var PROD_COLS=["codigo","descricao","familia","unidade","ncm","cest","ean","marca","modelo","preco_venda","custo","estoque","garantia_dias","tipo_item","caracteristicas","situacao"];function cadSaidaParceiro(r){if(!r)return r;const o=Object.assign({},r);try{o.tags=JSON.parse(r.tags||"[]")}catch{o.tags=[]}try{o.extra=JSON.parse(r.extra||"{}")}catch{o.extra={}}delete o.busca;return o}function cadSaidaProduto(r){if(!r)return r;const o=Object.assign({},r);try{o.extra=JSON.parse(r.extra||"{}")}catch{o.extra={}}delete o.busca;return o}function cadWhereBusca(q,alias){const pal=cadNorm(q).split(" ").filter(Boolean).slice(0,6);const sql=pal.map(()=>`${alias}.busca LIKE ?`).join(" AND ");return{sql:sql,args:pal.map(p=>"%"+p+"%")}}async function cadUltimasCompras(env,ids){const out={};if(!ids.length)return out;const marc=ids.map(()=>"?").join(",");const{results:results}=await env.DB.prepare(`SELECT h.produto_id, h.preco, h.fornecedor_nome, h.data FROM compras_historico h\n      WHERE h.produto_id IN (${marc})\n        AND h.id = (SELECT h2.id FROM compras_historico h2 WHERE h2.produto_id = h.produto_id ORDER BY h2.data DESC, h2.id DESC LIMIT 1)`).bind(...ids).all();for(const r of results)out[r.produto_id]={preco:r.preco,fornecedor:r.fornecedor_nome,data:r.data};return out}async function cadBusca(env,url){const tipo=url.searchParams.get("tipo")||"produto";const q=(url.searchParams.get("q")||"").slice(0,80);const lim=Math.min(30,Math.max(1,parseInt(url.searchParams.get("limite")||"12",10)||12));const w=cadWhereBusca(q,"t");if(tipo==="produto"){const qn=cadNorm(q);const{results:results}=await env.DB.prepare(`SELECT t.id, t.codigo, t.descricao, t.unidade, t.estoque, t.preco_venda, t.custo, t.markup, t.marca, t.modelo, t.situacao\n         FROM produtos t WHERE t.situacao = 'Ativo' ${w.sql?"AND "+w.sql:""}\n        ORDER BY (t.origem = 'omie') DESC, (lower(t.codigo) = ?) DESC, (lower(t.descricao) = ?) DESC, (lower(t.descricao) LIKE ?) DESC, (t.busca LIKE ?) DESC, length(t.descricao), t.descricao COLLATE NOCASE LIMIT ?`).bind(...w.args,String(q).trim().toLowerCase(),String(q).trim().toLowerCase(),String(q).trim().toLowerCase()+"%",qn+"%",lim).all();const cfg=await precConfig(env);const ult=await cadUltimasCompras(env,results.map(r=>r.id));const itens=results.map(r=>{const pr=precCalcular(Object.assign({},r,{ultima:ult[r.id]||null}),cfg);return Object.assign({},r,{markup:pr.markup,preco_sug:pr.sugerido});});return json({itens:itens})}const tag=tipo==="cliente"?"Cliente":tipo==="fornecedor"?"Fornecedor":tipo==="transportadora"?"Transportadora":null;const exigeTag=!!(tag&&tag!=="Fornecedor");const{results:results}=await env.DB.prepare(`SELECT t.id, t.documento, t.tipo_pessoa, t.razao, t.fantasia, t.tags, t.telefone, t.contato, t.email, t.cidade, t.uf, t.endereco, t.bairro, t.situacao\n       FROM parceiros t\n      WHERE t.situacao = 'Ativo' ${exigeTag?"AND EXISTS (SELECT 1 FROM json_each(t.tags) j WHERE j.value = ?)":""} ${w.sql?"AND "+w.sql:""}\n      ORDER BY (t.origem = 'omie') DESC, ${tag==="Fornecedor"?"CASE WHEN EXISTS (SELECT 1 FROM json_each(t.tags) j WHERE j.value = 'Fornecedor') THEN 0 ELSE 1 END,":""} COALESCE(t.fantasia, t.razao) COLLATE NOCASE LIMIT ?`).bind(...exigeTag?[tag]:[],...w.args,lim).all();return json({itens:results.map(cadSaidaParceiro)})}async function cadListar(env,url,tipo){const q=(url.searchParams.get("q")||"").slice(0,80);const pag=Math.max(1,parseInt(url.searchParams.get("pagina")||"1",10)||1);const por=50;const sit=url.searchParams.get("situacao")||"Ativo";const w=cadWhereBusca(q,"t");const cond=[],args=[];if(sit!=="todos"){cond.push("t.situacao = ?");args.push(sit==="Inativo"?"Inativo":"Ativo")}if(w.sql){cond.push(w.sql);args.push(...w.args)}if(tipo==="parceiros"){const tags=(url.searchParams.get("tags")||"").split(",").map(s=>s.trim()).filter(Boolean).slice(0,5);for(const t of tags){cond.push("EXISTS (SELECT 1 FROM json_each(t.tags) j WHERE j.value = ?)");args.push(t)}}if(tipo==="produtos"&&url.searchParams.get("estoque")==="1")cond.push("t.estoque > 0");if(tipo==="produtos"&&url.searchParams.get("familia")){const fm=url.searchParams.get("familia");if(fm==="__sem__")cond.push("(t.familia IS NULL OR trim(t.familia) = '')");else{cond.push("lower(trim(t.familia)) = lower(?)");args.push(fm.slice(0,80))}}if(tipo==="produtos")famCondFora(url.searchParams.get("familias_fora"),cond,args);if(tipo==="produtos"&&url.searchParams.get("custo")==="sem")cond.push("(t.custo IS NULL OR t.custo <= 0)");if(tipo==="produtos"&&url.searchParams.get("markup")==="abaixo"){const ids=await precIdsAbaixo(env,cond,args);cond.push(ids.length?"t.id IN ("+ids.join(",")+")":"1 = 0")}const where=cond.length?"WHERE "+cond.join(" AND "):"";const tabela=tipo==="parceiros"?"parceiros":"produtos";const ordem=tipo==="parceiros"?"COALESCE(t.fantasia, t.razao) COLLATE NOCASE":"t.descricao COLLATE NOCASE";const[lista,total]=await env.DB.batch([env.DB.prepare(`SELECT t.* FROM ${tabela} t ${where} ORDER BY ${ordem} LIMIT ? OFFSET ?`).bind(...args,por,(pag-1)*por),env.DB.prepare(`SELECT COUNT(*) AS n FROM ${tabela} t ${where}`).bind(...args)]);const out={total:total.results[0].n,pagina:pag,por:por,itens:[]};if(tipo==="parceiros"){out.itens=lista.results.map(cadSaidaParceiro);const{results:results}=await env.DB.prepare("SELECT j.value AS tag, COUNT(*) AS n FROM parceiros p, json_each(p.tags) j GROUP BY j.value ORDER BY n DESC").all();const vistas=results.map(r=>({tag:r.tag,n:r.n}));for(const t of CAD_TAGS_PADRAO)if(!vistas.some(v=>v.tag===t))vistas.push({tag:t,n:0});out.tags=vistas}else{out.itens=lista.results.map(cadSaidaProduto);const ult=await cadUltimasCompras(env,out.itens.map(p=>p.id));out.itens.forEach(p=>p.ultima=ult[p.id]||null);await precInfo(env,out.itens)}return json(out)}async function cadSalvar(env,request,u,tipo,id){let d;try{d=await lerJson(request,2e4)}catch{return json({erro:"Dados inválidos"},400)}const agora=Date.now();if(tipo==="parceiros"){const p=cadLimpaParceiro(d);if(!p.razao)return json({erro:"Informe a razão social ou o nome."},400);if(!p.tags.length)return json({erro:"Marque pelo menos uma tag (Cliente, Fornecedor…)."},400);const busca=cadBuscaParceiro(p);const vals=PARC_COLS.map(c=>c==="tags"?JSON.stringify(p.tags):p[c]);if(!id){const r=await env.DB.prepare(`INSERT INTO parceiros (${PARC_COLS.join(",")}, busca, origem, criado_em, atualizado_em, atualizado_por) VALUES (${PARC_COLS.map(()=>"?").join(",")},?,?,?,?,?)`).bind(...vals,busca,"sgo",agora,agora,u.login).run();const novo=await env.DB.prepare("SELECT * FROM parceiros WHERE id = ?").bind(r.meta.last_row_id).first();return json({item:cadSaidaParceiro(novo)},201)}const r=await env.DB.prepare(`UPDATE parceiros SET ${PARC_COLS.map(c=>c+" = ?").join(", ")}, busca = ?, atualizado_em = ?, atualizado_por = ?, versao = versao + 1 WHERE id = ? AND versao = ?`).bind(...vals,busca,agora,u.login,id,parseInt(d.versao,10)||0).run();if(!r.meta.changes)return json({erro:"Outra pessoa alterou este cadastro. Abra de novo para ver a versão atual."},409);return json({item:cadSaidaParceiro(await env.DB.prepare("SELECT * FROM parceiros WHERE id = ?").bind(id).first())})}return precSalvarProduto(env,d,u,id,agora)}async function cadImportar(env,request,u){let d;try{d=await lerJson(request,9e5)}catch{return json({erro:"Arquivo grande demais para um lote"},413)}const tipo=d.tipo==="produtos"?"produtos":"parceiros";if(!cadPode(u,tipo))return json({erro:"Sem permissão para importar "+(tipo==="produtos"?"produtos":"clientes e fornecedores")+"."},403);const linhas=Array.isArray(d.linhas)?d.linhas.slice(0,600):[];const agora=Date.now();let novos=0,atualizados=0,ignorados=0;const ops=[];if(tipo==="produtos"){const{results:results}=await env.DB.prepare("SELECT id, codigo FROM produtos").all();const porCod=new Map(results.map(r=>[r.codigo.toLowerCase(),r.id]));for(const l of linhas){const p=cadLimpaProduto(l);if(!p.codigo||!p.descricao){ignorados++;continue}const extra=JSON.stringify(l.extra||{});const busca=cadBuscaProduto(p);const ex=porCod.get(p.codigo.toLowerCase());if(ex){ops.push(env.DB.prepare(`UPDATE produtos SET ${PROD_COLS.filter(c=>c!=="custo"&&c!=="preco_venda").map(c=>c+" = ?").join(", ")}, custo = COALESCE(?, custo), preco_venda = COALESCE(preco_venda, ?), extra = ?, busca = ?, origem = 'omie', atualizado_em = ?, atualizado_por = ?, versao = versao + 1 WHERE id = ?`).bind(...PROD_COLS.filter(c=>c!=="custo"&&c!=="preco_venda").map(c=>p[c]),p.custo,p.preco_venda,extra,busca,agora,u.login,ex));atualizados++}else{ops.push(env.DB.prepare(`INSERT INTO produtos (${PROD_COLS.join(",")}, extra, busca, origem, criado_em, atualizado_em, atualizado_por) VALUES (${PROD_COLS.map(()=>"?").join(",")},?,?,'omie',?,?,?)`).bind(...PROD_COLS.map(c=>p[c]),extra,busca,agora,agora,u.login));porCod.set(p.codigo.toLowerCase(),-1);novos++}}}else{const{results:results}=await env.DB.prepare("SELECT id, documento, endereco, razao, tags FROM parceiros").all();const chave=(doc,end,raz)=>doc?doc+"|"+cadNorm(end):"s|"+cadNorm(raz);const mapa=new Map(results.map(r=>[chave(r.documento,r.endereco,r.razao),r]));for(const l of linhas){const p=cadLimpaParceiro(l);if(!p.razao){ignorados++;continue}const k=chave(p.documento,p.endereco,p.razao);const ex=mapa.get(k);const extra=JSON.stringify(l.extra||{});if(ex){let tagsAnt=[];try{tagsAnt=JSON.parse(ex.tags||"[]")}catch{}p.tags=cadTags(tagsAnt.concat(p.tags));const busca=cadBuscaParceiro(p);ops.push(env.DB.prepare(`UPDATE parceiros SET ${PARC_COLS.map(c=>c+" = ?").join(", ")}, extra = ?, busca = ?, origem = 'omie', atualizado_em = ?, atualizado_por = ?, versao = versao + 1 WHERE id = ?`).bind(...PARC_COLS.map(c=>c==="tags"?JSON.stringify(p.tags):p[c]),extra,busca,agora,u.login,ex.id));ex.tags=JSON.stringify(p.tags);atualizados++}else{const busca=cadBuscaParceiro(p);ops.push(env.DB.prepare(`INSERT INTO parceiros (${PARC_COLS.join(",")}, extra, busca, origem, criado_em, atualizado_em, atualizado_por) VALUES (${PARC_COLS.map(()=>"?").join(",")},?,?,'omie',?,?,?)`).bind(...PARC_COLS.map(c=>c==="tags"?JSON.stringify(p.tags):p[c]),extra,busca,agora,agora,u.login));mapa.set(k,{id:-1,tags:JSON.stringify(p.tags)});novos++}}}for(let i=0;i<ops.length;i+=80)await env.DB.batch(ops.slice(i,i+80));if(tipo==="produtos")await famGarantir(env,linhas.map(l=>l&&l.familia),u.login);await env.DB.prepare("INSERT INTO auditoria (quando, email, colecao, doc_id, num, acao) VALUES (?,?,?,?,?,?)").bind(agora,u.login,"cadastros",tipo,null,`Importação Omie: ${novos} novos, ${atualizados} atualizados, ${ignorados} ignorados`).run();return json({ok:true,novos:novos,atualizados:atualizados,ignorados:ignorados})}async function cadProdutosInfo(env,request){let d;try{d=await lerJson(request,1e4)}catch{return json({erro:"Dados inválidos"},400)}const ids=[...new Set((Array.isArray(d.ids)?d.ids:[]).map(x=>parseInt(x,10)).filter(Boolean))].slice(0,300);if(!ids.length)return json({itens:[]});const{results}=await env.DB.prepare(`SELECT id, codigo, descricao, unidade, estoque, preco_venda, custo, markup FROM produtos WHERE id IN (${ids.map(()=>"?").join(",")})`).bind(...ids).all();const cfg=await precConfig(env);const ult=await cadUltimasCompras(env,ids);return json({itens:results.map(r=>{const pr=precCalcular(Object.assign({},r,{ultima:ult[r.id]||null}),cfg);return{id:r.id,codigo:r.codigo,descricao:r.descricao,unidade:r.unidade,estoque:r.estoque,preco_venda:r.preco_venda,custo:r.custo,markup:pr.markup,preco_sug:pr.sugerido,custo_ref:pr.custo_ref,ultima:ult[r.id]?{preco:Number(ult[r.id].preco)||null,data:ult[r.id].data||null,fornecedor:ult[r.id].fornecedor||null}:null}})})}
 async function cadRotas(request,env,url,u){const p=url.pathname,m=request.method;if(p==="/api/cadastros/precificacao/conferir"&&m==="POST")return precConferir(env,request,u);if(p==="/api/cadastros/precificacao/aplicar-abaixo"&&m==="POST")return precAplicarAbaixo(env,request,u);if(p==="/api/cadastros/familias"||p.startsWith("/api/cadastros/familias/"))return famRotas(request,env,url,u);if(p==="/api/cadastros/busca"&&m==="GET")return cadBusca(env,url);if(p==="/api/cadastros/produtos/info"&&m==="POST")return cadProdutosInfo(env,request);if(p==="/api/cadastros/importar"&&m==="POST")return cadImportar(env,request,u);const r=p.match(/^\/api\/cadastros\/(parceiros|produtos)(?:\/(\d+))?$/);if(!r)return json({erro:"Não encontrado"},404);const tipo=r[1],id=r[2]?parseInt(r[2],10):null;if(m==="GET"&&id){const row=await env.DB.prepare(`SELECT * FROM ${tipo} WHERE id = ?`).bind(id).first();if(!row)return json({erro:"Não encontrado"},404);return json({item:tipo==="parceiros"?cadSaidaParceiro(row):await precComUltima(env,cadSaidaProduto(row))})}if(!cadPode(u,tipo)&&!(m==="GET"&&u.permissoes.includes("op-compras")))return json({erro:"Sem permissão para esta área."},403);if(m==="GET")return cadListar(env,url,tipo);if(m==="POST"&&!id)return cadSalvar(env,request,u,tipo,null);if(m==="PUT"&&id)return cadSalvar(env,request,u,tipo,id);return json({erro:"Não encontrado"},404)}var COMPRAS_PERM="op-compras";var cmpPode=u=>ehAdmin(u)||u.permissoes.includes(COMPRAS_PERM);var cmpHoje=()=>isoDia(Date.now());function cmpAddUteis(iso,n){const[a,mm,dd]=iso.split("-").map(Number);const d=new Date(Date.UTC(a,mm-1,dd));let c=0;while(c<n){d.setUTCDate(d.getUTCDate()+1);const w=d.getUTCDay();if(w!==0&&w!==6)c++}return d.toISOString().slice(0,10)}var cmpQtd=q=>Math.max(1,parseInt(String(q==null?"":q).replace(/\D+/g,""),10)||1);async function cmpProxNum(env,tabela,pre,dig){const r=await env.DB.prepare(`SELECT MAX(CAST(substr(num, ${pre.length+2}) AS INTEGER)) AS n FROM ${tabela}`).first();return pre+"-"+String((r&&r.n||0)+1).padStart(dig||4,"0")}async function cmpCatalogo(env){const[p,v]=await env.DB.batch([env.DB.prepare("SELECT id, codigo, descricao, unidade, estoque, custo, preco_venda FROM produtos"),env.DB.prepare("SELECT chave, produto_id FROM compras_vinculos")]);const porId=new Map,porDesc=new Map,porCod=new Map;for(const r of p.results){porId.set(r.id,r);porDesc.set(cadNorm(r.descricao),r.id);porCod.set(String(r.codigo).toLowerCase(),r.id)}const vinc=new Map(v.results.map(r=>[r.chave,r.produto_id]));const resolver=nome=>{const n=cadNorm(nome);if(vinc.has(n)&&porId.has(vinc.get(n)))return vinc.get(n);if(porDesc.has(n))return porDesc.get(n);const m=String(nome||"").match(/\[(?:c[oó]d\.?\s*)?([^\]]{1,40})\]\s*$/i);if(m&&porCod.has(m[1].trim().toLowerCase()))return porCod.get(m[1].trim().toLowerCase());return null};return{porId:porId,resolver:resolver}}async function cmpCotacoesAbertas(env){const{results:results}=await env.DB.prepare("SELECT id, num, dados FROM compras_cotacoes WHERE status = 'aberta'").all();return results.map(r=>({id:r.id,num:r.num,dados:JSON.parse(r.dados)}))}/* Solicitação de compra: "pendente" até alguém com "Autoriza solicitação de compra" (Usuários) aprovar */
+/* Análise financeira (lucro do orçamento e da OS): administrador ou usuário com "Vê análise financeira" */
+function verFinanceiro(u){return ehAdmin(u)||!!(u&&u.ver_financeiro)}
 function cmpAutoriza(u){return ehAdmin(u)||!!(u&&u.autoriza_sc)}
 async function cmpFila(env,u){const[osR,scR,cotR,pedR]=await env.DB.batch([env.DB.prepare("SELECT id, num, stage, dados, atualizado_em FROM ordens_servico WHERE stage < 7"),env.DB.prepare("SELECT * FROM compras_solicitacoes WHERE status IN ('pendente','aberto','cotacao','comprado') ORDER BY criado_em DESC LIMIT 300"),env.DB.prepare("SELECT id, num, status, dados, criado_em, atualizado_em FROM compras_cotacoes ORDER BY criado_em DESC LIMIT 60"),env.DB.prepare("SELECT * FROM compras_pedidos ORDER BY criado_em DESC LIMIT 60")]);const cat=await cmpCatalogo(env);const naCot=new Map;for(const c of cotR.results){if(c.status!=="aberta")continue;const d=JSON.parse(c.dados);for(const l of d.linhas||[])for(const o of l.origem||[])naCot.set(o.tipo==="os"?"os:"+o.os_id+":"+o.idx:cmpScChave(o.id,o.idx),c.num)}const prodInfo=pid=>{const p=pid?cat.porId.get(pid):null;return p?{id:p.id,codigo:p.codigo,descricao:p.descricao,unidade:p.unidade,estoque:p.estoque,custo:p.custo}:null};const origens=[];for(const r of osR.results){let d;try{d=JSON.parse(r.dados)}catch{continue}const stageOs=Number.isFinite(Number(d.stage))?Number(d.stage):Number(r.stage);if(!(stageOs>=1&&stageOs<=3))continue;const itens=[];(d.itens||[]).forEach((it,idx)=>{if(it.st!=="comprar"&&it.st!=="comprado")return;const k="os:"+r.id+":"+idx;const st=it.st==="comprado"?"comprado":naCot.has(k)?"cotacao":"aberto";itens.push({chave:k,idx:idx,qtd:cmpQtd(it.qtd),nome:it.nome,st:st,cot:naCot.get(k)||null,prev:it.prev||null,produto:prodInfo(cat.resolver(it.nome))})});if(!itens.length)continue;origens.push({tipo:"os",id:r.id,num:"OS "+r.num,cliente:d.cliente||"",cidade:d.cidade||"",agenda:d.agDate||d.agenda||"",desde:r.atualizado_em,osTipo:d.tipo,itens:itens})}for(const r of scR.results){const d=JSON.parse(r.dados);const its=cmpScItens(d);origens.push({tipo:"sc",id:r.id,num:r.num,pendente:r.status==="pendente",criado_por:r.criado_por,cliente:d.titulo||"",solicitante:d.solicitante,setor:d.setor,motivo:d.motivo||"",link:d.link||"",precisa:d.precisa||"",urgente:!!d.urgente,desde:r.criado_em,destino:d.destino,itens:its.map(function(it){const k=cmpScChave(r.id,it.idx);const stItem=it.st==="comprado"||r.status==="comprado"?"comprado":r.status==="pendente"?"pendente":naCot.has(k)?"cotacao":"aberto";return{chave:k,qtd:it.qtd,nome:it.descricao,st:stItem,cot:naCot.get(k)||null,prev:r.prev,produto:prodInfo(it.produto_id),un:it.unidade,link:it.link||""}})})}const cotacoes=cotR.results.map(c=>{const d=JSON.parse(c.dados);const resp=(d.forn||[]).map((f,i)=>(d.linhas||[]).filter(l=>cadNum((d.precos[l.k]||[])[i])!=null).length);return{id:c.id,num:c.num,status:c.status,criado_em:c.criado_em,empresa:d.empresa||"angela",origens:[...new Set((d.linhas||[]).flatMap(l=>(l.origem||[]).map(o=>o.num)))],produtos:(d.linhas||[]).length,forn:(d.forn||[]).map((f,i)=>({nome:f.nome,respondeu:resp[i]})),total:d.totalEscolha||null}});const pedidos=pedR.results.map(p=>Object.assign({},p,{dados:JSON.parse(p.dados)}));return json({hoje:cmpHoje(),origens:origens,cotacoes:cotacoes,pedidos:pedidos,podeAutorizar:cmpAutoriza(u)})}/* Guarda quem cancelou a solicitação (aparece no relatório). */
 async function cmpMarcarCancelada(env,id,u){try{const sc=await env.DB.prepare("SELECT dados FROM compras_solicitacoes WHERE id = ?").bind(id).first();if(!sc)return;const dd=JSON.parse(sc.dados||"{}");dd.cancelamento={por:u.nome||u.login,quando:Date.now()};await env.DB.prepare("UPDATE compras_solicitacoes SET dados = ? WHERE id = ?").bind(JSON.stringify(dd),id).run()}catch(e){}}
@@ -6233,8 +6238,7 @@ async function cmpSyncDaOS(env, os, email) {
  * Ver: quem pode ver custos (administrador ou cadastro de produtos). Alterar o padrão: administrador. */
 var ANALISE_PADRAO = { imp_produto: 0, imp_servico: 0, comissao: 0 };
 async function analiseConfigRota(request, env, u) {
-  const pode = ehAdmin(u) || cadPode(u, "produtos");
-  if (!pode) return json({ erro: "Sem permissão para ver custos." }, 403);
+  if (!verFinanceiro(u)) return json({ erro: "Sem permissão para ver a análise financeira. Peça ao administrador para marcar \"Vê análise financeira\" no seu usuário." }, 403);
   const n = (v) => Math.min(100, Math.max(0, Math.round((Number(String(v).replace(",", ".")) || 0) * 100) / 100));
   if (request.method === "PUT") {
     if (!ehAdmin(u)) return json({ erro: "Só o administrador altera o padrão." }, 403);
@@ -6247,6 +6251,172 @@ async function analiseConfigRota(request, env, u) {
   let v = Object.assign({}, ANALISE_PADRAO);
   try { const r = await env.DB.prepare("SELECT valor FROM crm_config WHERE chave = 'analise_lucro'").first(); if (r) { const x = JSON.parse(r.valor); v = { imp_produto: n(x.imp_produto), imp_servico: n(x.imp_servico), comissao: n(x.comissao) }; } } catch (e) {}
   return json({ config: v, podeAlterar: ehAdmin(u) });
+}
+/* ===== Análise financeira da OS finalizada (o que foi cobrado × o que custou de verdade) =====
+ * Produto: venda = itens do orçamento (com desconto do item e a parte do desconto geral) + material adicional do fechamento;
+ *          custo = última compra do produto, senão custo médio do cadastro.
+ * Mão de obra: venda = valor fechado na finalização (sem fechamento: o previsto no orçamento);
+ *          custo = tempo real no cliente × custo/hora do cadastro de Mão de obra (técnicos marcados + auxiliar).
+ * Impostos: % de produto e % de serviço do padrão da análise. Comissão: a da venda no CRM; venda sem CRM usa o % padrão. */
+async function finAnaliseConfig(env) {
+  const n = (v) => Math.min(100, Math.max(0, Number(v) || 0));
+  let v = Object.assign({}, ANALISE_PADRAO);
+  try { const r = await env.DB.prepare("SELECT valor FROM crm_config WHERE chave = 'analise_lucro'").first(); if (r) { const x = JSON.parse(r.valor); v = { imp_produto: n(x.imp_produto), imp_servico: n(x.imp_servico), comissao: n(x.comissao) }; } } catch (e) { /* padrão */ }
+  return v;
+}
+function finR2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
+function finNorm(s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim(); }
+/* custo por hora de técnico e de auxiliar, a partir do cadastro de Mão de obra (hora; senão meio dia ÷ 4; senão dia ÷ 8) */
+function finCustoHora(mo) {
+  const out = { tec: null, aux: null, tecTxt: "", auxTxt: "" };
+  for (const papel of ["tec", "aux"]) {
+    const lista = mo.filter((x) => (/aux/.test(finNorm(x.categoria + " " + x.descricao)) ? "aux" : "tec") === papel && Number(x.custo) > 0);
+    const achar = (f) => lista.find((x) => f(finNorm(x.unidade)));
+    const h = achar((u) => u === "hora" || u === "h"), m = achar((u) => u.indexOf("meio") >= 0), d = achar((u) => u === "dia");
+    const it = h ? [h, 1] : m ? [m, 4] : d ? [d, 8] : null;
+    if (it) { out[papel] = finR2(Number(it[0].custo) / it[1]); out[papel + "Txt"] = String(it[0].descricao || "") + (it[1] > 1 ? " ÷ " + it[1] + " h" : ""); }
+  }
+  return out;
+}
+async function finCalcular(env, rows) {
+  const cfg = await finAnaliseConfig(env);
+  const lista = [];
+  for (const r of rows) { let c; try { c = JSON.parse(r.dados || "{}"); } catch { continue; } lista.push({ r, c }); }
+  // orçamentos ligados (itens com o produto do cadastro)
+  const orcIds = [...new Set(lista.map((x) => x.c.orcamento && x.c.orcamento.id).filter(Boolean).map(String))];
+  const orcs = new Map();
+  for (let i = 0; i < orcIds.length; i += 80) {
+    const parte = orcIds.slice(i, i + 80);
+    const { results } = await env.DB.prepare(`SELECT id, num, dados FROM orcamentos WHERE id IN (${parte.map(() => "?").join(",")})`).bind(...parte).all();
+    for (const o of results || []) { let d = {}; try { d = JSON.parse(o.dados || "{}"); } catch { d = {}; } orcs.set(String(o.id), { num: o.num, d }); }
+  }
+  // linhas de produto vendidas por OS (ainda sem custo)
+  const porOs = lista.map(({ r, c }) => {
+    const fe = c.fech || null, itens = [];
+    const orc = c.orcamento && c.orcamento.id ? orcs.get(String(c.orcamento.id)) : null;
+    if (orc) {
+      const todos = Array.isArray(orc.d.itens) ? orc.d.itens : [];
+      let sub = 0;
+      for (const i of todos) sub += (Number(i.qtd) || 0) * (Number(i.preco) || 0) * (1 - Math.min(100, Math.max(0, Number(i.desc) || 0)) / 100);
+      const dg = Math.min(sub, Math.max(0, Number(orc.d.desconto) || 0)), fator = sub > 0 ? 1 - dg / sub : 1;
+      for (const i of todos) {
+        if (!i || i.tipo === "servico") continue;
+        const q = Number(i.qtd) || 0;
+        if (!(q > 0)) continue;
+        const venda = q * (Number(i.preco) || 0) * (1 - Math.min(100, Math.max(0, Number(i.desc) || 0)) / 100) * fator;
+        itens.push({ descricao: String(i.descricao || ""), codigo: String(i.codigo || ""), pid: Number(i.produto_id) || null, qtd: q, venda: finR2(venda), origem: "Orçamento " + (orc.num || c.orcamento.num || "") });
+      }
+    } else if (Array.isArray(c.produtosOrc) && c.produtosOrc.length) {
+      const tot = c.produtosOrc.reduce((s, p) => s + (Number(p.total) || 0), 0), desc = Math.min(tot, Math.max(0, Number(c.descontoProd) || 0)), f = tot > 0 ? 1 - desc / tot : 1;
+      for (const p of c.produtosOrc) { const q = Number(p.qtd) || 1; itens.push({ descricao: String(p.nome || p.descricao || ""), codigo: String(p.codigo || ""), pid: Number(p.produto_id || p.pid) || null, qtd: q, venda: finR2((Number(p.total) || 0) * f), origem: "Produtos da OS" }); }
+    }
+    for (const m of (fe && fe.mat) || []) {
+      if (!m || !(Number(m.qtd) > 0)) continue;
+      const it = (c.itens || []).find((x) => x && x.pid && finNorm(x.nome) === finNorm(m.descricao));
+      itens.push({ descricao: String(m.descricao || ""), codigo: String(m.codigo || ""), pid: it ? Number(it.pid) || null : null, qtd: Number(m.qtd), venda: m.coberto ? 0 : finR2(Number(m.qtd) * (Number(m.preco) || 0)), origem: m.coberto ? "Adicional coberto (sem cobrança)" : "Adicional da OS" });
+    }
+    return { r, c, fe, itens, orc };
+  });
+  // produtos do cadastro: por id e, sem id, pelo código
+  const cods = [...new Set(porOs.flatMap((x) => x.itens.filter((i) => !i.pid && i.codigo).map((i) => i.codigo)))];
+  const porCod = new Map();
+  for (let i = 0; i < cods.length; i += 80) {
+    const parte = cods.slice(i, i + 80);
+    const { results } = await env.DB.prepare(`SELECT id, codigo FROM produtos WHERE codigo IN (${parte.map(() => "?").join(",")})`).bind(...parte).all();
+    for (const p of results || []) porCod.set(String(p.codigo), Number(p.id));
+  }
+  for (const x of porOs) for (const i of x.itens) if (!i.pid && i.codigo && porCod.has(i.codigo)) i.pid = porCod.get(i.codigo);
+  const ids = [...new Set(porOs.flatMap((x) => x.itens.map((i) => i.pid).filter(Boolean)))];
+  const prod = new Map(), ult = {};
+  for (let i = 0; i < ids.length; i += 80) {
+    const parte = ids.slice(i, i + 80);
+    const { results } = await env.DB.prepare(`SELECT id, custo FROM produtos WHERE id IN (${parte.map(() => "?").join(",")})`).bind(...parte).all();
+    for (const p of results || []) prod.set(Number(p.id), Number(p.custo) || 0);
+    Object.assign(ult, await cadUltimasCompras(env, parte));
+  }
+  // mão de obra: custo por hora
+  let mo = [];
+  try { mo = (await env.DB.prepare("SELECT descricao, categoria, unidade, custo FROM mao_obra WHERE situacao = 'Ativo'").all()).results || []; } catch (e) { mo = []; }
+  const ch = finCustoHora(mo);
+  // comissão: a venda do CRM ligada à OS (a OS principal da venda leva a comissão inteira)
+  const opIds = [...new Set(porOs.map((x) => x.c.crm && x.c.crm.id).filter(Boolean).map(String))];
+  const ops = new Map();
+  for (let i = 0; i < opIds.length; i += 80) {
+    const parte = opIds.slice(i, i + 80);
+    const { results } = await env.DB.prepare(`SELECT id, cod, dados FROM crm_oportunidades WHERE id IN (${parte.map(() => "?").join(",")})`).bind(...parte).all();
+    for (const o of results || []) { try { ops.set(String(o.id), { cod: o.cod, d: JSON.parse(o.dados || "{}") }); } catch (e) {} }
+  }
+  return { config: cfg, custoHora: ch, os: porOs.map(({ r, c, fe, itens, orc }) => {
+    const avisos = [];
+    // produtos
+    let pVenda = 0, pCusto = 0, semCusto = 0;
+    for (const i of itens) {
+      const u = i.pid && ult[i.pid] && Number(ult[i.pid].preco) > 0 ? { v: Number(ult[i.pid].preco), f: "última compra" + (ult[i.pid].data ? " (" + String(ult[i.pid].data).slice(0, 10).split("-").reverse().join("/") + ")" : "") }
+        : i.pid && prod.get(i.pid) > 0 ? { v: prod.get(i.pid), f: "custo médio do cadastro" } : null;
+      i.custoUnit = u ? finR2(u.v) : null; i.custo = u ? finR2(u.v * i.qtd) : null; i.fonte = u ? u.f : "sem custo";
+      if (!u) semCusto++;
+      pVenda += i.venda; pCusto += i.custo || 0;
+    }
+    if (semCusto) avisos.push(semCusto + (semCusto === 1 ? " produto sem custo" : " produtos sem custo") + " (sem compra nem custo no cadastro): o custo de produto está menor que o real.");
+    // mão de obra
+    const minutos = relOsMin(c);
+    const pessoas = fe && Array.isArray(fe.pessoas) && fe.pessoas.length ? fe.pessoas : (c.tecnico ? [c.tecnico] : []);
+    const aux = (fe && fe.auxiliar) || c.auxiliar || "";
+    const nTec = Math.max(1, pessoas.length);
+    let moVenda, moFonte;
+    if (fe && fe.valorMO != null) { moVenda = Number(fe.valorMO) || 0; moFonte = fe.cobertura && fe.cobertura.mo ? "coberta (" + (fe.cobertura.tipo || "contrato") + ") · sem cobrança" : "valor fechado na finalização"; }
+    else { moVenda = (c.servicosOrc || []).reduce((s, x) => s + (Number(x && x.total) || 0), 0); moFonte = "previsto no orçamento (OS sem fechamento)"; if (!fe) avisos.push("OS finalizada sem o fechamento da mão de obra: usei o valor do orçamento."); }
+    const horas = minutos / 60;
+    const moCustoTec = ch.tec != null ? horas * ch.tec * nTec : 0, moCustoAux = aux && ch.aux != null ? horas * ch.aux : 0;
+    if (ch.tec == null) avisos.push("Sem custo de hora do técnico no cadastro de Mão de obra: custo da mão de obra ficou zerado.");
+    else if (aux && ch.aux == null) avisos.push("Sem custo de hora do auxiliar no cadastro de Mão de obra: o auxiliar não entrou no custo.");
+    if (!(minutos > 0)) avisos.push("Sem tempo no cliente registrado: custo da mão de obra ficou zerado.");
+    const moCusto = moCustoTec + moCustoAux;
+    // impostos e comissão
+    const impProd = pVenda * cfg.imp_produto / 100, impServ = moVenda * cfg.imp_servico / 100;
+    const receita = pVenda + moVenda;
+    let comissao = 0, comFonte = "sem venda ligada";
+    const op = c.crm && c.crm.id ? ops.get(String(c.crm.id)) : null;
+    if (op && op.d.res && op.d.res.st === "ganho" && op.d.osInstalacao && String(op.d.osInstalacao.id || "") === String(r.id)) {
+      try { const k = crmCalcComissao(op.d, op.d.comRegras || CRM_REGRAS_PADRAO_SEGURO()); comissao = (k.pessoas || []).reduce((s, p) => s + (Number(p.total) || 0), 0); comFonte = "comissão da venda " + (op.cod || "") + " no CRM"; } catch (e) { comFonte = "erro ao calcular a comissão do CRM"; }
+    } else if (op) comFonte = "venda " + (op.cod || "") + " · a comissão fica na OS principal da venda";
+    else if (orc) { comissao = receita * cfg.comissao / 100; comFonte = cfg.comissao + "% padrão (orçamento sem venda no CRM)"; }
+    const custo = pCusto + moCusto, imp = impProd + impServ;
+    const liquido = receita - imp - comissao - custo;
+    return {
+      id: r.id, num: r.num, cliente: c.cliente || "", cidade: c.cidade || "", tipo: c.tipo || "pedido", sub: c.sub || "", servico: c.servico || "",
+      fim: c.finDate || "", equipe: (fe && fe.equipe) || c.tecnico || "", pessoas, auxiliar: aux, minutos: Math.round(minutos),
+      orcNum: orc ? String(orc.num || "") : (c.orcamento && c.orcamento.num) || c.orc || "",
+      coberto: !!(fe && fe.cobertura), cobertura: fe && fe.cobertura ? fe.cobertura.tipo || "contrato" : "",
+      produtos: { venda: finR2(pVenda), custo: finR2(pCusto), semCusto, itens },
+      maoObra: { venda: finR2(moVenda), custo: finR2(moCusto), fonte: moFonte, horas: Math.round(horas * 100) / 100, nTec, aux: !!aux, horaTec: ch.tec, horaAux: ch.aux, custoTec: finR2(moCustoTec), custoAux: finR2(moCustoAux) },
+      impProd: finR2(impProd), impServ: finR2(impServ), impostos: finR2(imp), comissao: finR2(comissao), comFonte,
+      receita: finR2(receita), custo: finR2(custo), liquido: finR2(liquido), margem: receita > 0 ? Math.round(liquido / receita * 1000) / 10 : null, avisos
+    };
+  }) };
+}
+/* GET /api/financeiro-os?id=...  → análise de uma OS finalizada
+ * GET /api/financeiro-os?de=AAAA-MM-DD&ate=AAAA-MM-DD → todas as OS finalizadas no período (pela data de finalização) */
+async function finOsRota(request, env, url, u) {
+  if (request.method !== "GET") return json({ erro: "Método não permitido" }, 405);
+  if (!verFinanceiro(u)) return json({ erro: "Sem permissão para ver a análise financeira. Peça ao administrador para marcar \"Vê análise financeira\" no seu usuário." }, 403);
+  const id = String(url.searchParams.get("id") || "");
+  if (id) {
+    const r = await env.DB.prepare("SELECT id, num, stage, dados FROM ordens_servico WHERE id = ?").bind(id).first();
+    if (!r) return json({ erro: "OS não encontrada." }, 404);
+    if (Number(r.stage) < 7) return json({ erro: "A análise financeira sai quando a OS é finalizada." }, 409);
+    const x = await finCalcular(env, [r]);
+    return json({ config: x.config, custoHora: x.custoHora, os: x.os[0] || null });
+  }
+  const dia = /^\d{4}-\d{2}-\d{2}$/;
+  const de = url.searchParams.get("de") || "", ate = url.searchParams.get("ate") || "";
+  if (!dia.test(de) || !dia.test(ate) || de > ate) return json({ erro: "Período inválido." }, 400);
+  const { results } = await env.DB.prepare("SELECT id, num, stage, dados FROM ordens_servico WHERE stage >= 7").all();
+  const rows = (results || []).filter((r) => { try { const f = JSON.parse(r.dados || "{}").finDate || ""; return f && f >= de && f <= ate; } catch { return false; } });
+  const x = await finCalcular(env, rows);
+  x.os.forEach((o) => { delete o.produtos.itens; });
+  x.os.sort((a, b) => (a.fim < b.fim ? -1 : a.fim > b.fim ? 1 : String(a.num).localeCompare(String(b.num))));
+  return json({ de, ate, config: x.config, custoHora: x.custoHora, os: x.os });
 }
 var MO_PERM = "cad-maoobra";
 var moPode = (u, write) => ehAdmin(u) || (write ? podeUsar(u, MO_PERM) : podeVer(u, MO_PERM));
@@ -6784,6 +6954,7 @@ var worker_default = {
         os_transicoes: u.os_transicoes || [],
         os_papeis: papeisOsDoUsuario(u),
         abre_retrab: !!u.abre_retrab,
+        ver_financeiro: verFinanceiro(u),
         modo_consulta: false,
       }, 200, extra);
     }
@@ -6999,6 +7170,10 @@ var worker_default = {
       } catch (e) {
         return json({ erro: "Falha nos serviços mensais. Tente de novo." }, 500);
       }
+    }
+    if (caminho === "/api/financeiro-os") {
+      try { return await finOsRota(request, env, url, u); }
+      catch (e) { return json({ erro: "Falha na análise financeira da OS. Tente de novo." }, 500); }
     }
     if (caminho === "/api/analise-lucro/config") {
       try { return await analiseConfigRota(request, env, u); }

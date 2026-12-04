@@ -189,6 +189,9 @@
                       (a.abre_retrab
                         ? ' <span class="pf" style="background:#FFE4E1;color:#8E1B14">Abre retrabalho</span>'
                         : "") +
+                      (a.ver_financeiro
+                        ? ' <span class="pf" style="background:#E8F5E9;color:#1B5E20">Vê financeiro</span>'
+                        : "") +
                       "</td><td>" +
                       o(U(a)) +
                       '</td><td><span class="st ' +
@@ -360,6 +363,7 @@
                   comprador: !!u.comprador,
                   autoriza_sc: !!u.autoriza_sc,
                   abre_retrab: !!u.abre_retrab,
+                  ver_financeiro: !!u.ver_financeiro,
                   permissoes: u.permissoes || [],
                   veiculos_ids: u.veiculos_ids || [],
                 })
@@ -576,7 +580,9 @@
           (e && e.autoriza_sc ? " checked" : "") +
           '> <b>Autoriza solicitação de compra</b>&nbsp;— aprova ou recusa as solicitações pendentes em Compras</label><label class="ue-ativo"><input type="checkbox" id="ue-retrab"' +
           (e && e.abre_retrab ? " checked" : "") +
-          '> <b>Abre OS de retrabalho/garantia</b>&nbsp;— abre, a partir de uma OS finalizada ou de um ticket, uma OS sem cobrança vinculada à original</label><h3 class="ue-sec">' +
+          '> <b>Abre OS de retrabalho/garantia</b>&nbsp;— abre, a partir de uma OS finalizada ou de um ticket, uma OS sem cobrança vinculada à original</label><label class="ue-ativo"><input type="checkbox" id="ue-fin"' +
+          (e && e.ver_financeiro ? " checked" : "") +
+          '> <b>Vê análise financeira</b>&nbsp;— custo, impostos, comissão e lucro do orçamento e da OS finalizada (e o Relatório financeiro de OS)</label><h3 class="ue-sec">' +
           (i ? "Senha inicial" : "Redefinir senha") +
           "</h3>" +
           (i
@@ -843,6 +849,7 @@
                 comprador: !!(u.querySelector("#ue-comp") && u.querySelector("#ue-comp").checked),
                 autoriza_sc: !!(u.querySelector("#ue-autsc") && u.querySelector("#ue-autsc").checked),
                 abre_retrab: !!(u.querySelector("#ue-retrab") && u.querySelector("#ue-retrab").checked),
+                ver_financeiro: !!(u.querySelector("#ue-fin") && u.querySelector("#ue-fin").checked),
                 veiculos_ids: Array.prototype.slice
                   .call(u.querySelectorAll("[data-veic]:checked"))
                   .map(function (b) {

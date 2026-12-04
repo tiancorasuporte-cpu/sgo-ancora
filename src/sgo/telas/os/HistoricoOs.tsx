@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 
 import { apiDc } from "@/sgo/lib/dc";
+import { ligarFinanceiroOs } from "@/sgo/telas/os/complementos";
+
+type FinOs = { abrir: (id: string) => void; pode: () => Promise<boolean> };
+function finOs(): FinOs | null {
+  return typeof window === "undefined" ? null : ((window as unknown as { sgoFinOs?: FinOs }).sgoFinOs ?? null);
+}
 
 type Resumo = {
   id: string;
@@ -83,6 +89,13 @@ export function HistoricoOs() {
   const [erro, setErro] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [situacao, setSituacao] = useState<Situacao>("finalizadas");
+  const [verFin, setVerFin] = useState(false);
+
+  // Análise financeira da OS: só para quem tem "Vê análise financeira" (ou administrador)
+  useEffect(() => {
+    ligarFinanceiroOs();
+    void finOs()?.pode().then(setVerFin);
+  }, []);
 
   async function buscar(extra?: {
     q?: string;
@@ -402,6 +415,15 @@ export function HistoricoOs() {
                     <span>Agenda: {os.agenda || "—"}</span>
                     <span>Finalizada: {quando(os.quando) || "—"}</span>
                   </div>
+                  {verFin ? (
+                    <button
+                      type="button"
+                      className="hist-fin-btn"
+                      onClick={() => finOs()?.abrir(os.id)}
+                    >
+                      Análise financeira da OS
+                    </button>
+                  ) : null}
                   {os.subproblema?.nome ? (
                     <p className="os-mute">
                       Problema: {os.subproblema.problema ? os.subproblema.problema + " · " : ""}

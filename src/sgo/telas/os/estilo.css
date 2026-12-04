@@ -81,6 +81,7 @@
 .tela-os .hist-topo .x-btn{color:#fff}
 .tela-os .hist-topo p{margin:4px 0 0;color:#fff}
 .tela-os .hist-corpo{padding:18px;overflow-y:auto;display:flex;flex-direction:column;gap:14px}
+.tela-os .hist-fin-btn{align-self:flex-start;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:9px;border:1.5px solid #141414;background:#141414;color:#FFD200;font:700 14px Inter,system-ui,sans-serif;cursor:pointer}.tela-os .hist-fin-btn:hover{background:#2b2b2b}.tela-os .hist-fin-btn:focus-visible{outline:3px solid #FFD200;outline-offset:2px}
 .tela-os .hist-fatos{display:flex;flex-wrap:wrap;gap:8px 16px;font:500 13px Inter,sans-serif}
 @media (max-width:800px){
   .tela-os .hist-linha{grid-template-columns:1fr 1fr}

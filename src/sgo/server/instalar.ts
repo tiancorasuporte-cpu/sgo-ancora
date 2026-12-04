@@ -274,6 +274,8 @@ async function garantirExtrasUsuarios(sql: ReturnType<typeof sgoSql>) {
   `);
   // Compras: "Autoriza solicitação de compra" no usuário e status pendente/recusado na solicitação
   await sql.unsafe(`alter table sgo.usuarios add column if not exists autoriza_sc bigint not null default 0;`);
+  // Análise financeira (lucro do orçamento e da OS): quem pode ver (Usuários)
+  await sql.unsafe(`alter table sgo.usuarios add column if not exists ver_financeiro bigint not null default 0;`);
   // OS de retrabalho / garantia: quem pode abrir (Usuários)
   await sql.unsafe(`alter table sgo.usuarios add column if not exists abre_retrab bigint not null default 0;`);
   // Só olha as travas da tabela sgo.compras_solicitacoes (existe outra de mesmo nome em public).
