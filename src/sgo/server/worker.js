@@ -1769,14 +1769,15 @@ var ACOES = {
   lev(c, a, u, q) {
     if (c.stage !== 5 || !idTecIgual(c.tecnicoId, u.id) || c.tipo !== "visita") return { erro: "Esta OS n\xE3o \xE9 uma visita de or\xE7amento em execu\xE7\xE3o com voc\xEA." };
     if (c.confPend) return { erro: "A conferência já foi enviada. O orçamento não pode mais ser alterado." };
-    const itens = (Array.isArray(a.dados && a.dados.itens) ? a.dados.itens : []).map((r) => {
-      const pid = parseInt(r.pid, 10);
-      const codigo = txt(r.codigo, 40);
-      return { qtd: (parseInt(r.qtd, 10) || 0) + "x", nome: txt(r.nome, 120), obs: txt(r.obs, 200), codigo: codigo || undefined, pid: pid > 0 ? pid : undefined };
-    }).filter((r) => r.nome && parseInt(r.qtd, 10) > 0).slice(0, 60);
-    if (!itens.length) return { erro: "Inclua pelo menos um equipamento ou servi\xE7o." };
-    const lev = { itens, obs: txt(a.dados.obs, 1e3) };
-    return { card: Object.assign({}, c, { lev, hist: (c.hist || []).concat([h(q, c.tecnico || "T\xE9cnico", (c.lev ? "T\xE9cnico atualizou o or\xE7amento: " : "T\xE9cnico registrou or\xE7amento: ") + itens.length + (itens.length === 1 ? " item" : " itens"))]) }) };
+    const levs = levsDoPedido(c, a.dados);
+    if (!levs.length) return { erro: "Inclua pelo menos um equipamento ou servi\xE7o." };
+    const n = levs.reduce((s, o) => s + o.itens.length, 0);
+    const lev = { itens: levs[0].itens, obs: levs[0].obs, titulo: levs[0].titulo || "" };
+    const quem = c.tecnico || "T\xE9cnico";
+    const txtHist = levs.length > 1
+      ? "T\xE9cnico registrou " + levs.length + " or\xE7amentos (" + n + (n === 1 ? " item" : " itens") + ")"
+      : ((c.lev || (c.levs && c.levs.length)) ? "T\xE9cnico atualizou o or\xE7amento: " : "T\xE9cnico registrou or\xE7amento: ") + n + (n === 1 ? " item" : " itens");
+    return { card: Object.assign({}, c, { lev, levs, hist: (c.hist || []).concat([h(q, quem, txtHist)]) }) };
   },
   aceitar(c, a, u, q) {
     if (c.stage !== 5 || !idTecIgual(c.tecnicoId, u.id) || !c.confPend) return { erro: "N\xE3o h\xE1 confer\xEAncia aguardando o seu aceite." };
@@ -4447,12 +4448,61 @@ async function crmInserir(env, op, quem) {
   throw new Error("cod");
 }
 
+function itemLev(r) {
+  const pid = parseInt(r && r.pid, 10);
+  const codigo = txt(r && r.codigo, 40);
+  return { qtd: (parseInt(r && r.qtd, 10) || 0) + "x", nome: txt(r && r.nome, 120), obs: txt(r && r.obs, 200), codigo: codigo || undefined, pid: pid > 0 ? pid : undefined };
+}
+function itensLevValidos(lista) {
+  return (Array.isArray(lista) ? lista : []).map(itemLev).filter((r) => r.nome && parseInt(r.qtd, 10) > 0).slice(0, 60);
+}
+/** Pedido do técnico: vários orçamentos na mesma visita, ou o formato antigo de um só. */
+function levsDoPedido(c, dados) {
+  const d = dados || {};
+  if (Array.isArray(d.orcamentos)) {
+    const vistos = {};
+    return d.orcamentos.slice(0, 12).map((o, i) => {
+      let id = txt(o && o.id, 40) || ("q-" + (i + 1));
+      if (vistos[id]) id = id + "-" + (i + 1);
+      vistos[id] = 1;
+      return { id, titulo: txt(o && o.titulo, 80), itens: itensLevValidos(o && o.itens), obs: txt(o && o.obs, 1e3) };
+    }).filter((o) => o.itens.length);
+  }
+  const itens = itensLevValidos(d.itens);
+  if (!itens.length) return [];
+  const id = (Array.isArray(c.levs) && c.levs[0] && c.levs[0].id) || ("os:" + c.id);
+  return [{ id, titulo: txt(d.titulo, 80), itens, obs: txt(d.obs, 1e3) }];
+}
+function levsDaOs(os) {
+  if (!os) return [];
+  if (Array.isArray(os.levs) && os.levs.length) {
+    return os.levs.map((o, i) => ({
+      id: String((o && o.id) || ("q-" + i)).slice(0, 40),
+      titulo: String((o && o.titulo) || "").trim().slice(0, 80),
+      itens: Array.isArray(o && o.itens) ? o.itens : [],
+      obs: String((o && o.obs) || "").slice(0, 2000)
+    })).filter((o) => o.itens.some((i) => String(i.nome || "").trim()));
+  }
+  const lev = os.lev || {};
+  const itens = Array.isArray(lev.itens) ? lev.itens : [];
+  if (!itens.some((i) => String(i.nome || "").trim())) return [];
+  return [{ id: "os:" + os.id, titulo: String(lev.titulo || "").trim().slice(0, 80), itens, obs: String(lev.obs || "").slice(0, 2000) }];
+}
+function mapItensLt(itens) {
+  return (Array.isArray(itens) ? itens : []).map((i) => {
+    const pid = parseInt(i.pid, 10);
+    const codigo = String(i.codigo || "").trim().slice(0, 40);
+    return { qtd: parseInt(String(i.qtd || "").replace(/\D+/g, ""), 10) || 1, nome: String(i.nome || "").trim().slice(0, 160), obs: String(i.obs || "").trim().slice(0, 160), codigo: codigo || undefined, pid: pid > 0 ? pid : undefined };
+  }).filter((i) => i.nome);
+}
+
 // Visita de orçamento concluída no Quadro de OS (Executado/Finalizado, com orçamento levantado) → oportunidade no CRM
 async function crmDaOS(env, os, quem) {
   if (!os || os.tipo !== "visita" || !(os.stage >= 6)) return;
-  let lt = null;
-  try { lt = await ltGarantir(env, os); } catch (e) {}
-  if (!os.lev) os.lev = { itens: [], obs: "" };
+  let lts = [];
+  try { lts = await ltGarantirTodos(env, os); } catch (e) {}
+  const quotes = levsDaOs(os);
+  if (!os.lev) os.lev = quotes[0] ? { itens: quotes[0].itens, obs: quotes[0].obs, titulo: quotes[0].titulo } : { itens: [], obs: "" };
   if (!Array.isArray(os.lev.itens)) os.lev.itens = [];
   const ja = await env.DB.prepare("SELECT id FROM crm_oportunidades WHERE os_id = ?").bind(os.id).first();
   if (ja) return;
@@ -4461,15 +4511,26 @@ async function crmDaOS(env, os, quem) {
     const t = await env.DB.prepare("SELECT dados FROM tickets WHERE num = ?").bind(os.ticket).first();
     if (t) { try { const d = JSON.parse(t.dados); contato = d.contato && d.contato !== "—" ? d.contato : ""; tel = d.tel || d.telefone || ""; } catch {} }
   }
-  const hoje = crmHoje(), n = os.lev.itens.length;
+  const hoje = crmHoje();
+  const lista = quotes.length ? quotes : [{ titulo: "", itens: os.lev.itens, obs: os.lev.obs || "" }];
+  const itens = [];
+  const obsPartes = [];
+  for (const q of lista) {
+    const pref = q.titulo ? "[" + q.titulo + "] " : "";
+    for (const i of q.itens || []) itens.push({ q: parseInt(i.qtd, 10) || 1, d: pref + String(i.nome || "") + (i.obs ? " (" + i.obs + ")" : "") });
+    if (q.obs) obsPartes.push((q.titulo ? q.titulo + ": " : "") + q.obs);
+  }
+  const n = itens.length;
+  const levObs = obsPartes.join("\n");
+  const ltTxt = lts.length ? " · " + lts.map((l) => "L.T. " + l.num + (l.titulo ? " (" + l.titulo + ")" : "")).join(", ") : "";
   const op = {
     id: "op-" + aleatorio(8), cod: "", cliente: os.cliente || "", contato, tel, cidade: os.cidade && os.cidade !== "—" ? os.cidade : "",
     servico: "", descricao: os.servico || os.obs || "", os: "OS-" + os.num, osId: os.id, ticketCom: os.ticketCom || null,
     tecnico: os.tecnico || "", tecnicoId: os.tecnicoId || null, visita: os.agDate || hoje, vendedor: "", aux: [], apoio: [],
     etapa: "montar", desde: hoje, criado: hoje, valor: 0, total: 0, prazo: 36, validade: "",
-    itens: os.lev.itens.map((i) => ({ q: parseInt(i.qtd, 10) || 1, d: String(i.nome || "") + (i.obs ? " (" + i.obs + ")" : "") })),
-    levObs: os.lev.obs || "",
-    hist: [{ data: hoje, tipo: "sis", autor: "Sistema", texto: "Criada automaticamente ao concluir a visita técnica da OS " + os.num + (lt ? " · levantamento técnico L.T. " + lt.num : "") + " · levantado por " + (os.tecnico || "técnico") + " (" + n + (n === 1 ? " item" : " itens") + ")" + (os.lev.obs ? ". Obs. do técnico: " + os.lev.obs : "") }]
+    itens,
+    levObs,
+    hist: [{ data: hoje, tipo: "sis", autor: "Sistema", texto: "Criada automaticamente ao concluir a visita técnica da OS " + os.num + ltTxt + " · levantado por " + (os.tecnico || "técnico") + " (" + (quotes.length > 1 ? quotes.length + " orçamentos · " : "") + n + (n === 1 ? " item" : " itens") + ")" + (levObs ? ". Obs. do técnico: " + levObs : "") }]
   };
   await leadNaOportunidade(env, os, op);
   const criada = await crmInserir(env, op, quem);
@@ -5286,34 +5347,54 @@ async function ltSincronizar(env) {
     await ltGarantir(env, d);
   }
 }
-// Cria (se ainda não existir) o L.T. da OS de visita concluída e devolve { id, num }
+// Um L.T. por orçamento da visita. O primeiro de uma OS antiga (sem chave) é reaproveitado.
 async function ltGarantir(env, d) {
-  if (!d || !d.id || d.tipo !== "visita" || !(d.stage >= 6)) return null;
-  const ja = await env.DB.prepare("SELECT id, num, status FROM levantamentos WHERE os_id = ?").bind(d.id).first();
-  if (ja) return ja;
-  const lev = d.lev || {};
-  const itens = (Array.isArray(lev.itens) ? lev.itens : []).map((i) => {
-    const pid = parseInt(i.pid, 10);
-    const codigo = String(i.codigo || "").trim().slice(0, 40);
-    return { qtd: parseInt(String(i.qtd || "").replace(/\D+/g, ""), 10) || 1, nome: String(i.nome || "").trim().slice(0, 160), obs: String(i.obs || "").trim().slice(0, 160), codigo: codigo || undefined, pid: pid > 0 ? pid : undefined };
-  }).filter((i) => i.nome);
-  {
-    const r = { id: d.id, num: d.num };
-    const agora = Date.now();
-    for (let t = 0; t < 3; t++) {
+  const todos = await ltGarantirTodos(env, d);
+  return todos[0] || null;
+}
+async function ltGarantirTodos(env, d) {
+  if (!d || !d.id || d.tipo !== "visita" || !(d.stage >= 6)) return [];
+  const quotes = levsDaOs(d);
+  if (!quotes.length) return [];
+  const agora = Date.now();
+  const saida = [];
+  for (const q of quotes) {
+    const chave = String(q.id || ("os:" + d.id)).slice(0, 40);
+    const itens = mapItensLt(q.itens);
+    const titulo = q.titulo || "";
+    const obs = String(q.obs || "").slice(0, 2000);
+    let ja = await env.DB.prepare("SELECT id, num, status FROM levantamentos WHERE chave = ?").bind(chave).first();
+    if (!ja && chave === "os:" + d.id) {
+      ja = await env.DB.prepare("SELECT id, num, status FROM levantamentos WHERE os_id = ? AND chave IS NULL ORDER BY seq LIMIT 1").bind(d.id).first();
+      if (ja) await env.DB.prepare("UPDATE levantamentos SET chave = ?, atualizado_em = ? WHERE id = ? AND chave IS NULL").bind(chave, agora, ja.id).run();
+    }
+    if (ja) {
+      if (ja.status === "pendente") {
+        await env.DB.prepare("UPDATE levantamentos SET itens = ?, obs = ?, titulo = ?, atualizado_em = ? WHERE id = ? AND status = 'pendente'")
+          .bind(JSON.stringify(itens), obs, titulo, agora, ja.id).run();
+      }
+      saida.push({ id: ja.id, num: ja.num, status: ja.status, titulo });
+      continue;
+    }
+    let criado = null;
+    for (let t = 0; t < 3 && !criado; t++) {
       const m = await env.DB.prepare("SELECT MAX(seq) AS n FROM levantamentos").first();
       const seq = (m && m.n || 0) + 1, num = String(seq).padStart(4, "0");
+      const id = "lt-" + aleatorio(6);
       try {
-        await env.DB.prepare("INSERT INTO levantamentos (id, seq, num, os_id, os_num, cliente, cidade, tecnico, data, itens, obs, status, criado_em, atualizado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,'pendente',?,?)")
-          .bind("lt-" + aleatorio(6), seq, num, r.id, r.num, d.cliente || "", d.cidade && d.cidade !== "—" ? d.cidade : "", d.tecnico || "", d.agDate || "", JSON.stringify(itens), String(lev.obs || "").slice(0, 2000), agora, agora).run();
-        break;
+        await env.DB.prepare("INSERT INTO levantamentos (id, seq, num, os_id, os_num, cliente, cidade, tecnico, data, itens, obs, status, criado_em, atualizado_em, titulo, chave) VALUES (?,?,?,?,?,?,?,?,?,?,?,'pendente',?,?,?,?)")
+          .bind(id, seq, num, d.id, d.num, d.cliente || "", d.cidade && d.cidade !== "—" ? d.cidade : "", d.tecnico || "", d.agDate || "", JSON.stringify(itens), obs, agora, agora, titulo, chave).run();
+        criado = { id, num, status: "pendente", titulo };
       } catch (e) {
         if (!/UNIQUE/i.test(String(e && e.message))) throw e;
-        if (await env.DB.prepare("SELECT 1 FROM levantamentos WHERE os_id = ?").bind(r.id).first()) break;
+        const ex = await env.DB.prepare("SELECT id, num, status FROM levantamentos WHERE chave = ?").bind(chave).first();
+        if (ex) criado = { id: ex.id, num: ex.num, status: ex.status, titulo };
+        else if (t === 2) throw e;
       }
     }
+    if (criado) saida.push(criado);
   }
-  return await env.DB.prepare("SELECT id, num, status FROM levantamentos WHERE os_id = ?").bind(d.id).first();
+  return saida;
 }
 function ltSaida(r) {
   const o = Object.assign({}, r);

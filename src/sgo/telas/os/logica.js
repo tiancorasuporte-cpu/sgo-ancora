@@ -7,6 +7,40 @@ export function montar(__EU) {
 
   var EU = __EU,
     EU_ADMIN = !EU || !!EU.admin;
+  function levsDaCard(e) {
+    if (!e) return [];
+    if (Array.isArray(e.levs) && e.levs.length)
+      return e.levs
+        .map(function (o, i) {
+          return {
+            id: (o && o.id) || "q-" + i,
+            titulo: String((o && o.titulo) || "").trim(),
+            itens: Array.isArray(o && o.itens) ? o.itens : [],
+            obs: String((o && o.obs) || ""),
+          };
+        })
+        .filter(function (o) {
+          return o.itens.length || o.titulo || o.obs;
+        });
+    if (e.lev && Array.isArray(e.lev.itens) && e.lev.itens.length)
+      return [{ id: "os:" + e.id, titulo: String(e.lev.titulo || "").trim(), itens: e.lev.itens, obs: String(e.lev.obs || "") }];
+    return [];
+  }
+  function linhasDeItens(itens) {
+    var rows = (itens || []).map(function (o) {
+      return {
+        qtd: String(parseInt(o.qtd, 10) || 1),
+        nome: o.nome || "",
+        obs: o.obs || "",
+        codigo: o.codigo || "",
+        pid: o.pid || 0,
+      };
+    });
+    return rows.length ? rows : [{ qtd: "1", nome: "", obs: "" }];
+  }
+  function novoOrcId() {
+    return "q-" + Math.random().toString(36).slice(2, 8);
+  }
   var ADMIN = "Administrador",
     SENHA_DEMO = "1234",
     STAGES = [
@@ -1303,69 +1337,150 @@ export function montar(__EU) {
       );
     }
     openLev(e) {
-      var a =
-        e.lev && e.lev.itens.length
-          ? e.lev.itens.map(function (o) {
-              return { qtd: String(parseInt(o.qtd, 10) || 1), nome: o.nome, obs: o.obs || "" };
+      var lista = levsDaCard(e),
+        quotes = lista.length
+          ? lista.map(function (o) {
+              return { id: o.id, titulo: o.titulo, rows: linhasDeItens(o.itens), obs: o.obs };
             })
-          : [{ qtd: "1", nome: "", obs: "" }];
+          : [{ id: "os:" + e.id, titulo: "", rows: [{ qtd: "1", nome: "", obs: "" }], obs: "" }],
+        q = quotes[0];
       this.setState({
-        levM: { id: e.id, rows: a, obs: (e.lev && e.lev.obs) || "", err: "" },
+        levM: { id: e.id, quotes: quotes, ativo: 0, titulo: q.titulo, rows: q.rows, obs: q.obs, err: "" },
         vdone: null,
       });
     }
-    setLevM(e) {
-      this.setState({ levM: Object.assign({}, this.state.levM, e) });
+    setLevM(p) {
+      var cur = this.state.levM || {},
+        m = Object.assign({}, cur, p),
+        quotes = (m.quotes || []).slice();
+      if (quotes[m.ativo || 0])
+        quotes[m.ativo || 0] = Object.assign({}, quotes[m.ativo || 0], {
+          titulo: m.titulo || "",
+          rows: m.rows,
+          obs: m.obs || "",
+        });
+      m.quotes = quotes;
+      this.setState({ levM: m });
+    }
+    selectLev(i) {
+      var m = this.state.levM;
+      if (!m || !m.quotes || !m.quotes[i] || i === m.ativo) return;
+      var quotes = m.quotes.slice();
+      quotes[m.ativo] = Object.assign({}, quotes[m.ativo], { titulo: m.titulo || "", rows: m.rows, obs: m.obs || "" });
+      var q = quotes[i];
+      this.setState({
+        levM: Object.assign({}, m, { quotes: quotes, ativo: i, titulo: q.titulo, rows: q.rows, obs: q.obs, err: "" }),
+      });
+    }
+    addLev() {
+      var m = this.state.levM;
+      if (!m) return;
+      if ((m.quotes || []).length >= 12) {
+        this.setLevM({ err: "No m\xE1ximo 12 or\xE7amentos nesta visita." });
+        return;
+      }
+      var quotes = (m.quotes || []).slice();
+      if (quotes[m.ativo])
+        quotes[m.ativo] = Object.assign({}, quotes[m.ativo], { titulo: m.titulo || "", rows: m.rows, obs: m.obs || "" });
+      var nova = { id: novoOrcId(), titulo: "", rows: [{ qtd: "1", nome: "", obs: "" }], obs: "" };
+      quotes.push(nova);
+      this.setState({
+        levM: Object.assign({}, m, {
+          quotes: quotes,
+          ativo: quotes.length - 1,
+          titulo: "",
+          rows: nova.rows,
+          obs: "",
+          err: "",
+        }),
+      });
+    }
+    removeLev() {
+      var m = this.state.levM;
+      if (!m || !m.quotes || m.quotes.length < 2) return;
+      var quotes = m.quotes.filter(function (_q, i) {
+          return i !== m.ativo;
+        }),
+        i = Math.min(m.ativo, quotes.length - 1),
+        q = quotes[i];
+      this.setState({
+        levM: Object.assign({}, m, { quotes: quotes, ativo: i, titulo: q.titulo, rows: q.rows, obs: q.obs, err: "" }),
+      });
     }
     confirmLev() {
       var e = this.state.levM,
         a = this.find(e.id),
-        o = e.rows.filter(function (c) {
-          return c.nome.trim();
-        });
+        quotes = (e.quotes || []).slice(),
+        lista = [],
+        ruim = !1;
+      if (quotes[e.ativo])
+        quotes[e.ativo] = Object.assign({}, quotes[e.ativo], { titulo: e.titulo || "", rows: e.rows, obs: e.obs || "" });
       if (a.confPend || a.stage !== 5) {
         this.setLevM({ err: "O orçamento só pode ser alterado antes da conferência." });
         return;
       }
-      if (!o.length) {
-        this.setLevM({ err: "Inclua pelo menos um equipamento ou servi\xE7o." });
-        return;
-      }
-      if (
-        o.some(function (c) {
-          return !(parseInt(c.qtd, 10) > 0);
-        })
-      ) {
+      quotes.forEach(function (q) {
+        var rows = (q.rows || []).filter(function (c) {
+          return c.nome && c.nome.trim();
+        });
+        if (!rows.length) return;
+        if (
+          rows.some(function (c) {
+            return !(parseInt(c.qtd, 10) > 0);
+          })
+        )
+          ruim = !0;
+        lista.push({
+          id: q.id,
+          titulo: String(q.titulo || "").trim(),
+          itens: rows.map(function (c) {
+            var pid = parseInt(c.pid, 10);
+            return {
+              qtd: parseInt(c.qtd, 10) + "x",
+              nome: c.nome.trim(),
+              obs: (c.obs || "").trim(),
+              codigo: c.codigo ? String(c.codigo).trim() : undefined,
+              pid: pid > 0 ? pid : undefined,
+            };
+          }),
+          obs: String(q.obs || "").trim(),
+        });
+      });
+      if (ruim) {
         this.setLevM({ err: "Confira as quantidades." });
         return;
       }
-      var r = {
-          itens: o.map(function (c) {
-            return { qtd: parseInt(c.qtd, 10) + "x", nome: c.nome.trim(), obs: c.obs.trim() };
-          }),
-          obs: e.obs.trim(),
-        },
+      if (!lista.length) {
+        this.setLevM({ err: "Inclua pelo menos um equipamento ou servi\xE7o." });
+        return;
+      }
+      var r = { itens: lista[0].itens, obs: lista[0].obs, titulo: lista[0].titulo },
+        n = lista.reduce(function (s, q) {
+          return s + q.itens.length;
+        }, 0),
         s = a.tecnico || this.state.role,
         d =
-          (a.lev
-            ? "T\xE9cnico atualizou o or\xE7amento: "
-            : "T\xE9cnico registrou or\xE7amento: ") +
-          r.itens.length +
-          (r.itens.length === 1 ? " item" : " itens");
+          lista.length > 1
+            ? "T\xE9cnico registrou " + lista.length + " or\xE7amentos (" + n + (n === 1 ? " item" : " itens") + ")"
+            : (a.lev ? "T\xE9cnico atualizou o or\xE7amento: " : "T\xE9cnico registrou or\xE7amento: ") +
+              n +
+              (n === 1 ? " item" : " itens");
       (this.patch(a.id, function (c) {
-        return Object.assign({}, c, { lev: r, hist: c.hist.concat([h(nowLabel(), s, d)]) });
+        return Object.assign({}, c, { lev: r, levs: lista, hist: c.hist.concat([h(nowLabel(), s, d)]) });
       }),
         this.setState({ levM: null }),
         this.showToast(
           "ok",
-          "Or\xE7amento salvo na OS " + a.num + ". Ao concluir a visita, ele vai para o Comercial.",
+          lista.length > 1
+            ? lista.length + " or\xE7amentos salvos na OS " + a.num + ". Ao concluir a visita, cada um vira um levantamento para o Comercial."
+            : "Or\xE7amento salvo na OS " + a.num + ". Ao concluir a visita, ele vai para o Comercial.",
         ));
     }
     nextTk() {
       return ((this.tkSeq = (this.tkSeq || 30) + 1), "TK-" + ("0000" + this.tkSeq).slice(-4));
     }
     openVdone(e) {
-      if (!e.lev || !e.lev.itens.length) {
+      if (!levsDaCard(e).length) {
         this.showToast(
           "err",
           "Antes de concluir, o t\xE9cnico precisa incluir o or\xE7amento na OS " +
@@ -1384,7 +1499,9 @@ export function montar(__EU) {
         o = this.state.role,
         r = this;
       if (!e.busy) {
-        var s = a.lev.itens.length;
+        var s = levsDaCard(a).reduce(function (n, q) {
+          return n + q.itens.length;
+        }, 0);
         (this.setState({ vdone: Object.assign({}, e, { busy: !0 }) }),
           (function () {
             var c = r.find(e.id);
@@ -2408,6 +2525,10 @@ export function montar(__EU) {
         tst = testeInfo(e),
         podeT = !I && e.stage === 6 && a.podeTeste(e),
         levItens = e.lev && Array.isArray(e.lev.itens) ? e.lev.itens : [],
+        orcsChip = levsDaCard(e),
+        nOrcChip = orcsChip.reduce(function (s, q) {
+          return s + q.itens.length;
+        }, 0),
         pendingToName =
           I && e.pending && STAGES[e.pending.to] ? STAGES[e.pending.to].name : "";
       return (
@@ -2482,17 +2603,21 @@ export function montar(__EU) {
           fromTecnico: e.stage === 1 && !!e.fromTecnico,
           fromTecnicoLabel: "Solicitado pelo t\xE9cnico" + (e.tecnico ? " \xB7 " + e.tecnico : ""),
           tipoLabel: tipoShort(e),
-          hasLevChip: e.tipo === "visita" && (!!e.lev || e.stage === 5),
+          hasLevChip: e.tipo === "visita" && (orcsChip.length > 0 || !!e.lev || e.stage === 5),
           levChip:
-            e.tipo === "visita" && e.stage >= 6 && e.lev && !e.ticketCom
-              ? "Orçamento no CRM do Comercial"
+            e.tipo === "visita" && e.stage >= 6 && (orcsChip.length || e.lev) && !e.ticketCom
+              ? orcsChip.length > 1
+                ? orcsChip.length + " or\xE7amentos no CRM do Comercial"
+                : "Orçamento no CRM do Comercial"
               : e.ticketCom
                 ? "Or\xE7amento no Comercial \xB7 " + e.ticketCom
-                : e.lev
-                  ? "Or\xE7amento: " +
-                    levItens.length +
-                    (levItens.length === 1 ? " item levantado" : " itens levantados")
-                  : "Or\xE7amento ainda n\xE3o inclu\xEDdo",
+                : orcsChip.length > 1
+                  ? orcsChip.length + " or\xE7amentos \xB7 " + nOrcChip + (nOrcChip === 1 ? " item" : " itens")
+                  : orcsChip.length || e.lev
+                    ? "Or\xE7amento: " +
+                      (nOrcChip || levItens.length) +
+                      ((nOrcChip || levItens.length) === 1 ? " item levantado" : " itens levantados")
+                    : "Or\xE7amento ainda n\xE3o inclu\xEDdo",
           tipoCls: "tipo tipo-" + e.tipo,
           fromComprasLabel: "Voltou de compras \xB7 separar " + v + (v === 1 ? " item" : " itens"),
           prevMax: x,
@@ -3339,12 +3464,26 @@ export function montar(__EU) {
             n.stage === 5 &&
             !n.confPend &&
             (a === "Assist\xEAncia" || o),
-          levBtn: n.lev ? "Editar or\xE7amento levantado" : "Incluir or\xE7amento",
+          levBtn: levsDaCard(n).length ? "Editar or\xE7amentos" : "Incluir or\xE7amento",
           lev: function () {
             e.openLev(n);
           },
-          hasLev: !!n.lev,
+          hasLev: levsDaCard(n).length > 0 || !!n.lev,
           showMat: n.tipo !== "visita",
+          levOrcs: (function () {
+            var lista = levsDaCard(n);
+            return lista.map(function (o, i) {
+              return {
+                titulo: o.titulo || (lista.length > 1 ? "Or\xE7amento " + (i + 1) : ""),
+                showTitulo: lista.length > 1 || !!o.titulo,
+                itens: o.itens.map(function (t) {
+                  return { qtd: t.qtd, nome: t.nome, obs: t.obs, hasObs: !!t.obs };
+                }),
+                hasObs: !!o.obs,
+                obs: o.obs || "",
+              };
+            });
+          })(),
           levItens: n.lev && Array.isArray(n.lev.itens)
             ? n.lev.itens.map(function (t) {
                 return { qtd: t.qtd, nome: t.nome, obs: t.obs, hasObs: !!t.obs };
@@ -4222,6 +4361,31 @@ export function montar(__EU) {
           obs: _.obs,
           hasErr: !!_.err,
           err: _.err,
+          titulo: _.titulo || "",
+          onTitulo: function (t) {
+            e.setLevM({ titulo: t.target.value, err: "" });
+          },
+          quotes: (_.quotes || []).map(function (q, i) {
+            var n = (q.rows || []).filter(function (r) {
+              return r.nome && String(r.nome).trim();
+            }).length;
+            return {
+              label: (q.titulo && String(q.titulo).trim()) || "Or\xE7amento " + (i + 1),
+              detalhe: n ? n + (n === 1 ? " item" : " itens") : "vazio",
+              on: i === _.ativo,
+              select: function () {
+                e.selectLev(i);
+              },
+            };
+          }),
+          addQuote: function () {
+            e.addLev();
+          },
+          removeQuote: function () {
+            e.removeLev();
+          },
+          canRemove: (_.quotes || []).length > 1,
+          saveLabel: (_.quotes || []).length > 1 ? "Salvar or\xE7amentos" : "Salvar or\xE7amento",
           rows: _.rows.map(function (t, i) {
             function b(p) {
               var w = e.state.levM.rows.map(function (g, C) {
@@ -4268,12 +4432,16 @@ export function montar(__EU) {
         Te = null;
       if (we) {
         var W = this.find(we.id),
-          Ve = W.lev.itens.length;
+          quotesW = levsDaCard(W),
+          Ve = quotesW.reduce(function (s, q) {
+            return s + q.itens.length;
+          }, 0);
         Te = {
           num: W.num,
           cliente: W.cliente,
           tk: we.tk,
           resumo:
+            (quotesW.length > 1 ? quotesW.length + " or\xE7amentos \xB7 " : "") +
             Ve +
             (Ve === 1 ? " item levantado pelo t\xE9cnico" : " itens levantados pelo t\xE9cnico") +
             (W.tecnico ? " (" + W.tecnico + ")" : ""),

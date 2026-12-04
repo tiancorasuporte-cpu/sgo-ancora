@@ -1482,10 +1482,40 @@ export function QuadroOsView({ v }: { v: any }) {
                     <>
                       <div className={"z35"}>
                         <h3 className={"z36"}>
-                          {"Orçamento levantado pelo técnico"}
+                          {t(arr(v["open"]?.["levOrcs"]).length > 1 ? "Orçamentos levantados pelo técnico" : "Orçamento levantado pelo técnico")}
                         </h3>
                         <div className={"z37"}>
-                          {arr(v["open"]?.["levItens"]).map((_lv19: any, _i19: number) => (
+                          {arr(v["open"]?.["levOrcs"]).length ? arr(v["open"]?.["levOrcs"]).map((_orc19: any, _oi19: number) => (
+                            <Fragment key={chave(_orc19, _oi19)}>
+                              <div style={{ marginTop: _oi19 ? 12 : 0 }}>
+                                {E(_orc19?.["showTitulo"]) ? (
+                                  <div className={"z36"} style={{ fontSize: 14, marginBottom: 6 }}>{t(_orc19?.["titulo"])}</div>
+                                ) : null}
+                                {arr(_orc19?.["itens"]).map((_lv19: any, _i19: number) => (
+                                  <div className={"z38"} key={chave(_lv19, _i19)}>
+                                    <span className={"z39"}>
+                                      {t(_lv19?.["qtd"])}
+                                    </span>
+                                    <span className={"z3a"}>
+                                      <span className={"z12"}>
+                                        {t(_lv19?.["nome"])}
+                                      </span>
+                                      {E(_lv19?.["hasObs"]) ? (
+                                        <span className={"z3b"}>
+                                          {t(_lv19?.["obs"])}
+                                        </span>
+                                      ) : null}
+                                    </span>
+                                  </div>
+                                ))}
+                                {E(_orc19?.["hasObs"]) ? (
+                                  <div className={"z3c"}>
+                                    {t(("Observações: " + s(_orc19?.["obs"])))}
+                                  </div>
+                                ) : null}
+                              </div>
+                            </Fragment>
+                          )) : arr(v["open"]?.["levItens"]).map((_lv19: any, _i19: number) => (
                             <Fragment key={chave(_lv19, _i19)}>
                                 <div className={"z38"}>
                                   <span className={"z39"}>
@@ -1496,22 +1526,18 @@ export function QuadroOsView({ v }: { v: any }) {
                                       {t(_lv19?.["nome"])}
                                     </span>
                                     {E(_lv19?.["hasObs"]) ? (
-                                      <>
-                                        <span className={"z3b"}>
-                                          {t(_lv19?.["obs"])}
-                                        </span>
-                                      </>
+                                      <span className={"z3b"}>
+                                        {t(_lv19?.["obs"])}
+                                      </span>
                                     ) : null}
                                   </span>
                                 </div>
                             </Fragment>
                           ))}
-                          {E(v["open"]?.["hasLevObs"]) ? (
-                            <>
-                              <div className={"z3c"}>
-                                {t(("Observações: " + s(v["open"]?.["levObs"])))}
-                              </div>
-                            </>
+                          {!arr(v["open"]?.["levOrcs"]).length && E(v["open"]?.["hasLevObs"]) ? (
+                            <div className={"z3c"}>
+                              {t(("Observações: " + s(v["open"]?.["levObs"])))}
+                            </div>
                           ) : null}
                         </div>
                         <span className={"z1d"}>
@@ -2688,7 +2714,7 @@ export function QuadroOsView({ v }: { v: any }) {
                       {t(("OS " + s(v["levM"]?.["num"]) + " · " + s(v["levM"]?.["equipe"])))}
                     </span>
                     <span className={"z41"}>
-                      {"Incluir orçamento"}
+                      {"Orçamentos da visita"}
                     </span>
                   </div>
                   <button className={"x-btn z2m"} onClick={fn(v["closeLevM"])} aria-label={"Cancelar"}>
@@ -2699,7 +2725,23 @@ export function QuadroOsView({ v }: { v: any }) {
                 </div>
                 <div className={"z54"}>
                   <div className={"z43"}>
-                    {t((s(v["levM"]?.["cliente"]) + " · liste todos os equipamentos e serviços que o local precisa. Isso vai para o Comercial negociar com o cliente."))}
+                    {t((s(v["levM"]?.["cliente"]) + " · se o cliente pediu coisas distintas, abra um orçamento para cada pedido. Cada um vira um levantamento para o Comercial."))}
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+                    {arr(v["levM"]?.["quotes"]).map((_q34: any, _qi34: number) => (
+                      <button key={chave(_q34, _qi34)} type={"button"} className={_q34?.["on"] ? "btn-adv z1h" : "btn-ghost z1h"} onClick={fn(_q34?.["select"])}>
+                        {t((_q34?.["label"] || "") + (_q34?.["detalhe"] ? " · " + _q34["detalhe"] : ""))}
+                      </button>
+                    ))}
+                    <button type={"button"} className={"btn-ghost z1h"} onClick={fn(v["levM"]?.["addQuote"])}>
+                      {"+ Outro orçamento"}
+                    </button>
+                  </div>
+                  <div className={"z44"}>
+                    <label className={"flabel"} htmlFor={"lev-titulo"}>
+                      {"O que o cliente pediu"}
+                    </label>
+                    <input id={"lev-titulo"} className={"field"} type={"text"} placeholder={"Ex.: câmeras da garagem, alarme da loja"} value={s(v["levM"]?.["titulo"])} onChange={fn(v["levM"]?.["onTitulo"])} />
                   </div>
                   {arr(v["levM"]?.["rows"]).map((_rw34: any, _i34: number) => (
                     <Fragment key={chave(_rw34, _i34)}>
@@ -2730,9 +2772,16 @@ export function QuadroOsView({ v }: { v: any }) {
                         </div>
                     </Fragment>
                   ))}
-                  <button className={"btn-ghost z1h"} onClick={fn(v["levM"]?.["addRow"])}>
-                    {"+ Adicionar item"}
-                  </button>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                    <button className={"btn-ghost z1h"} onClick={fn(v["levM"]?.["addRow"])}>
+                      {"+ Adicionar item"}
+                    </button>
+                    {E(v["levM"]?.["canRemove"]) ? (
+                      <button className={"btn-ghost z1h"} onClick={fn(v["levM"]?.["removeQuote"])}>
+                        {"Excluir este orçamento"}
+                      </button>
+                    ) : null}
+                  </div>
                   <div className={"z44"}>
                     <label className={"flabel"} htmlFor={"lev-obs"}>
                       {"Observações gerais (infraestrutura, acesso, prazos)"}
@@ -2741,7 +2790,7 @@ export function QuadroOsView({ v }: { v: any }) {
                     </textarea>
                   </div>
                   <div className={"z56"}>
-                    {"O orçamento fica salvo na OS. Quando a visita for concluída, ele vira uma oportunidade no CRM do Comercial."}
+                    {"Os orçamentos ficam salvos na OS. Quando a visita for concluída, cada um vira um levantamento e todos entram na mesma oportunidade do CRM."}
                   </div>
                   {E(v["levM"]?.["hasErr"]) ? (
                     <>
@@ -2755,7 +2804,7 @@ export function QuadroOsView({ v }: { v: any }) {
                       {"Cancelar"}
                     </button>
                     <button className={"btn-adv z48"} onClick={fn(v["levM"]?.["confirm"])}>
-                      {"Salvar orçamento"}
+                      {t(v["levM"]?.["saveLabel"] || "Salvar orçamento")}
                     </button>
                   </div>
                 </div>
@@ -2791,11 +2840,11 @@ export function QuadroOsView({ v }: { v: any }) {
                       <path d={"M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"} />
                     </svg>
                     <span className={"z12"}>
-                      {"Ao concluir, a OS vai para “Executado” o orçamento vira uma "}
+                      {"Ao concluir, a OS vai para “Executado”. Cada orçamento vira um levantamento e todos entram na "}
                       <strong >
                         {"oportunidade no CRM do Comercial"}
                       </strong>
-                      {", com todos os itens levantados, para negociar com o cliente."}
+                      {", para negociar com o cliente."}
                     </span>
                   </div>
                   <div className={"z52"}>

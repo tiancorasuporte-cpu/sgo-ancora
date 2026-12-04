@@ -44,6 +44,7 @@ async function instalar() {
   await ensureSchema();
   await garantirExtrasUsuarios(sql);
   await garantirPrecificacao(sql);
+  await garantirLevantamentosVarios(sql);
   await garantirMoniVinculos(sql);
   const { garantirPreventivas } = await import("./preventivas");
   await garantirPreventivas(sql);
@@ -197,6 +198,18 @@ async function garantirMoniVinculos(sql: ReturnType<typeof sgoSql>) {
  * O preço de venda é do SGO; a Omie só preenche produto novo. Limpa "[object Object]" das características.
  * Um comando por unsafe() (o driver pode executar só o 1º statement).
  */
+/** Vários levantamentos na mesma visita: cada pedido distinto do cliente vira um L.T. */
+async function garantirLevantamentosVarios(sql: ReturnType<typeof sgoSql>) {
+  await sql.unsafe("alter table sgo.levantamentos add column if not exists titulo text");
+  await sql.unsafe("alter table sgo.levantamentos add column if not exists chave text");
+  await sql.unsafe("alter table sgo.levantamentos drop constraint if exists levantamentos_os_id_key");
+  await sql.unsafe("drop index if exists sgo.levantamentos_os_id_key");
+  await sql.unsafe("create index if not exists levantamentos_os_idx on sgo.levantamentos (os_id)");
+  await sql.unsafe(
+    "create unique index if not exists levantamentos_chave_key on sgo.levantamentos (chave) where chave is not null",
+  );
+}
+
 async function garantirPrecificacao(sql: ReturnType<typeof sgoSql>) {
   await sql.unsafe("alter table sgo.produtos add column if not exists markup double precision");
   await sql.unsafe("alter table sgo.produtos add column if not exists preco_pendente double precision");
