@@ -190,7 +190,10 @@
                         ? ' <span class="pf" style="background:#FFE4E1;color:#8E1B14">Abre retrabalho</span>'
                         : "") +
                       (a.ver_financeiro
-                        ? ' <span class="pf" style="background:#E8F5E9;color:#1B5E20">Vê financeiro</span>'
+                        ? ' <span class="pf" style="background:#E8F5E9;color:#1B5E20">Financeiro orçam.</span>'
+                        : "") +
+                      (a.ver_fin_os
+                        ? ' <span class="pf" style="background:#E8F5E9;color:#1B5E20">Financeiro OS</span>'
                         : "") +
                       "</td><td>" +
                       o(U(a)) +
@@ -364,6 +367,7 @@
                   autoriza_sc: !!u.autoriza_sc,
                   abre_retrab: !!u.abre_retrab,
                   ver_financeiro: !!u.ver_financeiro,
+                  ver_fin_os: !!u.ver_fin_os,
                   permissoes: u.permissoes || [],
                   veiculos_ids: u.veiculos_ids || [],
                 })
@@ -408,6 +412,25 @@
                   }));
             });
           }));
+      }
+      /* Opções extras de um item do menu (gravadas no usuário), mostradas dentro do próprio item */
+      function flagsDoItem(id, e) {
+        var F = {
+          "op-compras": [["ue-autsc", "autoriza_sc", "Autoriza solicitação de compra", "aprova ou recusa as solicitações pendentes"]],
+          "at-os": [
+            ["ue-retrab", "abre_retrab", "Abre OS de retrabalho/garantia", "OS sem cobrança vinculada à original"],
+            ["ue-finos", "ver_fin_os", "Vê análise financeira das OS", "lucro da OS finalizada e o Relatório financeiro"],
+          ],
+          "com-orc": [["ue-fin", "ver_financeiro", "Vê análise financeira", "custo, impostos, comissão e lucro do orçamento"]],
+        }[id];
+        if (!F) return "";
+        return F.map(function (f) {
+          return (
+            '<div class="ue-flag-row"><label class="ue-item ue-sub ue-flag"><input type="checkbox" id="' + f[0] + '"' +
+            (e && e[f[1]] ? " checked" : "") +
+            '> <span>' + f[2] + '<small>' + f[3] + "</small></span></label></div>"
+          );
+        }).join("");
       }
       function z() {
         var e = [],
@@ -576,13 +599,7 @@
           (e && e.vendedor ? " checked" : "") +
           '> <b>Vendedor</b>&nbsp;— aparece no CRM e nos relatórios comerciais (vale para qualquer perfil)</label><label class="ue-ativo"><input type="checkbox" id="ue-comp"' +
           (e && e.comprador ? " checked" : "") +
-          '> <b>Comprador</b>&nbsp;— libera Compras e cotações (vale para qualquer perfil)</label><label class="ue-ativo"><input type="checkbox" id="ue-autsc"' +
-          (e && e.autoriza_sc ? " checked" : "") +
-          '> <b>Autoriza solicitação de compra</b>&nbsp;— aprova ou recusa as solicitações pendentes em Compras</label><label class="ue-ativo"><input type="checkbox" id="ue-retrab"' +
-          (e && e.abre_retrab ? " checked" : "") +
-          '> <b>Abre OS de retrabalho/garantia</b>&nbsp;— abre, a partir de uma OS finalizada ou de um ticket, uma OS sem cobrança vinculada à original</label><label class="ue-ativo"><input type="checkbox" id="ue-fin"' +
-          (e && e.ver_financeiro ? " checked" : "") +
-          '> <b>Vê análise financeira</b>&nbsp;— custo, impostos, comissão e lucro do orçamento e da OS finalizada (e o Relatório financeiro de OS)</label><h3 class="ue-sec">' +
+          '> <b>Comprador</b>&nbsp;— libera Compras e cotações (vale para qualquer perfil)</label><h3 class="ue-sec">' +
           (i ? "Senha inicial" : "Redefinir senha") +
           "</h3>" +
           (i
@@ -663,7 +680,7 @@
                     o(p.item.titulo) +
                     '</label><select class="field ue-nivel" data-nivel-item="' +
                     o(p.item.id) +
-                    '" title="N\xedvel de acesso"><option value="usar">Usar</option><option value="ver">Ver</option>' + opProprio(p.item.id) + "</select></div>"),
+                    '" title="N\xedvel de acesso"><option value="usar">Usar</option><option value="ver">Ver</option>' + opProprio(p.item.id) + "</select></div>" + flagsDoItem(p.item.id, e)),
                     p.filhos.forEach(function (v) {
                       r +=
                         '<div class="ue-item-row ue-sub-row"><label class="ue-item ue-sub"><input type="checkbox" data-item="' +
@@ -850,6 +867,7 @@
                 autoriza_sc: !!(u.querySelector("#ue-autsc") && u.querySelector("#ue-autsc").checked),
                 abre_retrab: !!(u.querySelector("#ue-retrab") && u.querySelector("#ue-retrab").checked),
                 ver_financeiro: !!(u.querySelector("#ue-fin") && u.querySelector("#ue-fin").checked),
+                ver_fin_os: !!(u.querySelector("#ue-finos") && u.querySelector("#ue-finos").checked),
                 veiculos_ids: Array.prototype.slice
                   .call(u.querySelectorAll("[data-veic]:checked"))
                   .map(function (b) {

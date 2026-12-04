@@ -55,6 +55,7 @@
 .ue-nivel[hidden]{display:none!important}
 .ue-item-row:has(.ue-nivel[hidden]){grid-template-columns:minmax(0,1fr)}
 .ue-sub-row{padding-left:16px;grid-template-columns:minmax(0,1fr) 72px}
+.ue-flag-row{padding-left:16px}.ue-flag{align-items:flex-start;background:#FFF8D6;border-radius:6px;padding:5px 8px 5px 24px;margin:2px 0}.ue-flag input{margin-top:2px}.ue-flag span{display:flex;flex-direction:column;gap:1px;font-weight:600;color:#141414}.ue-flag small{font-weight:400;font-size:11.5px;color:#5a5a5a}
 .ue-os{background:#f7f7f3;border-radius:12px;padding:14px;margin-top:4px}
 .ue-os-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px 12px;margin-top:8px}
 body.modo-consulta .btn-adv,body.modo-consulta [data-salvar],body.modo-consulta [data-mover],body.modo-consulta [data-excluir],body.modo-consulta button.mover,body.modo-consulta .os-mover{pointer-events:none;opacity:.45}

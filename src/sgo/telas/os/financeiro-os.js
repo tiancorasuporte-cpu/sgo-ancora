@@ -5,7 +5,7 @@ if (typeof window !== "undefined" && !window.sgoFinOs) {
 
 /* Análise financeira da OS finalizada: o que foi cobrado do cliente × o que custou de verdade.
    window.sgoFinOs.abrir(id) abre a janela (Quadro de OS e Histórico de OS).
-   No Quadro, a OS finalizada aberta ganha o botão "Análise financeira" para quem tem "Vê análise financeira". */
+   No Quadro, a OS finalizada aberta ganha o botão "Análise financeira" para quem tem "Vê análise financeira das OS" (Usuários › Quadro de OS). */
 (function () {
   "use strict";
   var LAST = 7;
@@ -23,7 +23,7 @@ if (typeof window !== "undefined" && !window.sgoFinOs) {
   }
   var podeP = null;
   function pode() {
-    if (!podeP) podeP = api("/api/eu").then(function (e) { return !!(e && (e.admin || e.ver_financeiro)); }).catch(function () { podeP = null; return false; });
+    if (!podeP) podeP = api("/api/eu").then(function (e) { return !!(e && (e.admin || e.ver_fin_os)); }).catch(function () { podeP = null; return false; });
     return podeP;
   }
 

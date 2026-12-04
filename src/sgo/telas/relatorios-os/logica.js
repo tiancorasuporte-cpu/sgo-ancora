@@ -123,7 +123,7 @@ function csv() {
   var b = new Blob(["﻿" + linhas.join("\r\n")], { type: "text/csv;charset=utf-8" }), a = document.createElement("a");
   a.href = URL.createObjectURL(b); a.download = "relatorio-os-" + S.ano + "-" + pad(S.mes + 1) + ".csv"; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
-/* ===== Relatório financeiro: lucro líquido de cada OS finalizada no período (só "Vê análise financeira") =====
+/* ===== Relatório financeiro: lucro líquido de cada OS finalizada no período (só "Vê análise financeira das OS") =====
    Cobrado do cliente (produtos e mão de obra) × custo real (última compra; tempo no cliente × custo/hora), menos impostos e comissão. */
 var F = { de: "", ate: "", d: null, chave: "", carregando: false, erro: "", aberta: {} };
 function finFiltradas() { var f = S.f; return F.d.os.filter(function (o) { return (!f.tipo || o.tipo === f.tipo) && (!f.equipe || o.equipe === f.equipe) && (!f.tec || o.pessoas.indexOf(f.tec) >= 0) && (!f.aux || o.auxiliar === f.aux); }); }
@@ -228,7 +228,7 @@ function finExcel(bt) {
     a.download = "Relatorio financeiro de OS " + F.d.de + " a " + F.d.ate + ".xlsx"; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 800);
   }).catch(function (e) { alert("Não foi possível gerar o Excel: " + e.message); }).then(function () { bt.disabled = false; });
 }
-api("/api/eu").then(function (e) { if (e && (e.admin || e.ver_financeiro)) { var b = $('.abas [data-a="fin"]'); if (b) b.hidden = false; } }).catch(function () {});
+api("/api/eu").then(function (e) { if (e && (e.admin || e.ver_fin_os)) { var b = $('.abas [data-a="fin"]'); if (b) b.hidden = false; } }).catch(function () {});
 $("#m-ant").onclick = function () { S.mes--; if (S.mes < 0) { S.mes = 11; S.ano--; } carregar(); };
 $("#m-prox").onclick = function () { S.mes++; if (S.mes > 11) { S.mes = 0; S.ano++; } carregar(); };
 [["#f-tipo", "tipo"], ["#f-equipe", "equipe"], ["#f-tec", "tec"], ["#f-aux", "aux"]].forEach(function (p) { $(p[0]).onchange = function () { S.f[p[1]] = this.value; desenhar(); }; });
