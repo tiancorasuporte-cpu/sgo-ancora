@@ -303,6 +303,7 @@ function Escalas({ base, setErro, setAviso }: PropsAba) {
   });
   const [mes, setMes] = useState(base.hoje.slice(0, 7));
   const [dados, setDados] = useState<{ dias: string[]; lancada: { em: string; por: string } | null; escala: Celula[]; custos: CustoExtra[] } | null>(null);
+  const [panAberto, setPanAberto] = useState<number | null>(null);
   const [panorama, setPanorama] = useState<{ dia: string; amanha: string; itens: { vagaId: number; dia: string; prev: number | null; real: number | null; motivo: string; cobIni?: string; cobFim?: string }[] } | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [editar, setEditar] = useState<{ vaga: Vaga; dia: string; cel: Celula | null } | null>(null);
@@ -556,35 +557,72 @@ function Escalas({ base, setErro, setAviso }: PropsAba) {
         <section className="ck-card">
           <div className="ps-head">
             <h2>Hoje, {dm(panorama.dia)} · e amanhã, {dm(panorama.amanha)}</h2>
-            <span className="os-mute">Clique num posto para abrir a escala dele.</span>
+            <span className="os-mute">Clique num posto para ver quem trabalha hoje e amanhã.</span>
           </div>
           <div className="ps-panorama">
-            {postos.map((p) => (
-              <button key={p.id} type="button" className={"ps-pan" + (p.id === postoId ? " ps-pan-on" : "")} onClick={() => setPostoId(p.id)}>
-                <b>{p.cliente}</b>
-                <span className="os-mute">{p.nome}</span>
-                {p.vagas.map((v) => {
-                  const f = funcoes.get(v.funcaoId);
-                  const h = panorama.itens.find((i) => i.vagaId === v.id && i.dia === panorama.dia);
-                  const a = panorama.itens.find((i) => i.vagaId === v.id && i.dia === panorama.amanha);
-                  const cel = (x: typeof h) =>
-                    !x ? <span className="os-mute">folga do posto</span> : x.real == null ? <span className="ps-desc">sem ninguém</span> : x.cobIni && x.prev != null ? (
-                      <span className="ps-trocado">{curto(nome(x.prev))} + {curto(nome(x.real))} {hh(x.cobIni)}–{hh(x.cobFim || "")}</span>
-                    ) : <span className={x.prev !== x.real && x.motivo ? "ps-trocado" : ""}>{curto(nome(x.real))}</span>;
-                  return (
-                    <span key={v.id} className="ps-pan-l">
-                      <small>{(f?.nome || "") + (v.rotulo ? " · " + v.rotulo : "")}{horario(f) ? " · " + horario(f) : ""}</small>
-                      <span>
-                        Hoje {cel(h)} <span className="os-mute">→ amanhã</span> {cel(a)}
-                      </span>
-                    </span>
-                  );
-                })}
-              </button>
-            ))}
+            {postos.map((p) => {
+              const doDia = (d: string) => p.vagas.map((v) => panorama.itens.find((i) => i.vagaId === v.id && i.dia === d));
+              const hojeIt = doDia(panorama.dia);
+              const cobertas = hojeIt.filter((x) => x && x.real != null).length;
+              const semNinguem = hojeIt.filter((x) => x && x.real == null).length;
+              const trocas = hojeIt.filter((x) => x && ((x.cobIni && x.prev != null) || (x.prev !== x.real && x.motivo))).length;
+              const semAmanha = doDia(panorama.amanha).filter((x) => x && x.real == null).length;
+              return (
+                <button key={p.id} type="button" className={"ps-pan ps-posto-clica" + (p.id === postoId ? " ps-pan-on" : "")} onClick={() => setPanAberto(p.id)}>
+                  <b>{p.cliente}</b>
+                  <span className="os-mute">{p.nome}</span>
+                  <span className="ps-pan-resumo">
+                    <span><b>{p.vagas.length}</b> {p.vagas.length === 1 ? "função" : "funções"}</span>
+                    <span>Hoje: <b>{cobertas}</b> {cobertas === 1 ? "coberta" : "cobertas"}</span>
+                  </span>
+                  {semNinguem ? <span className="ps-desc">Hoje: {semNinguem} sem ninguém</span> : null}
+                  {semAmanha ? <span className="ps-desc">Amanhã: {semAmanha} sem ninguém</span> : null}
+                  {trocas ? <span className="ps-trocado">Hoje: {trocas} {trocas === 1 ? "troca" : "trocas"}</span> : null}
+                  <span className="ps-posto-abrir">Ver funções de hoje e amanhã ›</span>
+                </button>
+              );
+            })}
           </div>
         </section>
       ) : null}
+
+      {panorama && panAberto != null && postos.find((p) => p.id === panAberto) ? (() => {
+        const p = postos.find((x) => x.id === panAberto)!;
+        return (
+          <Janela
+            largo
+            titulo={p.cliente}
+            sub={p.nome + " · hoje, " + dm(panorama.dia) + " e amanhã, " + dm(panorama.amanha)}
+            onFechar={() => setPanAberto(null)}
+            pe={
+              <>
+                <button type="button" className="btn-ghost" onClick={() => setPanAberto(null)}>Fechar</button>
+                <button type="button" className="btn-dark" onClick={() => { setPostoId(p.id); setPanAberto(null); }}>Abrir escala do mês</button>
+              </>
+            }
+          >
+            <div className="ps-pan-det">
+              {p.vagas.map((v) => {
+                const f = funcoes.get(v.funcaoId);
+                const h = panorama.itens.find((i) => i.vagaId === v.id && i.dia === panorama.dia);
+                const a = panorama.itens.find((i) => i.vagaId === v.id && i.dia === panorama.amanha);
+                const cel = (x: typeof h) =>
+                  !x ? <span className="os-mute">folga do posto</span> : x.real == null ? <span className="ps-desc">sem ninguém</span> : x.cobIni && x.prev != null ? (
+                    <span className="ps-trocado">{curto(nome(x.prev))} + {curto(nome(x.real))} {hh(x.cobIni)}–{hh(x.cobFim || "")}</span>
+                  ) : <span className={x.prev !== x.real && x.motivo ? "ps-trocado" : ""}>{curto(nome(x.real))}</span>;
+                return (
+                  <span key={v.id} className="ps-pan-l">
+                    <small>{(f?.nome || "") + (v.rotulo ? " · " + v.rotulo : "")}{horario(f) ? " · " + horario(f) : ""}</small>
+                    <span>
+                      Hoje {cel(h)} <span className="os-mute">→ amanhã</span> {cel(a)}
+                    </span>
+                  </span>
+                );
+              })}
+            </div>
+          </Janela>
+        );
+      })() : null}
 
       <div className="ps-barra">
         <div className="ps-campo">

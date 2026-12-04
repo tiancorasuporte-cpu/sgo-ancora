@@ -213,3 +213,8 @@
 .tela-os .ps-posto-abrir{margin-top:auto;font:700 12.5px Inter,sans-serif;color:#141414;text-decoration:underline;text-underline-offset:3px}
 .tela-os .ps-posto-det{display:flex;flex-direction:column;gap:10px}
 .tela-os .ps-posto-det .ps-vagas{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.tela-os .ps-pan-resumo{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12.5px;color:#4A4A4A}
+.tela-os .ps-pan-resumo b{font:700 12.5px Inter,sans-serif;color:#141414}
+.tela-os .ps-pan .ps-posto-abrir{margin-top:6px}
+.tela-os .ps-pan-det{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px 16px}
+.tela-os .ps-pan-det .ps-pan-l{padding-top:6px}
