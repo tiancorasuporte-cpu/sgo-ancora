@@ -218,3 +218,4 @@
 .tela-os .ps-pan .ps-posto-abrir{margin-top:6px}
 .tela-os .ps-pan-det{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px 16px}
 .tela-os .ps-pan-det .ps-pan-l{padding-top:6px}
+.tela-os .ps-pan .ps-pan-cod{align-self:flex-start;font:800 11.5px Inter,system-ui,sans-serif;letter-spacing:.5px;background:#141414;color:#FFD200;border-radius:5px;padding:2px 7px;margin-bottom:2px}

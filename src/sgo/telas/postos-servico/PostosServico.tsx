@@ -569,6 +569,7 @@ function Escalas({ base, setErro, setAviso }: PropsAba) {
               const semAmanha = doDia(panorama.amanha).filter((x) => x && x.real == null).length;
               return (
                 <button key={p.id} type="button" className={"ps-pan ps-posto-clica" + (p.id === postoId ? " ps-pan-on" : "")} onClick={() => setPanAberto(p.id)}>
+                  {p.codigo ? <span className="ps-pan-cod">{p.codigo}</span> : null}
                   <b>{p.cliente}</b>
                   <span className="os-mute">{p.nome}</span>
                   <span className="ps-pan-resumo">
