@@ -104,3 +104,11 @@ table.tbl{width:100%;border-collapse:collapse;font:400 13.5px Inter,sans-serif;m
 .pop-so{all:unset;cursor:pointer;font:600 11.5px Inter,sans-serif;color:#5A5A5A;padding:4px 6px;border-radius:6px;opacity:0}.pop-i:hover .pop-so,.pop-so:focus-visible{opacity:1}
 .pop-so:hover{background:#EEEEEA;color:#141414}.pop-so:focus-visible{outline:2px solid #141414}
 @media (hover:none){.pop-so{opacity:1}}
+.mo-ch{padding:16px 18px;display:flex;flex-direction:column;gap:8px}
+.mo-ch[hidden]{display:none}
+.mo-ch h2{margin:0;font:800 19px Barlow Semi Condensed,sans-serif;text-transform:uppercase;letter-spacing:.2px}
+.mo-ch-txt{margin:0;font:400 13px/1.45 Inter,sans-serif;color:#3D3D3D}
+.mo-ch-f{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.mo-ch-f label{display:flex;flex-direction:column;gap:4px;font:600 12px Inter,sans-serif;color:#3D3D3D;text-transform:uppercase;letter-spacing:.4px;flex:0 1 240px}
+.mo-ch-quem{margin:0;font:400 12px Inter,sans-serif;color:#5A5A5A}
+.mo-ch-quem:empty{display:none}

@@ -158,7 +158,31 @@ function desenhar() {
   var ini = d.total ? (d.pagina - 1) * d.por + 1 : 0, fim = Math.min(d.total, d.pagina * d.por);
   $("#tot").textContent = d.total ? ini + "–" + fim + " de " + d.total + (S.tipo === "parceiros" ? " cadastros" : S.tipo === "servicos" ? " serviços" : S.tipo === "maoobra" ? " itens de mão de obra" : " produtos") : "";
   $("#ant").disabled = d.pagina <= 1; $("#prox").disabled = fim >= d.total;
+  moChMostrar();
 }
+
+// ---------- custo por hora (técnico / auxiliar) da mão de obra ----------
+function moChNum(v) { return v == null ? "" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function moChQuem(r) { $("#mo-ch-quem").textContent = r && r.em ? "Alterado em " + dataBR(r.em) + (r.por ? " por " + r.por : "") + "." : ""; }
+function moChMostrar() {
+  var box = $("#mo-ch"); if (!box) return;
+  box.hidden = S.tipo !== "maoobra";
+  if (box.hidden || S.moCh) return;
+  S.moCh = true;
+  api("GET", "/api/cadastros/maoobra/custo-hora").then(function (r) { $("#mo-ch-tec").value = moChNum(r.tec); $("#mo-ch-aux").value = moChNum(r.aux); moChQuem(r); })
+    .catch(function (e) { S.moCh = false; toast(e.message); });
+}
+(function () {
+  var f = $("#mo-ch-f"); if (!f) return;
+  f.onsubmit = function (ev) {
+    ev.preventDefault();
+    var b = $("#mo-ch-ok"), lim = function (v) { v = String(v || "").trim(); return v.indexOf(",") >= 0 ? v.replace(/\./g, "").replace(",", ".") : v; };
+    b.disabled = true; b.textContent = "Salvando…";
+    api("PUT", "/api/cadastros/maoobra/custo-hora", { tec: lim($("#mo-ch-tec").value), aux: lim($("#mo-ch-aux").value) }).then(function (r) {
+      $("#mo-ch-tec").value = moChNum(r.tec); $("#mo-ch-aux").value = moChNum(r.aux); moChQuem(r); toast("Custo por hora salvo.");
+    }).catch(function (e) { toast(e.message); }).then(function () { b.disabled = false; b.textContent = "Salvar"; });
+  };
+})();
 
 // ---------- formulário ----------
 var CAMPOS = {

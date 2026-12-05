@@ -33,6 +33,16 @@
     <div class="tw"><table class="tbl"><thead id="th"></thead><tbody id="tb"></tbody></table></div>
     <div class="rodape"><span id="tot"></span><span style="display:flex;gap:6px"><button class="btn ghost sm" id="ant" type="button">‹ Anterior</button><button class="btn ghost sm" id="prox" type="button">Próxima ›</button></span></div>
   </section>
+  <section class="card mo-ch" id="mo-ch" hidden aria-labelledby="mo-ch-tit">
+    <h2 id="mo-ch-tit">Custo por hora</h2>
+    <p class="mo-ch-txt">Usado no custo da mão de obra da análise financeira da OS: técnico sozinho = tempo no cliente × custo do técnico; com auxiliar = tempo × (técnico + auxiliar).</p>
+    <form id="mo-ch-f" class="mo-ch-f">
+      <label>Custo de hora técnico (R$)<input id="mo-ch-tec" class="field" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+      <label>Custo de hora auxiliar (R$)<input id="mo-ch-aux" class="field" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+      <button class="btn adv" type="submit" id="mo-ch-ok">Salvar</button>
+    </form>
+    <p class="mo-ch-quem" id="mo-ch-quem"></p>
+  </section>
 </main>
 
 <div class="fundo" id="fundo"></div>

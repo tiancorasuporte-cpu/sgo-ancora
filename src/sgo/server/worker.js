@@ -6426,10 +6426,12 @@ async function finAnaliseConfig(env) {
 }
 function finR2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
 function finNorm(s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim(); }
-/* custo por hora de técnico e de auxiliar, a partir do cadastro de Mão de obra (hora; senão meio dia ÷ 4; senão dia ÷ 8) */
-function finCustoHora(mo) {
+/* custo por hora de técnico e de auxiliar: os campos "Custo por hora" da tela de Mão de obra;
+ * sem eles, cai nos itens do cadastro (hora; senão meio dia ÷ 4; senão dia ÷ 8) */
+function finCustoHora(mo, fixo) {
   const out = { tec: null, aux: null, tecTxt: "", auxTxt: "" };
   for (const papel of ["tec", "aux"]) {
+    if (fixo && fixo[papel] > 0) { out[papel] = finR2(fixo[papel]); out[papel + "Txt"] = "custo por hora do " + (papel === "tec" ? "técnico" : "auxiliar") + " (cadastro de Mão de obra)"; continue; }
     const lista = mo.filter((x) => (/aux/.test(finNorm(x.categoria + " " + x.descricao)) ? "aux" : "tec") === papel && Number(x.custo) > 0);
     const achar = (f) => lista.find((x) => f(finNorm(x.unidade)));
     const h = achar((u) => u === "hora" || u === "h"), m = achar((u) => u.indexOf("meio") >= 0), d = achar((u) => u === "dia");
@@ -6497,7 +6499,7 @@ async function finCalcular(env, rows) {
   // mão de obra: custo por hora
   let mo = [];
   try { mo = (await env.DB.prepare("SELECT descricao, categoria, unidade, custo FROM mao_obra WHERE situacao = 'Ativo'").all()).results || []; } catch (e) { mo = []; }
-  const ch = finCustoHora(mo);
+  const ch = finCustoHora(mo, await moCustoHoraLer(env));
   // comissão: a venda do CRM ligada à OS (a OS principal da venda leva a comissão inteira)
   const opIds = [...new Set(porOs.map((x) => x.c.crm && x.c.crm.id).filter(Boolean).map(String))];
   const ops = new Map();
@@ -6528,8 +6530,8 @@ async function finCalcular(env, rows) {
     else { moVenda = (c.servicosOrc || []).reduce((s, x) => s + (Number(x && x.total) || 0), 0); moFonte = "previsto no orçamento (OS sem fechamento)"; if (!fe) avisos.push("OS finalizada sem o fechamento da mão de obra: usei o valor do orçamento."); }
     const horas = minutos / 60;
     const moCustoTec = ch.tec != null ? horas * ch.tec * nTec : 0, moCustoAux = aux && ch.aux != null ? horas * ch.aux : 0;
-    if (ch.tec == null) avisos.push("Sem custo de hora do técnico no cadastro de Mão de obra: custo da mão de obra ficou zerado.");
-    else if (aux && ch.aux == null) avisos.push("Sem custo de hora do auxiliar no cadastro de Mão de obra: o auxiliar não entrou no custo.");
+    if (ch.tec == null) avisos.push("Sem o custo por hora do técnico (Cadastros › Mão de obra): custo da mão de obra ficou zerado.");
+    else if (aux && ch.aux == null) avisos.push("Sem o custo por hora do auxiliar (Cadastros › Mão de obra): o auxiliar não entrou no custo.");
     if (!(minutos > 0)) avisos.push("Sem tempo no cliente registrado: custo da mão de obra ficou zerado.");
     const moCusto = moCustoTec + moCustoAux;
     // impostos e comissão
@@ -6589,7 +6591,33 @@ function moLimpa(d) {
     situacao: d.situacao === "Inativo" ? "Inativo" : "Ativo", obs: String(d.obs || "").trim().slice(0, 1000) || null
   };
 }
+/* Custo por hora do técnico e do auxiliar (usado no custo da mão de obra da análise financeira da OS). */
+async function moCustoHoraLer(env) {
+  try {
+    const r = await env.DB.prepare("SELECT valor FROM crm_config WHERE chave = 'mo_custo_hora'").first();
+    if (r) { const x = JSON.parse(r.valor || "{}"); const n = (v) => (Number(v) > 0 ? finR2(v) : null); return { tec: n(x.tec), aux: n(x.aux), em: x.em || null, por: x.por || "" }; }
+  } catch (e) { /* sem config */ }
+  return { tec: null, aux: null, em: null, por: "" };
+}
+async function moCustoHoraRota(request, env, u) {
+  if (request.method === "GET") {
+    if (!moPode(u)) return json({ erro: "Sem permissão para esta área." }, 403);
+    return json(await moCustoHoraLer(env));
+  }
+  if (request.method !== "PUT") return json({ erro: "Método não permitido" }, 405);
+  if (!moPode(u, true)) return json({ erro: "Sem permissão para alterar a mão de obra." }, 403);
+  const d = await request.json().catch(() => ({}));
+  const n = (v) => { if (v === "" || v == null) return null; const x = Number(String(v).replace(",", ".")); return Number.isFinite(x) && x >= 0 ? finR2(x) : NaN; };
+  const tec = n(d.tec), aux = n(d.aux);
+  if (Number.isNaN(tec) || Number.isNaN(aux)) return json({ erro: "Informe um valor válido (ex.: 45,00)." }, 400);
+  const v = { tec, aux, em: Date.now(), por: u.login };
+  await env.DB.prepare("INSERT INTO crm_config (chave, valor) VALUES ('mo_custo_hora', ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor").bind(JSON.stringify(v)).run();
+  const t = (x) => (x == null ? "vazio" : "R$ " + x.toFixed(2).replace(".", ","));
+  await env.DB.prepare("INSERT INTO auditoria (quando, email, colecao, doc_id, num, acao) VALUES (?,?,?,?,?,?)").bind(v.em, u.login, "mao_obra", "custo_hora", null, "Custo por hora: técnico " + t(tec) + ", auxiliar " + t(aux)).run();
+  return json(v);
+}
 async function moRotas(request, env, url, u) {
+  if (url.pathname === "/api/cadastros/maoobra/custo-hora") return moCustoHoraRota(request, env, u);
   const r = url.pathname.match(/^\/api\/cadastros\/maoobra(?:\/(\d+))?$/), m = request.method;
   if (!r) return json({ erro: "Não encontrado" }, 404);
   const id = r[1] ? parseInt(r[1], 10) : null;
