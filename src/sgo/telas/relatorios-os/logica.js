@@ -135,6 +135,14 @@ function finDesenhar() {
   function ligar() {
     var ir = $("#fin-ir"); if (ir) ir.onclick = function () { var de = $("#fin-de").value, ate = $("#fin-ate").value; if (!de || !ate || de > ate) { alert("Período inválido: confira as datas."); return; } F.de = de; F.ate = ate; finDesenhar(); };
     var xl = $("#fin-xls"); if (xl) xl.onclick = function () { finExcel(xl); };
+    var cs = $("#fin-cfg-ok"); if (cs) cs.onclick = function () {
+      var v = function (id) { return String($(id).value || "").trim().replace(",", "."); };
+      cs.disabled = true; cs.textContent = "Salvando…";
+      fetch("/api/analise-lucro/config", { method: "PUT", credentials: "same-origin", headers: { "x-sgo": "1", "content-type": "application/json" }, body: JSON.stringify({ imp_produto: v("#fin-ip"), imp_servico: v("#fin-is"), comissao: v("#fin-co") }) })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.erro || "Erro " + r.status); return j; }); })
+        .then(function () { F.chave = ""; finDesenhar(); })
+        .catch(function (e) { alert(e.message); cs.disabled = false; cs.textContent = "Salvar padrão"; });
+    };
     $$("[data-fo]").forEach(function (tr) { tr.onclick = function () { F.aberta[tr.dataset.fo] = !F.aberta[tr.dataset.fo]; finDesenhar(); }; tr.onkeydown = function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tr.onclick(); } }; });
   }
   if (F.chave !== ch) {
@@ -149,7 +157,14 @@ function finDesenhar() {
   var l = finFiltradas(), cfg = F.d.config || {}, chh = F.d.custoHora || {};
   var rec = finSoma(l, function (o) { return o.receita; }), cus = finSoma(l, function (o) { return o.custo; }), imp = finSoma(l, function (o) { return o.impostos; }), com = finSoma(l, function (o) { return o.comissao; }), liq = finSoma(l, function (o) { return o.liquido; });
   var nAv = l.filter(function (o) { return o.avisos && o.avisos.length; }).length;
-  var h = barra + '<div class="kpis fin-kpis"><div class="kpi"><span>Cobrado dos clientes</span><b>' + brl(rec) + "</b><small>produtos " + brl(finSoma(l, function (o) { return o.produtos.venda; })) + " · mão de obra " + brl(finSoma(l, function (o) { return o.maoObra.venda; })) + "</small></div>" +
+  var pctIn = function (n) { return String(Number(n) || 0).replace(".", ","); }, ro = F.d.podeAlterar ? "" : " readonly";
+  var cfgBox = '<div class="fin-cfg"><b>Padrão de impostos e comissão</b>' +
+    '<label>Imposto sobre produtos <span><input class="sel" id="fin-ip" inputmode="decimal" value="' + pctIn(cfg.imp_produto) + '"' + ro + '>%</span></label>' +
+    '<label>Imposto sobre serviços <span><input class="sel" id="fin-is" inputmode="decimal" value="' + pctIn(cfg.imp_servico) + '"' + ro + '>%</span></label>' +
+    '<label>Comissão do vendedor <span><input class="sel" id="fin-co" inputmode="decimal" value="' + pctIn(cfg.comissao) + '"' + ro + '>%</span></label>' +
+    (F.d.podeAlterar ? '<button type="button" class="btn" id="fin-cfg-ok">Salvar padrão</button>' : '<small>Só o administrador altera.</small>') +
+    '<small class="fin-cfg-n">O mesmo padrão da análise financeira do orçamento (lá continua igual). Comissão: a da venda no CRM; OS com orçamento e sem venda no CRM usa este %.</small></div>';
+  var h = barra + cfgBox + '<div class="kpis fin-kpis"><div class="kpi"><span>Cobrado dos clientes</span><b>' + brl(rec) + "</b><small>produtos " + brl(finSoma(l, function (o) { return o.produtos.venda; })) + " · mão de obra " + brl(finSoma(l, function (o) { return o.maoObra.venda; })) + "</small></div>" +
     '<div class="kpi"><span>Custo real</span><b>' + brl(cus) + "</b><small>produtos " + brl(finSoma(l, function (o) { return o.produtos.custo; })) + " · mão de obra " + brl(finSoma(l, function (o) { return o.maoObra.custo; })) + "</small></div>" +
     '<div class="kpi"><span>Impostos + comissão</span><b>' + brl(imp + com) + "</b><small>impostos " + brl(imp) + " · comissão " + brl(com) + "</small></div>" +
     '<div class="kpi dark"><span>Lucro líquido · ' + l.length + " OS</span><b" + (liq < 0 ? ' style="color:#FF8A80"' : "") + ">" + brl(liq) + "</b><small>margem " + (rec ? pctTxt(Math.round(liq / rec * 1000) / 10) : "—") + "</small></div></div>";

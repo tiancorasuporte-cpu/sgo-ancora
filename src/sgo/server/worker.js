@@ -6568,7 +6568,7 @@ async function finOsRota(request, env, url, u) {
     if (!r) return json({ erro: "OS não encontrada." }, 404);
     if (Number(r.stage) < 7) return json({ erro: "A análise financeira sai quando a OS é finalizada." }, 409);
     const x = await finCalcular(env, [r]);
-    return json({ config: x.config, custoHora: x.custoHora, os: x.os[0] || null });
+    return json({ config: x.config, custoHora: x.custoHora, podeAlterar: ehAdmin(u), os: x.os[0] || null });
   }
   const dia = /^\d{4}-\d{2}-\d{2}$/;
   const de = url.searchParams.get("de") || "", ate = url.searchParams.get("ate") || "";
@@ -6578,7 +6578,7 @@ async function finOsRota(request, env, url, u) {
   const x = await finCalcular(env, rows);
   x.os.forEach((o) => { delete o.produtos.itens; });
   x.os.sort((a, b) => (a.fim < b.fim ? -1 : a.fim > b.fim ? 1 : String(a.num).localeCompare(String(b.num))));
-  return json({ de, ate, config: x.config, custoHora: x.custoHora, os: x.os });
+  return json({ de, ate, config: x.config, custoHora: x.custoHora, podeAlterar: ehAdmin(u), os: x.os });
 }
 var MO_PERM = "cad-maoobra";
 var moPode = (u, write) => ehAdmin(u) || (write ? podeUsar(u, MO_PERM) : podeVer(u, MO_PERM));
