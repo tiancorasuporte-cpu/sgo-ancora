@@ -96,7 +96,7 @@ async function usuarioDaSessao(request, env) {
   const id = await sha256(token);
   const agora = Date.now();
   const u = await env.DB.prepare(
-    `SELECT u.id, u.login, u.nome, u.email, u.setor_id, u.perfil, u.equipe, u.vendedor, u.comprador, u.autoriza_sc, u.abre_retrab, u.ver_financeiro, u.ver_fin_os, s.nome AS setor_nome, ss.ultimo_uso
+    `SELECT u.id, u.login, u.nome, u.email, u.setor_id, u.perfil, u.equipe, u.vendedor, u.comprador, u.autoriza_sc, u.abre_retrab, u.ver_financeiro, u.ver_fin_os, u.bonifica_os, s.nome AS setor_nome, ss.ultimo_uso
        FROM sessoes ss JOIN usuarios u ON u.id = ss.usuario_id LEFT JOIN setores s ON s.id = u.setor_id
       WHERE ss.id = ? AND ss.expira_em > ? AND u.ativo = 1`
   ).bind(id, agora).first();
@@ -110,6 +110,7 @@ async function usuarioDaSessao(request, env) {
   u.ver_financeiro = !!u.ver_financeiro;
   u.ver_fin_os = !!u.ver_fin_os;
   u.abre_retrab = !!u.abre_retrab;
+  u.bonifica_os = !!u.bonifica_os;
   if (!MENU_RELFIN_ABAS_OK) { try { await garantirAbasRelFin(env); MENU_RELFIN_ABAS_OK = true; } catch (e) { console.warn("[sgo] abas do relatório financeiro:", e && e.message); } }
   const perm = await carregarPermissoesUsuario(env, u);
   /* Relatório financeiro (menu "at-relfin"): aparece para quem tem pelo menos uma das abas dele */
@@ -339,7 +340,7 @@ function validarSenha(s) {
 var PERFIS = { superadmin: "Super Admin", administrador: "Administrador", usuario: "Usu\xE1rio", tecnico: "T\xE9cnico" };
 async function carregar(env) {
   const [us, setores, itens] = await env.DB.batch([
-    env.DB.prepare(`SELECT id, login, nome, email, setor_id, perfil, equipe, ativo, ultimo_acesso, bloqueado_ate, vendedor, comprador, autoriza_sc, abre_retrab, ver_financeiro, ver_fin_os
+    env.DB.prepare(`SELECT id, login, nome, email, setor_id, perfil, equipe, ativo, ultimo_acesso, bloqueado_ate, vendedor, comprador, autoriza_sc, abre_retrab, bonifica_os, ver_financeiro, ver_fin_os
                       FROM usuarios ORDER BY perfil = 'superadmin' DESC, nome COLLATE NOCASE`),
     env.DB.prepare("SELECT id, nome FROM setores WHERE ativo = 1 ORDER BY nome"),
     env.DB.prepare("SELECT id, grupo, titulo, ordem, pai, destino FROM menu_itens WHERE ativo = 1 ORDER BY ordem")
@@ -416,6 +417,7 @@ async function carregar(env) {
         ver_financeiro: !!u.ver_financeiro,
         ver_fin_os: !!u.ver_fin_os,
         abre_retrab: !!u.abre_retrab,
+        bonifica_os: !!u.bonifica_os,
         veiculos_ids: porUser.get(u.id) || [],
         setores_ids,
         permissoes: detalhe.map((x) => x.id),
@@ -499,6 +501,7 @@ function limpar(d) {
     ver_financeiro: d.ver_financeiro ? 1 : 0,
     ver_fin_os: d.ver_fin_os ? 1 : 0,
     abre_retrab: d.abre_retrab ? 1 : 0,
+    bonifica_os: d.bonifica_os ? 1 : 0,
     veiculos_ids,
     senha: d.senha ? String(d.senha) : "",
     permissoes_detalhe: limparPermissoesEntrada(d.permissoes_detalhe || d.permissoes),
@@ -643,8 +646,8 @@ async function rotaUsuarios(request, env, url, eu) {
     const salt = aleatorio(16);
     enriquecerPermissoesFlags(v);
     const r = await env.DB.prepare(
-      "INSERT INTO usuarios (login, nome, email, setor_id, perfil, equipe, ativo, vendedor, comprador, autoriza_sc, abre_retrab, ver_financeiro, ver_fin_os, senha_hash, senha_salt, senha_iter) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,100000)"
-    ).bind(v.login, v.nome, v.email, v.setor_id, v.perfil, v.equipe, v.ativo, v.vendedor, v.comprador, v.autoriza_sc, v.abre_retrab, v.ver_financeiro, v.ver_fin_os, await hashSenha(v.senha, salt), salt).run();
+      "INSERT INTO usuarios (login, nome, email, setor_id, perfil, equipe, ativo, vendedor, comprador, autoriza_sc, abre_retrab, ver_financeiro, ver_fin_os, bonifica_os, senha_hash, senha_salt, senha_iter) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,100000)"
+    ).bind(v.login, v.nome, v.email, v.setor_id, v.perfil, v.equipe, v.ativo, v.vendedor, v.comprador, v.autoriza_sc, v.abre_retrab, v.ver_financeiro, v.ver_fin_os, v.bonifica_os, await hashSenha(v.senha, salt), salt).run();
     const novo = r.meta.last_row_id;
     await gravarPermissoes(env, novo, v.perfil === "tecnico" ? [] : v.permissoes_detalhe);
     await gravarSetoresUsuario(env, novo, v.setores_ids, v.setor_id);
@@ -663,8 +666,8 @@ async function rotaUsuarios(request, env, url, eu) {
     if (erro) return json({ erro }, 400);
     enriquecerPermissoesFlags(v);
     const ops = [env.DB.prepare(
-      "UPDATE usuarios SET login = ?, nome = ?, email = ?, setor_id = ?, perfil = ?, equipe = ?, ativo = ?, vendedor = ?, comprador = ?, autoriza_sc = ?, abre_retrab = ?, ver_financeiro = ?, ver_fin_os = ?, atualizado_em = datetime('now') WHERE id = ?"
-    ).bind(v.login, v.nome, v.email, v.setor_id, v.perfil, v.equipe, v.ativo, v.vendedor, v.comprador, v.autoriza_sc, v.abre_retrab, v.ver_financeiro, v.ver_fin_os, id)];
+      "UPDATE usuarios SET login = ?, nome = ?, email = ?, setor_id = ?, perfil = ?, equipe = ?, ativo = ?, vendedor = ?, comprador = ?, autoriza_sc = ?, abre_retrab = ?, ver_financeiro = ?, ver_fin_os = ?, bonifica_os = ?, atualizado_em = datetime('now') WHERE id = ?"
+    ).bind(v.login, v.nome, v.email, v.setor_id, v.perfil, v.equipe, v.ativo, v.vendedor, v.comprador, v.autoriza_sc, v.abre_retrab, v.ver_financeiro, v.ver_fin_os, v.bonifica_os, id)];
     if (v.senha) {
       const salt = aleatorio(16);
       ops.push(env.DB.prepare("UPDATE usuarios SET senha_hash = ?, senha_salt = ?, senha_iter = 100000, tentativas = 0, bloqueado_ate = 0 WHERE id = ?").bind(await hashSenha(v.senha, salt), salt, id));
@@ -796,6 +799,7 @@ async function salvarDoc(env, request, col, id, email, usuario) {
   const h2 = col === "os" ? ultimo(dados.hist) : ultimo(dados.tl);
   const acao = h2 ? String(h2.acao || h2.titulo || "").slice(0, 300) : null;
   if (!atual) {
+    if (col === "os" && dados.bonif) delete dados.bonif;
     for (let tentativa = 0; tentativa < 3; tentativa++) {
       dados.num = await proximoNumero(env, col);
       const campos = ["id", "num", ...Object.keys(extra), "dados", "versao", "atualizado_em", "atualizado_por"];
@@ -828,6 +832,14 @@ async function salvarDoc(env, request, col, id, email, usuario) {
       if (novoEnvio && String(novoEnvio) !== String(velhoEnvio || "")) avisoPush = String(novoEnvio);
       else if (!novoEnvio && novoTec && String(novoTec) !== String(velhoTec || "") && Number(dados.stage) === 4) avisoPush = String(novoTec);
     } catch { avisoPush = ""; }
+  }
+  if (col === "os" && atual) {
+    /* bonificação: só o servidor muda (/api/os/bonificar); o quadro não sobrescreve nem inventa aprovação */
+    try {
+      const ab = await env.DB.prepare("SELECT dados FROM ordens_servico WHERE id = ?").bind(id).first();
+      const vb = ab && ab.dados ? JSON.parse(ab.dados).bonif : null;
+      if (vb) dados.bonif = vb; else delete dados.bonif;
+    } catch { /* segue com o que veio */ }
   }
   if (col === "os" && Number(dados.stage) >= 6) {
     const prev = await env.DB.prepare("SELECT stage FROM ordens_servico WHERE id = ?").bind(id).first();
@@ -1008,6 +1020,70 @@ function faturamentoPrevio(d) {
   const valorProdutos = r2(bruto - desconto), valorServicos = r2(servicos.reduce((t, x) => t + x.total, 0));
   return { produtos, servicos, desconto, valorProdutos, valorServicos, total: r2(valorProdutos + valorServicos), fonteMO, cobertura: f.cobertura ? f.cobertura.tipo || "contrato" : "" };
 }
+/* ===== Bonificação da OS (passo 8) =====
+ * A OS bonificada não é cobrada do cliente e não vai para a Omie. Quem tem "Pode bonificar OS" (Usuários › Quadro de OS)
+ * pede a bonificação com o motivo (o pedido já conta como a 1ª aprovação); outra pessoa autorizada aprova. Com
+ * BONIF_MINIMO aprovações de pessoas diferentes a OS sai do quadro para OS finalizadas, marcada como bonificada.
+ * dados.bonif = { status: pendente|aprovada|recusada, motivo, pedido:{id,nome,quando}, aprov:[{id,nome,quando}], recusa? }
+ * Só o servidor muda dados.bonif (o salvar do quadro mantém o que está no banco). */
+var BONIF_MINIMO = 2;
+function osBonificada(d) {
+  return !!(d && d.bonif && d.bonif.status === "aprovada");
+}
+async function osBonificarRota(request, env, usuario) {
+  const u = usuario && typeof usuario === "object" ? usuario : null;
+  if (!u) return json({ erro: "Entre no sistema de novo." }, 401);
+  if (!podeBonificar(u)) return json({ erro: "Você não tem a permissão \"Pode bonificar OS\". Peça ao administrador (Usuários › Quadro de OS)." }, 403);
+  let b = {}; try { b = await request.json(); } catch (e) { b = {}; }
+  const acao = String(b.acao || "");
+  if (["pedir", "aprovar", "recusar"].indexOf(acao) < 0) return json({ erro: "Ação inválida." }, 400);
+  const motivo = txt(b.motivo, 400).trim();
+  if (acao === "pedir" && motivo.length < 3) return json({ erro: "Escreva o motivo da bonificação." }, 400);
+  for (let tent = 0; tent < 3; tent++) {
+    const row = await env.DB.prepare("SELECT id, num, stage, dados, versao FROM ordens_servico WHERE id = ?").bind(String(b.id || "")).first();
+    if (!row) return json({ erro: "OS não encontrada." }, 404);
+    let d; try { d = JSON.parse(row.dados || "{}"); } catch (e) { return json({ erro: "OS com dados inválidos." }, 400); }
+    d.stage = Number(row.stage);
+    if (d.stage !== 7) return json({ erro: "Só a OS no passo 8 (Finalizado / Fechamento com cliente) pode ser bonificada." }, 409);
+    if (d.faturamento && d.faturamento.status === "enviado") return json({ erro: "Esta OS já foi enviada para a Omie." }, 409);
+    const agora = Date.now(), nome = txt(u.nome || u.login, 80), eu = { id: u.id, nome, quando: agora };
+    const bo = d.bonif && typeof d.bonif === "object" ? d.bonif : null;
+    let acaoHist = "";
+    if (acao === "pedir") {
+      if (bo && bo.status === "pendente") return json({ erro: "A bonificação desta OS já está aguardando aprovação." }, 409);
+      if (bo && bo.status === "aprovada") return json({ erro: "Esta OS já está bonificada." }, 409);
+      if (osFechadaCli(d)) return json({ erro: "Esta OS já está em OS finalizadas." }, 409);
+      d.bonif = { status: "pendente", motivo, pedido: eu, aprov: [eu], minimo: BONIF_MINIMO };
+      acaoHist = "Bonificação pedida (" + motivo + ") · aguardando a aprovação de mais " + (BONIF_MINIMO - 1) + (BONIF_MINIMO - 1 === 1 ? " pessoa autorizada" : " pessoas autorizadas");
+    } else {
+      if (!bo || bo.status !== "pendente") return json({ erro: "Não há bonificação aguardando aprovação nesta OS." }, 409);
+      const aprov = Array.isArray(bo.aprov) ? bo.aprov : [];
+      if (acao === "aprovar") {
+        if (aprov.some((a) => String(a.id) === String(u.id))) return json({ erro: "Você já aprovou esta bonificação. Falta outra pessoa autorizada aprovar." }, 409);
+        const lista = aprov.concat([eu]);
+        const min = Math.max(2, Number(bo.minimo) || BONIF_MINIMO);
+        if (lista.length >= min) {
+          d.bonif = Object.assign({}, bo, { status: "aprovada", aprov: lista, aprovadaEm: agora });
+          d.fechCli = { quando: agora, por: nome, bonificada: true };
+          acaoHist = "Bonificação aprovada por " + lista.map((a) => a.nome).join(" e ") + " → OS finalizadas (bonificada, sem cobrança)";
+        } else {
+          d.bonif = Object.assign({}, bo, { aprov: lista });
+          acaoHist = "Bonificação aprovada por " + nome + " (" + lista.length + " de " + min + ")";
+        }
+      } else {
+        const proprio = bo.pedido && String(bo.pedido.id) === String(u.id);
+        d.bonif = Object.assign({}, bo, { status: "recusada", recusa: Object.assign({}, eu, { motivo }) });
+        acaoHist = (proprio ? "Pedido de bonificação cancelado por " : "Bonificação recusada por ") + nome + (motivo ? " (" + motivo + ")" : "");
+      }
+    }
+    d.hist = (Array.isArray(d.hist) ? d.hist : []).concat([{ quando: rotulo(agora), quem: nome, acao: acaoHist }]);
+    const r = await env.DB.prepare("UPDATE ordens_servico SET dados = ?, versao = versao + 1, atualizado_em = ?, atualizado_por = ? WHERE id = ? AND versao = ?").bind(JSON.stringify(d), agora, u.login, row.id, row.versao).run();
+    if (!r.meta.changes) continue;
+    await env.DB.prepare("INSERT INTO auditoria (quando, email, colecao, doc_id, num, acao) VALUES (?,?,?,?,?,?)").bind(agora, u.login, "os", row.id, row.num, acaoHist.slice(0, 300)).run();
+    return json({ ok: true, num: row.num, bonif: d.bonif, finalizada: osBonificada(d) });
+  }
+  return json({ erro: "A OS mudou agora há pouco. Tente de novo." }, 409);
+}
 async function osFinalizadasRota(request, env, url, usuario) {
   const u = usuario && typeof usuario === "object" ? usuario : null;
   const pode = !u || ehAdmin(u) || podeVer(u, "at-os") || podeVer(u, "at-fin");
@@ -1022,7 +1098,9 @@ async function osFinalizadasRota(request, env, url, usuario) {
     const agora = Date.now(), quem = u ? (u.nome || u.login) : "sistema";
     const p2 = (n) => (n < 10 ? "0" : "") + n, dt = new Date(agora - 3 * 36e5);
     d.fechCli = false;
-    d.hist = (Array.isArray(d.hist) ? d.hist : []).concat([{ quando: p2(dt.getUTCDate()) + "/" + p2(dt.getUTCMonth() + 1) + " " + p2(dt.getUTCHours()) + ":" + p2(dt.getUTCMinutes()), quem, acao: "Voltou para o passo 8 · fechamento com o cliente" }]);
+    const eraBonif = osBonificada(d);
+    if (d.bonif) delete d.bonif;
+    d.hist = (Array.isArray(d.hist) ? d.hist : []).concat([{ quando: p2(dt.getUTCDate()) + "/" + p2(dt.getUTCMonth() + 1) + " " + p2(dt.getUTCHours()) + ":" + p2(dt.getUTCMinutes()), quem, acao: "Voltou para o passo 8 · fechamento com o cliente" + (eraBonif ? " (a bonificação foi desfeita)" : "") }]);
     const r = await env.DB.prepare("UPDATE ordens_servico SET dados = ?, versao = versao + 1, atualizado_em = ?, atualizado_por = ? WHERE id = ? AND versao = ?").bind(JSON.stringify(d), agora, u ? u.login : "sistema", row.id, row.versao).run();
     if (!r.meta.changes) return json({ erro: "A OS mudou agora há pouco. Atualize e tente de novo." }, 409);
     await env.DB.prepare("INSERT INTO auditoria (quando, email, colecao, doc_id, num, acao) VALUES (?,?,?,?,?,?)").bind(agora, u ? u.login : "sistema", "os", row.id, row.num, "OS voltou para o fechamento com o cliente").run();
@@ -1039,6 +1117,7 @@ async function osFinalizadasRota(request, env, url, usuario) {
       if (!row) return json({ erro: "OS não encontrada." }, 404);
       let d; try { d = JSON.parse(row.dados || "{}"); } catch (e) { return json({ erro: "OS com dados inválidos." }, 400); }
       const h = b.hist && typeof b.hist === "object" ? { quando: txt(b.hist.quando, 40), quem: txt(b.hist.quem, 120), acao: txt(b.hist.acao, 400) } : null;
+      if (osBonificada(d)) return json({ erro: "Esta OS foi bonificada (sem cobrança). Ela não vai para a Omie." }, 409);
       d.faturamento = fat;
       if (h && h.acao) d.hist = (Array.isArray(d.hist) ? d.hist : []).concat([h]);
       const agora = Date.now();
@@ -1064,7 +1143,9 @@ async function osFinalizadasRota(request, env, url, usuario) {
       extra: {
         finDate: d.finDate || "", auxiliar: txt(d.auxiliar || f.auxiliar, 80), equipe: txt(f.equipe || d.tecnico, 80),
         minutos: Number(f.minutos) || 0, orcamento: d.orcamento && d.orcamento.num ? txt(d.orcamento.num, 30) : txt(d.orc, 30),
+        bonif: osBonificada(d) ? { motivo: txt(d.bonif.motivo, 400), por: (d.bonif.aprov || []).map((a) => txt(a.nome, 80)), em: Number(d.bonif.aprovadaEm) || null } : null,
         resumoFech: txt(f.resumo, 600), fechEm: d.fechCli && d.fechCli.quando ? Number(d.fechCli.quando) : null, fechPor: d.fechCli && d.fechCli.por ? txt(d.fechCli.por, 80) : "",
+        fechMeio: d.fechCli && d.fechCli.meio ? txt(d.fechCli.meio, 60) : "", fechContato: d.fechCli && d.fechCli.contato ? txt(d.fechCli.contato, 80) : "",
         empresa: (d.comodato && d.comodato.ativo) || String(d.omieEmpresa || "").toLowerCase() === "angela" ? "Angela" : "Belfer",
         omie: fat && fat.status === "enviado" ? { status: "enviado", quando: fat.quandoTxt || "", por: fat.por || "", pedido: txt(om.pedidoNumero, 20), os: txt(om.osNumero, 20) } : { status: fat ? "plano" : "pendente" }
       }
@@ -1083,6 +1164,8 @@ async function osFinalizadasRota(request, env, url, usuario) {
       id: r.id, num: r.num, cliente: d.cliente || "", cidade: d.cidade || "", tipo: d.tipo || "pedido", sub: d.sub || "",
       servico: d.servico || "", equipe: d.tecnico || "", finDate: d.finDate || "",
       fechEm, fechPor: d.fechCli && d.fechCli.por ? String(d.fechCli.por) : "", legado: !d.fechCli,
+      fechMeio: d.fechCli && d.fechCli.meio ? txt(d.fechCli.meio, 60) : "", fechContato: d.fechCli && d.fechCli.contato ? txt(d.fechCli.contato, 80) : "",
+      bonif: osBonificada(d) ? { motivo: txt(d.bonif.motivo, 400), por: (d.bonif.aprov || []).map((a) => txt(a.nome, 80)) } : null,
       valor: faturamentoPrevio(d).total,
       cobertura: f.cobertura ? f.cobertura.tipo || "contrato" : "",
       empresa: (d.comodato && d.comodato.ativo) || String(d.omieEmpresa || "").toLowerCase() === "angela" ? "Angela" : "Belfer",
@@ -1157,6 +1240,10 @@ async function rotaDocs(request, env, url, usuario) {
   if (url.pathname === "/api/os/historico" && request.method === "GET") {
     try { return await historicoOs(env, url); }
     catch { return json({ erro: "Falha no banco de dados" }, 500); }
+  }
+  if (url.pathname === "/api/os/bonificar" && request.method === "POST") {
+    try { return await osBonificarRota(request, env, usuario); }
+    catch (e) { return json({ erro: "Falha na bonificação. Tente de novo." }, 500); }
   }
   if (url.pathname === "/api/os/finalizadas" || url.pathname === "/api/os/finalizadas/voltar" || url.pathname === "/api/os/finalizadas/faturamento") {
     try { return await osFinalizadasRota(request, env, url, usuario); }
@@ -5007,6 +5094,7 @@ async function cadRotas(request,env,url,u){const foto=await produtoFotoCad(reque
 /* Análise financeira: do orçamento (Usuários › Orçamentos) e da OS finalizada / Relatório financeiro (Usuários › Quadro de OS) */
 function verFinanceiro(u){return ehAdmin(u)||!!(u&&u.ver_financeiro)}
 function verFinOs(u){return ehAdmin(u)||!!(u&&u.ver_fin_os)}
+function podeBonificar(u){return ehAdmin(u)||!!(u&&u.bonifica_os)}
 function cmpAutoriza(u){return ehAdmin(u)||!!(u&&u.autoriza_sc)}
 async function cmpFila(env,u){const[osR,scR,cotR,pedR]=await env.DB.batch([env.DB.prepare("SELECT id, num, stage, dados, atualizado_em FROM ordens_servico WHERE stage < 7"),env.DB.prepare("SELECT * FROM compras_solicitacoes WHERE status IN ('pendente','aberto','cotacao','comprado') ORDER BY criado_em DESC LIMIT 300"),env.DB.prepare("SELECT id, num, status, dados, criado_em, atualizado_em FROM compras_cotacoes ORDER BY criado_em DESC LIMIT 60"),env.DB.prepare("SELECT * FROM compras_pedidos ORDER BY criado_em DESC LIMIT 60")]);const cat=await cmpCatalogo(env);const naCot=new Map;for(const c of cotR.results){if(c.status!=="aberta")continue;const d=JSON.parse(c.dados);for(const l of d.linhas||[])for(const o of l.origem||[])naCot.set(o.tipo==="os"?"os:"+o.os_id+":"+o.idx:cmpScChave(o.id,o.idx),c.num)}const prodInfo=pid=>{const p=pid?cat.porId.get(pid):null;return p?{id:p.id,codigo:p.codigo,descricao:p.descricao,unidade:p.unidade,estoque:p.estoque,custo:p.custo}:null};const origens=[];for(const r of osR.results){let d;try{d=JSON.parse(r.dados)}catch{continue}const stageOs=Number.isFinite(Number(d.stage))?Number(d.stage):Number(r.stage);if(!(stageOs>=1&&stageOs<=3))continue;const itens=[];(d.itens||[]).forEach((it,idx)=>{if(it.st!=="comprar"&&it.st!=="comprado")return;const k="os:"+r.id+":"+idx;const st=it.st==="comprado"?"comprado":naCot.has(k)?"cotacao":"aberto";itens.push({chave:k,idx:idx,qtd:cmpQtd(it.qtd),nome:it.nome,st:st,cot:naCot.get(k)||null,prev:it.prev||null,produto:prodInfo(cat.resolver(it.nome))})});if(!itens.length)continue;origens.push({tipo:"os",id:r.id,num:"OS "+r.num,cliente:d.cliente||"",cidade:d.cidade||"",agenda:d.agDate||d.agenda||"",desde:r.atualizado_em,osTipo:d.tipo,itens:itens})}for(const r of scR.results){const d=JSON.parse(r.dados);const its=cmpScItens(d);origens.push({tipo:"sc",id:r.id,num:r.num,pendente:r.status==="pendente",criado_por:r.criado_por,cliente:d.titulo||"",solicitante:d.solicitante,setor:d.setor,motivo:d.motivo||"",link:d.link||"",precisa:d.precisa||"",urgente:!!d.urgente,desde:r.criado_em,destino:d.destino,itens:its.map(function(it){const k=cmpScChave(r.id,it.idx);const stItem=it.st==="comprado"||r.status==="comprado"?"comprado":r.status==="pendente"?"pendente":naCot.has(k)?"cotacao":"aberto";return{chave:k,qtd:it.qtd,nome:it.descricao,st:stItem,cot:naCot.get(k)||null,prev:r.prev,produto:prodInfo(it.produto_id),un:it.unidade,link:it.link||""}})})}const cotacoes=cotR.results.map(c=>{const d=JSON.parse(c.dados);const resp=(d.forn||[]).map((f,i)=>(d.linhas||[]).filter(l=>cadNum((d.precos[l.k]||[])[i])!=null).length);return{id:c.id,num:c.num,status:c.status,criado_em:c.criado_em,empresa:d.empresa||"angela",origens:[...new Set((d.linhas||[]).flatMap(l=>(l.origem||[]).map(o=>o.num)))],produtos:(d.linhas||[]).length,forn:(d.forn||[]).map((f,i)=>({nome:f.nome,respondeu:resp[i]})),total:d.totalEscolha||null}});const pedidos=pedR.results.map(p=>Object.assign({},p,{dados:JSON.parse(p.dados)}));return json({hoje:cmpHoje(),origens:origens,cotacoes:cotacoes,pedidos:pedidos,podeAutorizar:cmpAutoriza(u)})}/* Guarda quem cancelou a solicitação (aparece no relatório). */
 async function cmpMarcarCancelada(env,id,u){try{const sc=await env.DB.prepare("SELECT dados FROM compras_solicitacoes WHERE id = ?").bind(id).first();if(!sc)return;const dd=JSON.parse(sc.dados||"{}");dd.cancelamento={por:u.nome||u.login,quando:Date.now()};await env.DB.prepare("UPDATE compras_solicitacoes SET dados = ? WHERE id = ?").bind(JSON.stringify(dd),id).run()}catch(e){}}
@@ -6713,6 +6801,9 @@ async function finCalcular(env, rows) {
   }
   return { config: cfg, custoHora: ch, os: porOs.map(({ r, c, fe, itens, orc }) => {
     const avisos = [];
+    // OS bonificada no passo 8: nada é cobrado do cliente (venda zero, sem imposto nem comissão), só o custo
+    const bonif = osBonificada(c);
+    if (bonif) { for (const i of itens) i.venda = 0; avisos.push("OS bonificada (sem cobrança): motivo \"" + String(c.bonif.motivo || "") + "\", aprovada por " + (c.bonif.aprov || []).map((a) => a.nome).join(" e ") + "."); }
     // produtos
     let pVenda = 0, pCusto = 0, semCusto = 0;
     for (const i of itens) {
@@ -6731,6 +6822,7 @@ async function finCalcular(env, rows) {
     let moVenda, moFonte;
     if (fe && fe.valorMO != null) { moVenda = Number(fe.valorMO) || 0; moFonte = fe.cobertura && fe.cobertura.mo ? "coberta (" + (fe.cobertura.tipo || "contrato") + ") · sem cobrança" : "valor fechado na finalização"; }
     else { moVenda = (c.servicosOrc || []).reduce((s, x) => s + (Number(x && x.total) || 0), 0); moFonte = "previsto no orçamento (OS sem fechamento)"; if (!fe) avisos.push("OS finalizada sem o fechamento da mão de obra: usei o valor do orçamento."); }
+    if (bonif) { moVenda = 0; moFonte = "OS bonificada · sem cobrança"; }
     const horas = minutos / 60;
     const moCustoTec = ch.tec != null ? horas * ch.tec * nTec : 0, moCustoAux = aux && ch.aux != null ? horas * ch.aux : 0;
     if (ch.tec == null) avisos.push("Sem o custo por hora do técnico (Cadastros › Mão de obra): custo da mão de obra ficou zerado.");
@@ -6746,6 +6838,7 @@ async function finCalcular(env, rows) {
       try { const k = crmCalcComissao(op.d, op.d.comRegras || CRM_REGRAS_PADRAO_SEGURO()); comissao = (k.pessoas || []).reduce((s, p) => s + (Number(p.total) || 0), 0); comFonte = "comissão da venda " + (op.cod || "") + " no CRM"; } catch (e) { comFonte = "erro ao calcular a comissão do CRM"; }
     } else if (op) comFonte = "venda " + (op.cod || "") + " · a comissão fica na OS principal da venda";
     else if (orc) { comissao = receita * cfg.comissao / 100; comFonte = cfg.comissao + "% padrão (orçamento sem venda no CRM)"; }
+    if (bonif) { comissao = 0; comFonte = "OS bonificada · sem comissão"; }
     const custo = pCusto + moCusto, imp = impProd + impServ;
     const liquido = receita - imp - comissao - custo;
     return {
@@ -6753,6 +6846,7 @@ async function finCalcular(env, rows) {
       fim: c.finDate || "", equipe: (fe && fe.equipe) || c.tecnico || "", pessoas, auxiliar: aux, minutos: Math.round(minutos),
       orcNum: orc ? String(orc.num || "") : (c.orcamento && c.orcamento.num) || c.orc || "",
       coberto: !!(fe && fe.cobertura), cobertura: fe && fe.cobertura ? fe.cobertura.tipo || "contrato" : "",
+      bonificada: bonif, bonifMotivo: bonif ? String(c.bonif.motivo || "") : "",
       produtos: { venda: finR2(pVenda), custo: finR2(pCusto), semCusto, itens },
       maoObra: { venda: finR2(moVenda), custo: finR2(moCusto), fonte: moFonte, horas: Math.round(horas * 100) / 100, nTec, aux: !!aux, horaTec: ch.tec, horaAux: ch.aux, custoTec: finR2(moCustoTec), custoAux: finR2(moCustoAux) },
       impProd: finR2(impProd), impServ: finR2(impServ), impostos: finR2(imp), comissao: finR2(comissao), comFonte,
@@ -7349,6 +7443,7 @@ var worker_default = {
         os_transicoes: u.os_transicoes || [],
         os_papeis: papeisOsDoUsuario(u),
         abre_retrab: !!u.abre_retrab,
+        bonifica_os: podeBonificar(u),
         ver_financeiro: verFinanceiro(u),
         ver_fin_os: verFinOs(u),
         modo_consulta: false,

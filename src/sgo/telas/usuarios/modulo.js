@@ -189,6 +189,9 @@
                       (a.abre_retrab
                         ? ' <span class="pf" style="background:#FFE4E1;color:#8E1B14">Abre retrabalho</span>'
                         : "") +
+                      (a.bonifica_os
+                        ? ' <span class="pf" style="background:#F3E8FF;color:#5B2A86">Bonifica OS</span>'
+                        : "") +
                       (a.ver_financeiro
                         ? ' <span class="pf" style="background:#E8F5E9;color:#1B5E20">Financeiro orçam.</span>'
                         : "") +
@@ -366,6 +369,7 @@
                   comprador: !!u.comprador,
                   autoriza_sc: !!u.autoriza_sc,
                   abre_retrab: !!u.abre_retrab,
+                  bonifica_os: !!u.bonifica_os,
                   ver_financeiro: !!u.ver_financeiro,
                   ver_fin_os: !!u.ver_fin_os,
                   permissoes: u.permissoes || [],
@@ -419,6 +423,7 @@
           "op-compras": [["ue-autsc", "autoriza_sc", "Autoriza solicitação de compra", "aprova ou recusa as solicitações pendentes"]],
           "at-os": [
             ["ue-retrab", "abre_retrab", "Abre OS de retrabalho/garantia", "OS sem cobrança vinculada à original"],
+            ["ue-bonif", "bonifica_os", "Pode bonificar OS", "pede e aprova a bonificação no passo 8 (precisa de 2 pessoas autorizadas)"],
             ["ue-finos", "ver_fin_os", "Vê o lucro da OS", "custo, impostos e lucro da OS finalizada no quadro (o Relatório financeiro tem permissão própria, por aba)"],
           ],
           "com-orc": [["ue-fin", "ver_financeiro", "Vê análise financeira", "custo, impostos, comissão e lucro do orçamento"]],
@@ -872,6 +877,7 @@
                 comprador: !!(u.querySelector("#ue-comp") && u.querySelector("#ue-comp").checked),
                 autoriza_sc: !!(u.querySelector("#ue-autsc") && u.querySelector("#ue-autsc").checked),
                 abre_retrab: !!(u.querySelector("#ue-retrab") && u.querySelector("#ue-retrab").checked),
+                bonifica_os: !!(u.querySelector("#ue-bonif") && u.querySelector("#ue-bonif").checked),
                 ver_financeiro: !!(u.querySelector("#ue-fin") && u.querySelector("#ue-fin").checked),
                 ver_fin_os: !!(u.querySelector("#ue-finos") && u.querySelector("#ue-finos").checked),
                 veiculos_ids: Array.prototype.slice

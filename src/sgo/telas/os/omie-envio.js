@@ -335,15 +335,21 @@ if (typeof window !== "undefined") {
       .then(function () { st.carregando = false; if (document.body.contains(f)) desenhar(); });
   }
 
-  /* ---------- botão no painel da OS finalizada ---------- */
+  /* ---------- botão no painel da OS finalizada ----------
+   * O envio para a Omie é feito só pela tela Assistência › OS finalizadas (window.sgoOmieEnvio.abrir).
+   * No quadro (passo 8) o bloco "Faturamento · Omie" não aparece mais. */
+  var NO_QUADRO = false;
   function botao() {
     var painel = document.querySelector("aside.z2i");
     var atual = document.querySelector(".om-row");
     var c = painel ? cardAberto() : null;
-    if (!c || c.stage !== LAST) { if (atual) atual.remove(); return; }
-    var chave = c.id + "|" + (c.faturamento ? c.faturamento.quando : "");
+    if (!NO_QUADRO || !c || c.stage !== LAST) { if (atual) atual.remove(); return; }
+    var bst = c.bonif && (c.bonif.status === "pendente" || c.bonif.status === "aprovada") ? c.bonif.status : "";
+    var chave = c.id + "|" + (c.faturamento ? c.faturamento.quando : "") + "|" + bst;
     if (atual && atual.dataset.k === chave && painel.contains(atual)) return;
     if (atual) atual.remove();
+    /* bonificação pedida ou aprovada: a OS não é cobrada, então não aparece o envio para a Omie */
+    if (bst && !c.faturamento) return;
     var via = painel.querySelector(".vc-row"), alvo = via;
     if (!alvo) { var bts = painel.querySelectorAll("button"); for (var i = 0; i < bts.length; i++) if (/Imprimir OS/.test(bts[i].textContent)) { alvo = bts[i].parentElement; break; } }
     if (!alvo) return;

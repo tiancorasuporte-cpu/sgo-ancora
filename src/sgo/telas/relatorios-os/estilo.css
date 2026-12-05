@@ -106,3 +106,4 @@ td.cli{min-width:170px}
 .om-sit{display:inline-block;font-weight:700;font-size:11.5px;padding:3px 8px;border-radius:5px;white-space:nowrap}
 .om-ok{background:#1E5A2D;color:#fff}.om-info{background:#E3ECF7;color:#1D3F6E}.om-pend{background:#EEEEEA;color:#4A4A4A}.om-ruim{background:#B3261E;color:#fff}
 @media print{.fin-sub{display:none!important}}
+.fin-bonif{color:#5B2A86;font-weight:600}

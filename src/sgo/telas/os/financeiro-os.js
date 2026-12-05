@@ -108,7 +108,7 @@ if (typeof window !== "undefined" && !window.sgoFinOs) {
       if (!document.body.contains(f)) return;
       var o = x.os;
       f.querySelector("#fo-tit").textContent = "OS " + o.num + " · " + (o.cliente || "");
-      f.querySelector(".fo-t p").textContent = [TIPOS[o.tipo] || o.tipo, o.sub, o.fim ? "finalizada em " + dIso(o.fim) : "", o.orcNum ? "orçamento " + o.orcNum : "", o.cobertura ? "coberta (" + o.cobertura + ")" : ""].filter(Boolean).join(" · ");
+      f.querySelector(".fo-t p").textContent = [TIPOS[o.tipo] || o.tipo, o.sub, o.fim ? "finalizada em " + dIso(o.fim) : "", o.orcNum ? "orçamento " + o.orcNum : "", o.cobertura ? "coberta (" + o.cobertura + ")" : "", o.bonificada ? "bonificada · sem cobrança" : ""].filter(Boolean).join(" · ");
       f.querySelector(".fo-c").innerHTML = corpo(x);
     }).catch(function (e) {
       if (!document.body.contains(f)) return;

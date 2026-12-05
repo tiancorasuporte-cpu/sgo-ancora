@@ -504,15 +504,17 @@ export function montar(__EU) {
         (this.toastTimer = setTimeout(() => this.setState({ toast: null }), 4e3)));
     }
     /* Passo 8 → OS finalizadas: fechamento com o cliente feito */
-    fecharComCliente(id) {
+    fecharComCliente(id, como) {
       var c = this.find(id);
+      como = como || {};
+      var meio = String(como.meio || "").trim().slice(0, 60), contato = String(como.contato || "").trim().slice(0, 80);
       if (!c || c.stage !== LAST || fechadaCli(c)) return;
       if (this.soConsulta && this.soConsulta()) return this.avisoConsulta();
       var role = this.state.role;
       this.patch(id, function (o) {
         return Object.assign({}, o, {
-          fechCli: { quando: Date.now(), por: (EU && EU.nome) || role },
-          hist: (o.hist || []).concat([h(nowLabel(), role, "Fechamento com o cliente feito → OS finalizadas")]),
+          fechCli: Object.assign({ quando: Date.now(), por: (EU && EU.nome) || role }, meio ? { meio: meio } : {}, contato ? { contato: contato } : {}),
+          hist: (o.hist || []).concat([h(nowLabel(), role, "Fechamento com o cliente feito" + (meio ? " por " + meio : "") + (contato ? " com " + contato : "") + " → OS finalizadas")]),
         });
       });
       this.setState({ openId: null });

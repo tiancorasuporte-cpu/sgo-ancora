@@ -20,12 +20,17 @@ type Item = {
   finDate: string;
   fechEm: number | null;
   fechPor: string;
+  fechMeio?: string;
+  fechContato?: string;
   legado: boolean;
   valor: number | null;
   cobertura: string;
   empresa: string;
   omie: Omie;
+  bonif: Bonif | null;
 };
+/* OS bonificada no passo 8 (sem cobrança, não vai para a Omie), aprovada por 2 pessoas autorizadas */
+type Bonif = { motivo: string; por: string[]; em?: number | null };
 type Linha = { descricao: string; codigo?: string; unidade?: string; qtd: number; unit: number; total: number; origem?: string };
 type Fat = {
   produtos: Linha[];
@@ -63,8 +68,11 @@ type Extra = {
   resumoFech: string;
   fechEm: number | null;
   fechPor: string;
+  fechMeio?: string;
+  fechContato?: string;
   empresa: string;
   omie: Omie;
+  bonif: Bonif | null;
 };
 /* Situação na Omie (paga, vencida, a vencer...) — atualizada 1x por dia e pelo botão. Valores ficam no Relatório financeiro. */
 type SitTitulo = { parcela: string; vencimento: string; pagamento: string; status: string; boleto: boolean };
@@ -93,7 +101,7 @@ function SitChip({ s }: { s: Sit | undefined }) {
 }
 const quandoTxt = (ms: number) => (ms ? new Date(ms).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "");
 
-type Filtro = "enviar" | "enviadas" | "todas";
+type Filtro = "enviar" | "enviadas" | "bonif" | "todas";
 type Aberta = { os: Detalhe; fat: Fat; extra: Extra; card: Record<string, unknown> };
 
 type OpcoesEnvio = {
@@ -273,8 +281,9 @@ export function OsFinalizadas() {
     const t = q.trim().toLowerCase();
     return (itens || []).filter((i) => {
       const env = i.omie.status === "enviado";
-      if (filtro === "enviar" && env) return false;
+      if (filtro === "enviar" && (env || i.bonif)) return false;
       if (filtro === "enviadas" && !env) return false;
+      if (filtro === "bonif" && !i.bonif) return false;
       return (
         !t ||
         (i.num + " " + i.cliente + " " + i.cidade + " " + i.servico + " " + (i.omie.pedido || "") + " " + (i.omie.os || ""))
@@ -286,9 +295,10 @@ export function OsFinalizadas() {
   const kpi = useMemo(() => {
     const l = itens || [];
     const soma = (x: Item[]) => x.reduce((s, i) => s + (i.valor || 0), 0);
-    const a = l.filter((i) => i.omie.status !== "enviado");
+    const a = l.filter((i) => i.omie.status !== "enviado" && !i.bonif);
     const e = l.filter((i) => i.omie.status === "enviado");
-    return { aEnviar: a.length, aEnviarValor: soma(a), enviadas: e.length, enviadasValor: soma(e), todas: l.length, todasValor: soma(l) };
+    const b = l.filter((i) => i.bonif);
+    return { aEnviar: a.length, aEnviarValor: soma(a), enviadas: e.length, enviadasValor: soma(e), bonif: b.length, bonifValor: soma(b), todas: l.length, todasValor: soma(l) };
   }, [itens]);
   function cartaoFiltro(v: Filtro, titulo: string, n: number, valor: number, escuro?: boolean) {
     return (
@@ -333,6 +343,7 @@ export function OsFinalizadas() {
       <div className="ofz-kpis">
         {cartaoFiltro("enviar", "A enviar para a Omie", kpi.aEnviar, kpi.aEnviarValor, true)}
         {cartaoFiltro("enviadas", "Enviadas", kpi.enviadas, kpi.enviadasValor)}
+        {cartaoFiltro("bonif", "Bonificadas (sem cobrança)", kpi.bonif, kpi.bonifValor)}
         {cartaoFiltro("todas", "Todas", kpi.todas, kpi.todasValor)}
       </div>
 
@@ -359,7 +370,7 @@ export function OsFinalizadas() {
         {!itens ? <p className="os-mute">Carregando…</p> : null}
         {itens && !lista.length ? (
           <p className="os-mute">
-            {filtro === "enviar" ? "Nenhuma OS esperando envio para a Omie." : filtro === "enviadas" ? "Nenhuma OS enviada ainda." : "Nenhuma OS finalizada."}
+            {filtro === "enviar" ? "Nenhuma OS esperando envio para a Omie." : filtro === "enviadas" ? "Nenhuma OS enviada ainda." : filtro === "bonif" ? "Nenhuma OS bonificada." : "Nenhuma OS finalizada."}
           </p>
         ) : null}
         {lista.length ? (
@@ -396,10 +407,16 @@ export function OsFinalizadas() {
                     <td>
                       {i.fechEm ? dMs(i.fechEm) : <span className="os-mute">antes do passo novo</span>}
                       {i.fechPor ? <div className="os-mute">{i.fechPor}</div> : null}
+                      {i.fechMeio ? <div className="os-mute">{i.fechMeio + (i.fechContato ? " · com " + i.fechContato : "")}</div> : null}
                     </td>
                     <td className="r">{i.valor == null ? "—" : brl(i.valor)}</td>
                     <td>
-                      {i.omie.status === "enviado" ? (
+                      {i.bonif ? (
+                        <>
+                          <span className="ofz-st ofz-bonif">Bonificada · sem cobrança</span>
+                          <div className="os-mute">aprovada por {i.bonif.por.join(" e ")}</div>
+                        </>
+                      ) : i.omie.status === "enviado" ? (
                         <>
                           <NumerosOmie omie={i.omie} />
                           <div className="ofz-sit-l">
@@ -453,6 +470,30 @@ export function OsFinalizadas() {
                 <>
                   <p className="os-mute">{[d.cidade, TIPOS[d.tipo] || d.tipo, d.sub, d.servico].filter(Boolean).join(" · ")}</p>
 
+                  {x.bonif ? (
+                    <div className="ofz-omie ofz-omie-bonif">
+                      <div className="ofz-omie-st">
+                        <span className="flabel">Bonificada · sem cobrança</span>
+                        <b>Não vai para a Omie</b>
+                      </div>
+                      <p className="ofz-bonif-txt">
+                        Motivo: {x.bonif.motivo || "—"}
+                        <br />
+                        Aprovada por {x.bonif.por.join(" e ")}
+                        {x.bonif.em ? " em " + dMs(x.bonif.em) : ""}
+                      </p>
+                      <div className="ofz-omie-acoes">
+                        {verFin ? (
+                          <button type="button" className="btn-ghost" onClick={() => finOs()?.abrir(d.id)}>
+                            Análise financeira
+                          </button>
+                        ) : null}
+                        <button type="button" className="lnk-btn" disabled={ocupado === d.id} onClick={() => void voltar({ id: d.id, num: d.num })}>
+                          Voltar ao passo 8 (desfaz a bonificação)
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
                   <div className={"ofz-omie" + (x.omie.status === "enviado" ? " ofz-omie-env" : "")}>
                     <div className="ofz-omie-st">
                       <span className="flabel">Omie · {x.empresa}</span>
@@ -531,6 +572,7 @@ export function OsFinalizadas() {
                       ) : null}
                     </div>
                   </div>
+                  )}
 
                   <div className="hist-fatos">
                     <span>Técnico: {x.equipe || d.tecnico || "—"}</span>
@@ -540,6 +582,7 @@ export function OsFinalizadas() {
                     <span>
                       Fechada c/ cliente: {x.fechEm ? dMs(x.fechEm) + (x.fechPor ? " · " + x.fechPor : "") : "antes do passo novo"}
                     </span>
+                    {x.fechMeio ? <span>Contato: {x.fechMeio + (x.fechContato ? " com " + x.fechContato : "")}</span> : null}
                     {x.orcamento ? <span>Orçamento: {x.orcamento}</span> : null}
                   </div>
 

@@ -464,6 +464,7 @@ export function useTelaDc(montar: Montar, eu: SgoEu | null): Estado {
         render();
         timer = setInterval(sincronizar, 15000);
         document.addEventListener("visibilitychange", sincronizar);
+        window.addEventListener("sgo:sincronizar", sincronizar);
       })
       .catch((e: Error) => {
         ref.current.erro = String(e.message);
@@ -474,6 +475,7 @@ export function useTelaDc(montar: Montar, eu: SgoEu | null): Estado {
       vivo = false;
       if (timer) clearInterval(timer);
       document.removeEventListener("visibilitychange", sincronizar);
+      window.removeEventListener("sgo:sincronizar", sincronizar);
       window.removeEventListener("sgo:pintar", pintar);
       ref.current.n?.componentWillUnmount?.();
       ref.current = {};
