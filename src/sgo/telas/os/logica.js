@@ -468,6 +468,13 @@ export function montar(__EU) {
         (this.dragId = null),
         (this.toastTimer = null),
         (window.sgoTela = this));
+      // Link direto (ex.: Painel › Precisa de atenção): /assistencia/os?os=<id> abre a OS.
+      var self = this, alvo = null;
+      try { alvo = new URLSearchParams(location.search).get("os"); } catch (er) { alvo = null; }
+      if (alvo) {
+        try { history.replaceState(history.state, "", location.pathname); } catch (er) {}
+        setTimeout(function () { if (self.find(alvo)) self.setState({ openId: alvo, openAba: "detalhes", tab: "kanban" }); }, 0);
+      }
     }
     componentWillUnmount() {
       this.toastTimer && clearTimeout(this.toastTimer);

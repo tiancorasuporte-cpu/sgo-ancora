@@ -6915,11 +6915,11 @@ async function painelDados(env) {
   const all = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).all()).results || [];
   const [osR, tkR, eqR, pcR, orcR, ltR, setR, movR, docR, prodR] = await Promise.all([
     all("SELECT id, num, stage, dados, criado_em, atualizado_em FROM ordens_servico WHERE stage < 7 OR atualizado_em > ?", agora - 70 * 864e5),
-    all("SELECT num, status, setores, dados, criado_em, atualizado_em FROM tickets WHERE status NOT IN ('resolvido','os') OR criado_em > ?", Math.min(iniMes, iniSem)),
+    all("SELECT id, num, status, setores, dados, criado_em, atualizado_em FROM tickets WHERE status NOT IN ('resolvido','os') OR criado_em > ?", Math.min(iniMes, iniSem)),
     all("SELECT id, nome, principal_id FROM equipes_tecnicas WHERE ativo = 1 ORDER BY nome"),
     all("SELECT num, status, prev, dados FROM compras_pedidos WHERE status = 'aguardando'"),
     all("SELECT num, status, total, mensal, cliente FROM orcamentos WHERE excluido = 0 AND criado_em >= ?", iniMes),
-    all("SELECT num, cliente, os_num FROM levantamentos WHERE status = 'pendente' ORDER BY seq"),
+    all("SELECT id, num, cliente, os_num FROM levantamentos WHERE status = 'pendente' ORDER BY seq"),
     all("SELECT id, nome_curto FROM setores WHERE ativo = 1 AND recebe_tickets = 1 ORDER BY nome"),
     all("SELECT de, para, SUM(qtd) q FROM estoque_mov WHERE de LIKE 'eq:%' OR para LIKE 'eq:%' GROUP BY de, para"),
     all("SELECT num, tipo, equipe_id FROM estoque_docs WHERE status = 'pendente'"),
@@ -6963,7 +6963,7 @@ async function painelDados(env) {
   });
 
   // Tickets
-  const abertos = tkR.filter((t) => ["aberto", "andamento", "encaminhado"].includes(t.status)).map((t) => Object.assign(js(t.dados, {}), { _st: t.status, _set: js(t.setores, []), _cri: t.criado_em }));
+  const abertos = tkR.filter((t) => ["aberto", "andamento", "encaminhado"].includes(t.status)).map((t) => Object.assign(js(t.dados, {}), { _id: t.id, _st: t.status, _set: js(t.setores, []), _cri: t.criado_em }));
   const mais24 = abertos.filter((t) => agora - t._cri > 864e5).length;
   const urg = abertos.filter((t) => t.prio === "Urgente").length;
   const porSetor = setR.map((s) => ({ id: s.id, nome: s.nome_curto, n: abertos.filter((t) => t._set.includes(s.id)).length }));
@@ -6997,13 +6997,13 @@ async function painelDados(env) {
 
   // Precisa de atenção
   const att = [];
-  atrasados.forEach((p) => att.push({ cor: "red", t: "Pedido de compra atrasado · " + p.num, s: "Compras · previsto " + p.prev.split("-").reverse().slice(0, 2).join("/") + " · " + p.fornecedor + (p.destinos.length ? " · " + p.destinos.join(", ") : ""), link: "/operacoes/compras" }));
-  abertos.filter((t) => t.prio === "Urgente" && t._st === "aberto").forEach((t) => att.push({ cor: "red", t: "Ticket urgente sem atendimento · " + t.num, s: (t.cli || "") + " · há " + Math.max(1, Math.round((agora - t._cri) / 36e5)) + " h", link: "/tickets" }));
-  abertos.filter((t) => t.prio !== "Urgente" && t._st === "aberto" && agora - t._cri > 864e5).forEach((t) => att.push({ cor: "yel", t: "Ticket sem atendimento há mais de 24 h · " + t.num, s: (t.cli || "") + " · " + (t.desc || "").slice(0, 60), link: "/tickets" }));
-  ativas.filter((o) => o.pending).forEach((o) => att.push({ cor: "yel", t: "Retorno aguardando aprovação · OS " + o.num, s: (o.cliente || "") + " · Administrador", link: "/assistencia/os" }));
-  ativas.filter((o) => o.confPend).forEach((o) => att.push({ cor: "yel", t: "Conferência aguardando aceite · OS " + o.num, s: (o.tecnico || "") + " · app do técnico", link: "/assistencia/os" }));
-  ativas.filter((o) => o.stage < 7 && agora - o._upd > 2 * 864e5).forEach((o) => att.push({ cor: "yel", t: "OS parada há " + Math.floor((agora - o._upd) / 864e5) + " dias · OS " + o.num, s: (o.cliente || "") + " · etapa " + (o.stage + 1), link: "/assistencia/os" }));
-  ltR.forEach((l) => att.push({ cor: "blue", t: "Levantamento técnico para orçar · L.T. " + l.num, s: (l.cliente || "") + (l.os_num ? " · OS " + l.os_num : ""), link: "/comercial/orcamentos" }));
+  atrasados.forEach((p) => att.push({ cor: "red", t: "Pedido de compra atrasado · " + p.num, s: "Compras · previsto " + p.prev.split("-").reverse().slice(0, 2).join("/") + " · " + p.fornecedor + (p.destinos.length ? " · " + p.destinos.join(", ") : ""), link: "/operacoes/compras?tab=peds&ped=" + encodeURIComponent(p.num) }));
+  abertos.filter((t) => t.prio === "Urgente" && t._st === "aberto").forEach((t) => att.push({ cor: "red", t: "Ticket urgente sem atendimento · " + t.num, s: (t.cli || "") + " · há " + Math.max(1, Math.round((agora - t._cri) / 36e5)) + " h", link: "/tickets?ticket=" + encodeURIComponent(t._id) }));
+  abertos.filter((t) => t.prio !== "Urgente" && t._st === "aberto" && agora - t._cri > 864e5).forEach((t) => att.push({ cor: "yel", t: "Ticket sem atendimento há mais de 24 h · " + t.num, s: (t.cli || "") + " · " + (t.desc || "").slice(0, 60), link: "/tickets?ticket=" + encodeURIComponent(t._id) }));
+  ativas.filter((o) => o.pending).forEach((o) => att.push({ cor: "yel", t: "Retorno aguardando aprovação · OS " + o.num, s: (o.cliente || "") + " · Administrador", link: "/assistencia/os?os=" + encodeURIComponent(o._id) }));
+  ativas.filter((o) => o.confPend).forEach((o) => att.push({ cor: "yel", t: "Conferência aguardando aceite · OS " + o.num, s: (o.tecnico || "") + " · app do técnico", link: "/assistencia/os?os=" + encodeURIComponent(o._id) }));
+  ativas.filter((o) => o.stage < 7 && agora - o._upd > 2 * 864e5).forEach((o) => att.push({ cor: "yel", t: "OS parada há " + Math.floor((agora - o._upd) / 864e5) + " dias · OS " + o.num, s: (o.cliente || "") + " · etapa " + (o.stage + 1), link: "/assistencia/os?os=" + encodeURIComponent(o._id) }));
+  ltR.forEach((l) => att.push({ cor: "blue", t: "Levantamento técnico para orçar · L.T. " + l.num, s: (l.cliente || "") + (l.os_num ? " · OS " + l.os_num : ""), link: "/comercial/orcamentos?lt=" + encodeURIComponent(l.id) }));
   docR.forEach((d) => att.push({ cor: "blue", t: (d.tipo === "retirada" ? "Retirada" : "Devolução") + " aguardando confirmação · " + d.num, s: "Estoque dos técnicos", link: "/operacoes/estoque/tecnicos" }));
 
   return {
