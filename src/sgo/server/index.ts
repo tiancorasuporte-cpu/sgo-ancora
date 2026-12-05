@@ -390,6 +390,12 @@ export async function atenderSgo(request: Request): Promise<Response> {
   const faturar = await atenderFaturarOsOmie(request);
   if (faturar) return faturar;
 
+  if (new URL(request.url).pathname.startsWith("/api/os/omie-situacao")) {
+    const { atenderOsReceber } = await import("./os-receber");
+    const r = await atenderOsReceber(request);
+    if (r) return r;
+  }
+
   if (new URL(request.url).pathname.startsWith("/api/moni-contas")) {
     const { atenderMoniContas } = await import("./moni-contas");
     const r = await atenderMoniContas(request);

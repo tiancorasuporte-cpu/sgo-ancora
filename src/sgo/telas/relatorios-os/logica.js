@@ -42,7 +42,7 @@ function porTipo(l) { var r = {}; ORDEM.forEach(function (t) { r[t] = 0; }); l.f
 function mini(l) { var t = porTipo(l); return '<div class="mini">' + ORDEM.filter(function (k) { return t[k]; }).map(function (k) { return '<span style="--c:' + TIPOS[k].c + '" title="' + TIPOS[k].nome + '">' + t[k] + " " + TIPOS[k].curto + "</span>"; }).join("") + "</div>"; }
 function agrupar(l, chave) { var m = {}; l.forEach(function (o) { chave(o).forEach(function (k) { if (!k) return; (m[k] = m[k] || []).push(o); }); }); return Object.keys(m).map(function (k) { return { nome: k, os: m[k] }; }); }
 function desenhar() {
-  if (S.aba === "fin") { $("#alerta").innerHTML = ""; $("#kpis").innerHTML = ""; $("#tipos").innerHTML = ""; finDesenhar(); return; }
+  if (S.aba === "fin") { $("#alerta").innerHTML = ""; $("#kpis").innerHTML = ""; $("#tipos").innerHTML = ""; if (FSUB === "omie") omieDesenhar(); else finDesenhar(); return; }
   var l = filtradas(), mo = soma(l, "valorMO"), min = soma(l, "minutos"), orc = soma(l, "valorOrc"), aj = l.filter(function (o) { return o.ajuste; }).length;
   var semFech = l.filter(function (o) { return !o.fechado; }).length;
   $("#alerta").innerHTML = (S.d.pendentes ? '<div class="alerta">⚠ ' + S.d.pendentes + (S.d.pendentes === 1 ? " OS executada aguarda" : " OS executadas aguardam") + ' o fechamento da Assistência (tempo e mão de obra). Elas entram no relatório quando forem finalizadas. <a href="#" data-ir="/assistencia/os">Abrir Quadro de OS</a></div>' : "") +
@@ -130,13 +130,94 @@ function csv() {
 /* ===== Relatório financeiro: lucro líquido de cada OS finalizada no período (só "Vê análise financeira das OS") =====
    Cobrado do cliente (produtos e mão de obra) × custo real (última compra; tempo no cliente × custo/hora), menos impostos e comissão. */
 var F = { de: "", ate: "", d: null, chave: "", carregando: false, erro: "", aberta: {}, off: {} };
+/* ===== Relatório financeiro › sub-abas: "Análise das OS" (custo × cobrado) e "Enviadas para a Omie" (pago × líquido) ===== */
+var FSUB = "analise";
+var OM = { d: null, carregando: false, erro: "", rodando: false, sit: "" };
+function subAbas() {
+  return '<div class="abas fin-sub" role="tablist">' +
+    '<button type="button" role="tab" data-fsub="analise" class="' + (FSUB === "analise" ? "on" : "") + '" aria-selected="' + (FSUB === "analise") + '">Análise das OS</button>' +
+    '<button type="button" role="tab" data-fsub="omie" class="' + (FSUB === "omie" ? "on" : "") + '" aria-selected="' + (FSUB === "omie") + '">Enviadas para a Omie</button></div>';
+}
+$("#corpo").addEventListener("click", function (e) {
+  var b = e.target && e.target.closest ? e.target.closest("[data-fsub]") : null;
+  if (!b || b.dataset.fsub === FSUB) return;
+  FSUB = b.dataset.fsub; desenhar();
+});
+var SIT_OM = { paga: ["Paga", "ok"], parcial: ["Paga em parte", "info"], a_vencer: ["A vencer", "info"], aguardando: ["Aguardando faturar", "pend"], vencida: ["Vencida", "ruim"], nao_encontrado: ["Não encontrado na Omie", "ruim"], cancelado: ["Cancelado na Omie", "ruim"], erro: ["Não deu para conferir", "pend"] };
+function omCarregar() {
+  OM.carregando = true;
+  return api("/api/os/omie-situacao?lista=1").then(function (d) { OM.d = d; OM.erro = ""; OM.rodando = !!d.rodando; }).catch(function (e) { OM.erro = e.message; })
+    .then(function () { OM.carregando = false; });
+}
+function omAtualizar(bt) {
+  if (OM.rodando) return;
+  OM.rodando = true; if (bt) { bt.disabled = true; bt.textContent = "Consultando a Omie…"; }
+  fetch("/api/os/omie-situacao/atualizar", { method: "POST", credentials: "same-origin", headers: { "x-sgo": "1", "content-type": "application/json" }, body: "{}" })
+    .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.erro || "Erro " + r.status); }); })
+    .then(function () {
+      var n = 0;
+      (function volta() {
+        setTimeout(function () {
+          omCarregar().then(function () {
+            n++;
+            if (OM.rodando && n < 120) { if (S.aba === "fin" && FSUB === "omie") { var b2 = $("#om-atu"); if (b2 && OM.d) b2.textContent = "Consultando a Omie… " + (OM.d.feitas || 0) + "/" + (OM.d.total || "?"); } volta(); }
+            else { OM.rodando = false; if (S.aba === "fin" && FSUB === "omie") omieDesenhar(); }
+          });
+        }, 3000);
+      })();
+    })
+    .catch(function (e) { OM.rodando = false; alert(e.message); omieDesenhar(); });
+}
+function omieDesenhar() {
+  var barra = subAbas() + '<div class="fin-barra"><label>Enviadas de <input type="date" class="sel" id="om-de" value="' + esc(F.de) + '"></label><label>até <input type="date" class="sel" id="om-ate" value="' + esc(F.ate) + '"></label><button type="button" class="btn" id="om-ir">Aplicar período</button>' +
+    '<select class="sel" id="om-sit" aria-label="Situação"><option value="">Todas as situações</option>' + Object.keys(SIT_OM).map(function (k) { return '<option value="' + k + '"' + (OM.sit === k ? " selected" : "") + ">" + SIT_OM[k][0] + "</option>"; }).join("") + "</select>" +
+    '<span class="sp"></span>' + (OM.d && OM.d.ultima ? '<span class="mut">Situação de ' + new Date(OM.d.ultima).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) + "</span>" : "") +
+    '<button type="button" class="btn" id="om-atu"' + (OM.rodando ? " disabled" : "") + ">" + (OM.rodando ? "Consultando a Omie…" : "Atualizar situação na Omie") + "</button></div>";
+  function ligar() {
+    var ir = $("#om-ir"); if (ir) ir.onclick = function () { var de = $("#om-de").value, ate = $("#om-ate").value; if (!de || !ate || de > ate) { alert("Período inválido: confira as datas."); return; } F.de = de; F.ate = ate; F.chave = ""; omieDesenhar(); };
+    var st = $("#om-sit"); if (st) st.onchange = function () { OM.sit = st.value; omieDesenhar(); };
+    var at = $("#om-atu"); if (at) at.onclick = function () { omAtualizar(at); };
+  }
+  if (!OM.d && !OM.erro) {
+    if (!OM.carregando) omCarregar().then(function () { if (S.aba === "fin" && FSUB === "omie") omieDesenhar(); });
+    $("#corpo").innerHTML = barra + '<div class="vazio">Carregando as OS enviadas para a Omie…</div>'; ligar(); return;
+  }
+  if (OM.erro) { $("#corpo").innerHTML = barra + '<div class="erro">' + esc(OM.erro) + "</div>"; ligar(); return; }
+  var de = new Date(F.de + "T00:00:00").getTime(), ate = new Date(F.ate + "T23:59:59").getTime();
+  var todos = (OM.d.lista || []).filter(function (o) { return o.enviadoEm >= de && o.enviadoEm <= ate; });
+  var l = todos.filter(function (o) { return !OM.sit || (o.receb && o.receb.situacao === OM.sit); });
+  var sm = function (fn) { return l.reduce(function (s, o) { return s + (fn(o) || 0); }, 0); };
+  var rb = function (o, k) { return o.receb ? o.receb[k] || 0 : 0; };
+  var env = sm(function (o) { return o.totalEnviado; }), fat = sm(function (o) { return rb(o, "valor"); }), pag = sm(function (o) { return rb(o, "pago"); }), liq = sm(function (o) { return rb(o, "liquido"); }), abe = sm(function (o) { return rb(o, "aberto"); }), ven = sm(function (o) { return rb(o, "vencido"); });
+  var cont = {}; todos.forEach(function (o) { var k = o.receb ? o.receb.situacao : "sem"; cont[k] = (cont[k] || 0) + 1; });
+  var h = barra + '<div class="kpis fin-kpis">' +
+    '<div class="kpi"><span>Enviado para a Omie</span><b>' + brl(env) + "</b><small>" + l.length + " OS · faturado lá " + brl(fat) + "</small></div>" +
+    '<div class="kpi"><span>Recebido</span><b>' + brl(pag) + "</b><small>" + (cont.paga || 0) + " pagas" + (cont.parcial ? " · " + cont.parcial + " em parte" : "") + "</small></div>" +
+    '<div class="kpi"><span>Em aberto</span><b>' + brl(abe) + "</b><small>" + (ven ? "vencido " + brl(ven) : "nada vencido") + (cont.aguardando ? " · " + cont.aguardando + " aguardando faturar" : "") + "</small></div>" +
+    '<div class="kpi dark"><span>Líquido que entrou</span><b>' + brl(liq) + "</b><small>pago − descontos + juros/multa (Omie)</small></div></div>";
+  var alerta = (cont.nao_encontrado ? cont.nao_encontrado + (cont.nao_encontrado === 1 ? " OS não foi encontrada" : " OS não foram encontradas") + " na Omie (pedido/OS de serviço excluído). " : "") + (cont.sem ? cont.sem + " OS ainda sem consulta na Omie: clique em Atualizar situação na Omie." : "");
+  if (alerta) h += '<div class="alerta">⚠ ' + esc(alerta) + "</div>";
+  if (!l.length) { $("#corpo").innerHTML = h + '<div class="vazio">Nenhuma OS enviada para a Omie neste período' + (OM.sit ? " com essa situação" : "") + ".</div>"; ligar(); return; }
+  h += '<div class="box"><table class="fin-tab om-tab"><thead><tr><th>OS</th><th>Cliente</th><th>Omie</th><th>Situação</th><th class="r">Enviado</th><th class="r">Faturado<br>na Omie</th><th class="r">Pago</th><th class="r">Juros +<br>multa</th><th class="r">Desconto</th><th class="r">Líquido</th><th class="r">Em aberto</th></tr></thead><tbody>' +
+    l.map(function (o) {
+      var r = o.receb, si = r ? SIT_OM[r.situacao] || [r.texto, "pend"] : ["Não consultada", "pend"];
+      var nums = [o.pedidoNumero ? "Pedido " + esc(o.pedidoNumero) : "", o.osNumero ? "OS serv. " + esc(o.osNumero) : ""].filter(Boolean).join("<br>");
+      return "<tr><td><b>" + esc(o.num) + '</b><div class="mut">' + esc(o.enviadoTxt || "") + "</div></td><td>" + esc(o.cliente) + '<div class="mut">' + esc(o.empresa) + "</div></td><td>" + (nums || "—") + "</td>" +
+        '<td><span class="om-sit om-' + si[1] + '">' + esc(si[0]) + "</span>" + (r && r.detalhe ? '<div class="mut">' + esc(r.detalhe) + "</div>" : "") + "</td>" +
+        '<td class="r">' + brl(o.totalEnviado) + '</td><td class="r">' + (r ? brl(r.valor) : "—") + '</td><td class="r">' + (r ? brl(r.pago) : "—") + '</td><td class="r">' + (r ? brl((r.juros || 0) + (r.multa || 0)) : "—") + '</td><td class="r">' + (r ? brl(r.desconto) : "—") +
+        '</td><td class="r"><b>' + (r ? brl(r.liquido) : "—") + '</b></td><td class="r">' + (r ? brl(r.aberto) : "—") + "</td></tr>";
+    }).join("") +
+    '</tbody><tfoot><tr><td colspan="4">Total · ' + l.length + ' OS</td><td class="r">' + brl(env) + '</td><td class="r">' + brl(fat) + '</td><td class="r">' + brl(pag) + '</td><td class="r">' + brl(sm(function (o) { return rb(o, "juros") + rb(o, "multa"); })) + '</td><td class="r">' + brl(sm(function (o) { return rb(o, "desconto"); })) + '</td><td class="r">' + brl(liq) + '</td><td class="r">' + brl(abe) + "</td></tr></tfoot></table></div>" +
+    '<p class="mut">Período pela data de envio para a Omie. Valores vindos dos títulos a receber da Omie (pedido de venda + OS de serviço). Líquido = valor pago − descontos + juros e multa, como a Omie mostra. A situação é atualizada sozinha uma vez por dia.</p>';
+  $("#corpo").innerHTML = h; ligar();
+}
 function finFiltradas() { return finBase().filter(function (o) { return !F.off[o.tipo]; }); }
 function finBase() { var f = S.f; return F.d.os.filter(function (o) { return (!f.tipo || o.tipo === f.tipo) && (!f.equipe || o.equipe === f.equipe) && (!f.tec || o.pessoas.indexOf(f.tec) >= 0) && (!f.aux || o.auxiliar === f.aux); }); }
 function finSoma(l, fn) { return l.reduce(function (s, o) { return s + (fn(o) || 0); }, 0); }
 function pctTxt(v) { return v == null ? "—" : String(v).replace(".", ",") + "%"; }
 function finDesenhar() {
   var ch = F.de + "|" + F.ate;
-  var barra = '<div class="fin-barra"><label>De <input type="date" class="sel" id="fin-de" value="' + esc(F.de) + '"></label><label>Até <input type="date" class="sel" id="fin-ate" value="' + esc(F.ate) + '"></label><button type="button" class="btn" id="fin-ir">Aplicar período</button><span class="sp"></span><button type="button" class="btn" id="fin-xls"' + (F.d && F.chave === ch ? "" : " disabled") + ">Exportar Excel</button></div>";
+  var barra = subAbas() + '<div class="fin-barra"><label>De <input type="date" class="sel" id="fin-de" value="' + esc(F.de) + '"></label><label>Até <input type="date" class="sel" id="fin-ate" value="' + esc(F.ate) + '"></label><button type="button" class="btn" id="fin-ir">Aplicar período</button><span class="sp"></span><button type="button" class="btn" id="fin-xls"' + (F.d && F.chave === ch ? "" : " disabled") + ">Exportar Excel</button></div>";
   function ligar() {
     var ir = $("#fin-ir"); if (ir) ir.onclick = function () { var de = $("#fin-de").value, ate = $("#fin-ate").value; if (!de || !ate || de > ate) { alert("Período inválido: confira as datas."); return; } F.de = de; F.ate = ate; finDesenhar(); };
     var xl = $("#fin-xls"); if (xl) xl.onclick = function () { finExcel(xl); };
@@ -259,6 +340,7 @@ function finExcel(bt) {
 if (MODO_FIN) {
   var brr = $(".barra"), abs = $(".abas"); if (brr) brr.hidden = true; if (abs) abs.hidden = true;
   $("#corpo").innerHTML = '<p class="mut">Carregando…</p>';
+  var p0 = periodo(); F.de = p0.de; F.ate = p0.ate;
   api("/api/eu").then(function (e) {
     if (e && (e.admin || e.ver_fin_os)) desenhar();
     else $("#corpo").innerHTML = '<div class="alerta">O relatório financeiro é só para administradores ou para quem tem a permissão de ver a análise financeira das OS.</div>';

@@ -66,6 +66,33 @@ type Extra = {
   empresa: string;
   omie: Omie;
 };
+/* Situação na Omie (paga, vencida, a vencer...) — atualizada 1x por dia e pelo botão. Valores ficam no Relatório financeiro. */
+type SitTitulo = { parcela: string; vencimento: string; pagamento: string; status: string; boleto: boolean };
+type Sit = {
+  situacao: string;
+  texto: string;
+  detalhe: string;
+  proxVenc: string;
+  ultPag: string;
+  atualizadoEm: number;
+  partes: { tipo: string; numero: string; existe: boolean | null; titulos: SitTitulo[] }[];
+};
+const SIT_CLASSE: Record<string, string> = {
+  paga: "ofz-sit-ok",
+  parcial: "ofz-sit-info",
+  a_vencer: "ofz-sit-info",
+  aguardando: "ofz-sit-pend",
+  vencida: "ofz-sit-ruim",
+  nao_encontrado: "ofz-sit-ruim",
+  cancelado: "ofz-sit-ruim",
+  erro: "ofz-sit-pend",
+};
+function SitChip({ s }: { s: Sit | undefined }) {
+  if (!s) return <span className="ofz-sit ofz-sit-pend">Situação ainda não consultada</span>;
+  return <span className={"ofz-sit " + (SIT_CLASSE[s.situacao] || "ofz-sit-pend")}>{s.texto}</span>;
+}
+const quandoTxt = (ms: number) => (ms ? new Date(ms).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "");
+
 type Filtro = "enviar" | "enviadas" | "todas";
 type Aberta = { os: Detalhe; fat: Fat; extra: Extra; card: Record<string, unknown> };
 
@@ -126,6 +153,35 @@ export function OsFinalizadas() {
   const [abertaId, setAbertaId] = useState<string | null>(null);
   const [aberta, setAberta] = useState<Aberta | null>(null);
   const [verFin, setVerFin] = useState(false);
+  const [sit, setSit] = useState<Record<string, Sit>>({});
+  const [sitUltima, setSitUltima] = useState(0);
+  const [sitRodando, setSitRodando] = useState(false);
+
+  async function carregarSit() {
+    const r = await apiDc("GET", "/api/os/omie-situacao");
+    if (r.__status !== 200) return false;
+    setSit((r.itens as Record<string, Sit>) || {});
+    setSitUltima(Number(r.ultima) || 0);
+    setSitRodando(!!r.rodando);
+    return !!r.rodando;
+  }
+  async function atualizarSit() {
+    setSitRodando(true);
+    setAviso("");
+    const r = await apiDc("POST", "/api/os/omie-situacao/atualizar", {});
+    if (r.__status !== 200) {
+      setSitRodando(false);
+      setErro(String(r.erro || "Não foi possível atualizar a situação na Omie."));
+      return;
+    }
+    for (let i = 0; i < 120; i++) {
+      await new Promise((ok) => setTimeout(ok, 3000));
+      const rodando = await carregarSit();
+      if (!rodando) break;
+    }
+    setSitRodando(false);
+    setAviso("Situação na Omie atualizada.");
+  }
 
   async function carregar() {
     setErro("");
@@ -139,6 +195,7 @@ export function OsFinalizadas() {
   }
   useEffect(() => {
     void carregar().catch((e: Error) => setErro(e.message));
+    void carregarSit().catch(() => undefined);
     ligarFinanceiroOs();
     ligarOmieEnvio();
     void finOs()
@@ -291,6 +348,11 @@ export function OsFinalizadas() {
         <button type="button" className="btn-ghost" onClick={() => void carregar()}>
           Atualizar
         </button>
+        <span className="ofz-sp" />
+        <span className="os-mute">{sitRodando ? "Consultando a Omie…" : sitUltima ? "Situação na Omie de " + quandoTxt(sitUltima) : "Situação na Omie ainda não consultada"}</span>
+        <button type="button" className="btn-dark" disabled={sitRodando} onClick={() => void atualizarSit()}>
+          {sitRodando ? "Atualizando…" : "Atualizar situação na Omie"}
+        </button>
       </div>
 
       <section className="ck-card">
@@ -340,6 +402,10 @@ export function OsFinalizadas() {
                       {i.omie.status === "enviado" ? (
                         <>
                           <NumerosOmie omie={i.omie} />
+                          <div className="ofz-sit-l">
+                            <SitChip s={sit[i.id]} />
+                            {sit[i.id]?.detalhe ? <span className="os-mute">{sit[i.id]!.detalhe}</span> : null}
+                          </div>
                           <div className="os-mute">
                             {i.empresa}
                             {i.omie.quando ? " · " + i.omie.quando : ""}
@@ -399,6 +465,39 @@ export function OsFinalizadas() {
                       </b>
                     </div>
                     {x.omie.status === "enviado" ? <NumerosOmie omie={x.omie} /> : null}
+                    {x.omie.status === "enviado" ? (
+                      <div className="ofz-sit-box">
+                        <div className="ofz-sit-l">
+                          <span className="flabel">Situação na Omie</span>
+                          <SitChip s={sit[d.id]} />
+                          {sit[d.id]?.detalhe ? <span className="os-mute">{sit[d.id]!.detalhe}</span> : null}
+                        </div>
+                        {(sit[d.id]?.partes || []).map((p) => (
+                          <div key={p.tipo + p.numero} className="ofz-parte">
+                            <b>
+                              {p.tipo === "pedido" ? "Pedido de venda " : "OS de serviço "}
+                              {p.numero || "—"}
+                            </b>
+                            {p.existe === false ? (
+                              <span className="ofz-sit ofz-sit-ruim">Não encontrado na Omie</span>
+                            ) : p.titulos.length ? (
+                              <ul>
+                                {p.titulos.map((t, k) => (
+                                  <li key={k}>
+                                    Parcela {t.parcela || k + 1} · venc. {dIso(t.vencimento)} · {t.status.toLowerCase()}
+                                    {t.pagamento ? " em " + dIso(t.pagamento) : ""}
+                                    {t.boleto ? " · boleto" : ""}
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <span className="os-mute">Sem título a receber ainda (aguardando faturar).</span>
+                            )}
+                          </div>
+                        ))}
+                        {sit[d.id] ? <span className="os-mute">Consultado em {quandoTxt(sit[d.id]!.atualizadoEm)}. Os valores pagos ficam no Relatório financeiro.</span> : null}
+                      </div>
+                    ) : null}
                     <div className="ofz-omie-acoes">
                       {x.omie.status !== "enviado" ? (
                         <button type="button" className="btn-adv" onClick={enviarOmie}>

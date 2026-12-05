@@ -368,3 +368,14 @@
 .tela-os .ofz-omie-acoes{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .tela-os .ofz-totais{display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:flex-end;align-items:baseline;padding:10px 12px;border-radius:10px;background:#141414;color:#E8E8E8;font:500 13.5px Inter,sans-serif}
 .tela-os .ofz-totais b{color:#FFD200;font:800 17px Inter,sans-serif}
+.tela-os .ofz-sp{flex:1}
+.tela-os .ofz-barra{flex-wrap:wrap}
+.tela-os .ofz-sit{display:inline-block;font:700 11.5px Inter,sans-serif;padding:3px 8px;border-radius:5px;white-space:nowrap}
+.tela-os .ofz-sit-ok{background:#1E5A2D;color:#fff}
+.tela-os .ofz-sit-info{background:#E3ECF7;color:#1D3F6E}
+.tela-os .ofz-sit-pend{background:#EEEEEA;color:#4A4A4A}
+.tela-os .ofz-sit-ruim{background:#B3261E;color:#fff}
+.tela-os .ofz-sit-l{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin-top:6px}
+.tela-os .ofz-sit-box{display:flex;flex-direction:column;gap:8px;background:#fff;border-radius:10px;padding:10px 12px}
+.tela-os .ofz-parte{display:flex;flex-direction:column;gap:4px;font:500 13px Inter,sans-serif}
+.tela-os .ofz-parte ul{margin:0;padding-left:18px;color:#3D3D3D}
