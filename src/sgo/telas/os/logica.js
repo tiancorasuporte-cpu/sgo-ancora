@@ -1299,6 +1299,30 @@ export function montar(__EU) {
           ));
       }
     }
+    /* próximo dia útil a partir de amanhã (pula sábado, domingo e feriados nacionais, inclusive Carnaval,
+       Sexta-feira Santa e Corpus Christi), no formato AAAA-MM-DD do campo de data */
+    proxDiaUtil() {
+      var p2 = function (n) { return (n < 10 ? "0" : "") + n; };
+      var iso = function (d) { return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()); };
+      var feriados = function (y) {
+        var a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+        var h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+        var mes = Math.floor((h + l - 7 * m + 114) / 31), dia = ((h + l - 7 * m + 114) % 31) + 1;
+        var pascoa = new Date(y, mes - 1, dia, 12);
+        var mov = [-48, -47, -2, 60].map(function (n) { var x = new Date(pascoa); x.setDate(x.getDate() + n); return iso(x); });
+        return ["01-01", "04-21", "05-01", "09-07", "10-12", "11-02", "11-15", "11-20", "12-25"].map(function (md) { return y + "-" + md; }).concat(mov);
+      };
+      var d = new Date();
+      d.setHours(12, 0, 0, 0);
+      for (var n = 0; n < 15; n++) {
+        d.setDate(d.getDate() + 1);
+        var w = d.getDay();
+        if (w === 0 || w === 6) continue;
+        if (feriados(d.getFullYear()).indexOf(iso(d)) >= 0) continue;
+        return iso(d);
+      }
+      return "";
+    }
     openSched(e) {
       // OS irmã (instalação × conectar monitoramento) aguardando agendamento: pergunta se agenda junto
       var ir = e.irma && e.irma.id ? this.find(e.irma.id) : null;
@@ -1308,7 +1332,7 @@ export function montar(__EU) {
           irmaId: ir ? ir.id : null,
           junto: !!ir,
           id: e.id,
-          date: "",
+          date: this.proxDiaUtil(),
           periodo: "Manh\xE3",
           useHora: !1,
           hora: "",
