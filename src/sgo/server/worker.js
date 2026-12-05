@@ -111,6 +111,12 @@ async function usuarioDaSessao(request, env) {
   u.ver_fin_os = !!u.ver_fin_os;
   u.abre_retrab = !!u.abre_retrab;
   const perm = await carregarPermissoesUsuario(env, u);
+  /* Relatório financeiro de OS (menu "at-relfin"): só admin ou quem tem "Vê análise financeira da OS" */
+  if (u.ver_fin_os || ehAdmin(u)) {
+    if (perm.ids.indexOf("at-relfin") < 0) { perm.ids.push("at-relfin"); perm.nivel["at-relfin"] = "usar"; }
+  } else if (perm.ids.indexOf("at-relfin") >= 0) {
+    perm.ids = perm.ids.filter((x) => x !== "at-relfin"); delete perm.nivel["at-relfin"];
+  }
   u.permissoes = perm.ids;
   u.permissoes_nivel = perm.nivel;
   u.permissoes_detalhe = perm.detalhe;
@@ -887,13 +893,161 @@ function detalheHistorico(d, row) {
     hist: (Array.isArray(d.hist) ? d.hist : []).slice(-40).map((h) => ({ quando: txt(h.quando, 40), quem: txt(h.quem, 80), acao: txt(h.acao, 300) }))
   });
 }
+/* O Histórico de OS saiu do menu principal: agora abre pelo botão "Histórico de OS" nos Relatórios de OS
+ * (e pelo atalho do Quadro de OS). Aqui só desliga o item antigo do menu, se ele existir. */
+var MENU_HIST_OK = false;
+var MENU_RELFIN_OK = false;
+/* Item "Relatório financeiro" logo abaixo de "Relatórios de OS" (quem vê: ver regra do at-relfin no login) */
+async function garantirMenuRelFin(env) {
+  const ja = await env.DB.prepare("SELECT id FROM menu_itens WHERE id = ?").bind("at-relfin").first();
+  if (ja) return;
+  const base = await env.DB.prepare("SELECT grupo, ordem, pai FROM menu_itens WHERE id = ?").bind("at-rel").first();
+  if (!base) return;
+  await env.DB.prepare("UPDATE menu_itens SET ordem = ordem + 1 WHERE ordem > ?").bind(Number(base.ordem || 0)).run();
+  await env.DB.prepare("INSERT INTO menu_itens (id, grupo, titulo, ordem, pai, destino, url, ativo) VALUES (?,?,?,?,?,?,?,1)").bind("at-relfin", base.grupo, "Relatório financeiro", Number(base.ordem || 0) + 1, base.pai || null, "novo", "/assistencia/relatorio-financeiro").run();
+}
 async function garantirMenuHistorico(env) {
-  const ja = await env.DB.prepare("SELECT id FROM menu_itens WHERE id = ?").bind("at-hist").first();
+  if (MENU_HIST_OK) return;
+  await env.DB.prepare("UPDATE menu_itens SET ativo = 0 WHERE id = ? AND ativo <> 0").bind("at-hist").run();
+  MENU_HIST_OK = true;
+}
+/* ===== OS finalizadas (depois do passo 8 · fechamento com o cliente) =====
+ * Passo 8 do quadro = "Finalizado / Fechamento com cliente". Quando o fechamento com o cliente é feito, a OS
+ * ganha dados.fechCli e sai do quadro para a tela "OS finalizadas", onde fica o envio para a Omie.
+ * OS finalizadas antes de FECH_CLI_DESDE contam como já fechadas (não lotam a coluna 8). fechCli === false
+ * força a OS de volta para o passo 8. */
+var FECH_CLI_DESDE = "2026-12-05";
+var MENU_FIN_OK = false;
+function osFechadaCli(d) {
+  if (!d || Number(d.stage) !== 7) return false;
+  if (d.fechCli === false) return false;
+  return !!d.fechCli || String(d.finDate || "") < FECH_CLI_DESDE;
+}
+async function garantirMenuFinalizadas(env) {
+  const ja = await env.DB.prepare("SELECT id FROM menu_itens WHERE id = ?").bind("at-fin").first();
   if (ja) return;
   const base = await env.DB.prepare("SELECT grupo, ordem, pai FROM menu_itens WHERE id = ?").bind("at-os").first();
   if (!base) return;
-  await env.DB.prepare("INSERT INTO menu_itens (id, grupo, titulo, ordem, pai, destino, url, ativo) VALUES (?,?,?,?,?,?,?,1)").bind("at-hist", base.grupo, "Histórico de OS", Number(base.ordem || 0) + 2, base.pai || null, "novo", "/assistencia/historico").run();
-  await env.DB.prepare("INSERT INTO usuario_permissoes (usuario_id, item_id) SELECT usuario_id, 'at-hist' FROM usuario_permissoes p WHERE p.item_id = 'at-os' AND NOT EXISTS (SELECT 1 FROM usuario_permissoes x WHERE x.usuario_id = p.usuario_id AND x.item_id = 'at-hist')").run();
+  /* abre espaço logo abaixo do Quadro de OS (desloca os itens seguintes, mantendo a ordem entre eles) */
+  await env.DB.prepare("UPDATE menu_itens SET ordem = ordem + 1 WHERE ordem > ?").bind(Number(base.ordem || 0)).run();
+  await env.DB.prepare("INSERT INTO menu_itens (id, grupo, titulo, ordem, pai, destino, url, ativo) VALUES (?,?,?,?,?,?,?,1)").bind("at-fin", base.grupo, "OS finalizadas", Number(base.ordem || 0) + 1, base.pai || null, "novo", "/assistencia/finalizadas").run();
+  await env.DB.prepare("INSERT INTO usuario_permissoes (usuario_id, item_id) SELECT usuario_id, 'at-fin' FROM usuario_permissoes p WHERE p.item_id = 'at-os' AND NOT EXISTS (SELECT 1 FROM usuario_permissoes x WHERE x.usuario_id = p.usuario_id AND x.item_id = 'at-fin')").run();
+}
+/* Prévia do que vai para a Omie (mesma regra do envio: produtos da OS/orçamento + material adicional não coberto;
+ * mão de obra do fechamento ou, sem fechamento, a prevista no orçamento). O valor final é conferido no envio. */
+function faturamentoPrevio(d) {
+  const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+  const f = d.fech && typeof d.fech === "object" ? d.fech : {};
+  const produtos = (Array.isArray(d.produtosOrc) ? d.produtosOrc : []).filter((p) => p && (Number(p.qtd) > 0 || p.nome || p.descricao)).map((p) => {
+    const q = Math.max(1, Math.round(Number(p.qtd) || 1));
+    const u = Number(p.preco) || (Number(p.total) || 0) / q;
+    return { descricao: txt(p.descricao || p.nome, 160), codigo: txt(p.codigo, 40), qtd: q, unit: r2(u), total: r2(u * q), origem: d.orcamento && d.orcamento.num ? "Orçamento " + txt(d.orcamento.num, 30) : "Produtos da OS" };
+  });
+  for (const m of Array.isArray(f.mat) ? f.mat : []) {
+    if (!m || !(Number(m.qtd) > 0)) continue;
+    const u = m.coberto ? 0 : Number(m.preco) || 0;
+    produtos.push({ descricao: txt(m.descricao, 160), codigo: txt(m.codigo, 40), qtd: Number(m.qtd), unit: r2(u), total: r2(u * Number(m.qtd)), origem: m.coberto ? "Adicional da OS · coberto" : "Adicional da OS" });
+  }
+  let servicos, fonteMO;
+  if (f.valorMO != null) {
+    servicos = (Array.isArray(f.mo) ? f.mo : []).filter((x) => x && Number(x.qtd) > 0).map((x) => ({ descricao: txt(x.descricao, 160), unidade: txt(x.unidade, 20), qtd: Number(x.qtd), unit: r2(x.preco), total: r2(Number(x.qtd) * (Number(x.preco) || 0)) }));
+    const soma = servicos.reduce((t, x) => t + x.total, 0);
+    if (Math.abs(soma - (Number(f.valorMO) || 0)) > 0.01) servicos = [{ descricao: "Mão de obra" + (f.ajuste ? " (ajustada: " + txt(f.ajuste, 120) + ")" : ""), unidade: "", qtd: 1, unit: r2(f.valorMO), total: r2(f.valorMO) }];
+    fonteMO = "fechamento da OS";
+  } else {
+    servicos = (Array.isArray(d.servicosOrc) ? d.servicosOrc : []).filter((x) => x && Number(x.qtd) > 0).map((x) => ({ descricao: txt(x.descricao, 160), unidade: txt(x.unidade, 20), qtd: Number(x.qtd), unit: r2(x.preco), total: r2(x.total != null ? x.total : Number(x.qtd) * (Number(x.preco) || 0)) }));
+    fonteMO = "prevista no orçamento (OS sem fechamento)";
+  }
+  const bruto = produtos.reduce((t, x) => t + x.total, 0);
+  const desconto = r2(Math.min(bruto, Math.max(0, Number(d.descontoProd) || 0)));
+  const valorProdutos = r2(bruto - desconto), valorServicos = r2(servicos.reduce((t, x) => t + x.total, 0));
+  return { produtos, servicos, desconto, valorProdutos, valorServicos, total: r2(valorProdutos + valorServicos), fonteMO, cobertura: f.cobertura ? f.cobertura.tipo || "contrato" : "" };
+}
+async function osFinalizadasRota(request, env, url, usuario) {
+  const u = usuario && typeof usuario === "object" ? usuario : null;
+  const pode = !u || ehAdmin(u) || podeVer(u, "at-os") || podeVer(u, "at-fin");
+  if (!pode) return json({ erro: "Sem permissão para as OS finalizadas." }, 403);
+  if (request.method === "POST" && url.pathname === "/api/os/finalizadas/voltar") {
+    if (u && !ehAdmin(u) && !podeUsar(u, "at-os")) return json({ erro: "Seu acesso é só consulta nesta área." }, 403);
+    let b = {}; try { b = await request.json(); } catch (e) { b = {}; }
+    const row = await env.DB.prepare("SELECT id, num, stage, dados, versao FROM ordens_servico WHERE id = ?").bind(String(b.id || "")).first();
+    if (!row) return json({ erro: "OS não encontrada." }, 404);
+    let d; try { d = JSON.parse(row.dados || "{}"); } catch (e) { return json({ erro: "OS com dados inválidos." }, 400); }
+    if (d.faturamento && d.faturamento.status === "enviado") return json({ erro: "Esta OS já foi enviada para a Omie. Ela não volta para o fechamento com o cliente." }, 409);
+    const agora = Date.now(), quem = u ? (u.nome || u.login) : "sistema";
+    const p2 = (n) => (n < 10 ? "0" : "") + n, dt = new Date(agora - 3 * 36e5);
+    d.fechCli = false;
+    d.hist = (Array.isArray(d.hist) ? d.hist : []).concat([{ quando: p2(dt.getUTCDate()) + "/" + p2(dt.getUTCMonth() + 1) + " " + p2(dt.getUTCHours()) + ":" + p2(dt.getUTCMinutes()), quem, acao: "Voltou para o passo 8 · fechamento com o cliente" }]);
+    const r = await env.DB.prepare("UPDATE ordens_servico SET dados = ?, versao = versao + 1, atualizado_em = ?, atualizado_por = ? WHERE id = ? AND versao = ?").bind(JSON.stringify(d), agora, u ? u.login : "sistema", row.id, row.versao).run();
+    if (!r.meta.changes) return json({ erro: "A OS mudou agora há pouco. Atualize e tente de novo." }, 409);
+    await env.DB.prepare("INSERT INTO auditoria (quando, email, colecao, doc_id, num, acao) VALUES (?,?,?,?,?,?)").bind(agora, u ? u.login : "sistema", "os", row.id, row.num, "OS voltou para o fechamento com o cliente").run();
+    return json({ ok: true });
+  }
+  if (request.method === "POST" && url.pathname === "/api/os/finalizadas/faturamento") {
+    /* grava o resultado do envio para a Omie feito pela tela OS finalizadas (no quadro quem grava é o próprio quadro) */
+    if (u && !ehAdmin(u) && !podeUsar(u, "at-os")) return json({ erro: "Seu acesso é só consulta nesta área." }, 403);
+    let b = {}; try { b = await request.json(); } catch (e) { b = {}; }
+    const fat = b.faturamento && typeof b.faturamento === "object" ? b.faturamento : null;
+    if (!fat || fat.status !== "enviado" || !fat.omie || typeof fat.omie !== "object") return json({ erro: "Envio para a Omie inválido." }, 400);
+    for (let tent = 0; tent < 3; tent++) {
+      const row = await env.DB.prepare("SELECT id, num, stage, dados, versao FROM ordens_servico WHERE id = ?").bind(String(b.id || "")).first();
+      if (!row) return json({ erro: "OS não encontrada." }, 404);
+      let d; try { d = JSON.parse(row.dados || "{}"); } catch (e) { return json({ erro: "OS com dados inválidos." }, 400); }
+      const h = b.hist && typeof b.hist === "object" ? { quando: txt(b.hist.quando, 40), quem: txt(b.hist.quem, 120), acao: txt(b.hist.acao, 400) } : null;
+      d.faturamento = fat;
+      if (h && h.acao) d.hist = (Array.isArray(d.hist) ? d.hist : []).concat([h]);
+      const agora = Date.now();
+      const r = await env.DB.prepare("UPDATE ordens_servico SET dados = ?, versao = versao + 1, atualizado_em = ?, atualizado_por = ? WHERE id = ? AND versao = ?").bind(JSON.stringify(d), agora, u ? u.login : "sistema", row.id, row.versao).run();
+      if (!r.meta.changes) continue;
+      await env.DB.prepare("INSERT INTO auditoria (quando, email, colecao, doc_id, num, acao) VALUES (?,?,?,?,?,?)").bind(agora, u ? u.login : "sistema", "os", row.id, row.num, "OS enviada para a Omie (OS finalizadas)").run();
+      return json({ ok: true });
+    }
+    return json({ erro: "A OS mudou agora há pouco. Tente de novo." }, 409);
+  }
+  if (request.method !== "GET") return json({ erro: "Método não permitido" }, 405);
+  const idDet = String(url.searchParams.get("id") || "");
+  if (idDet) {
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(idDet)) return json({ erro: "Identificador inválido" }, 400);
+    const row = await env.DB.prepare("SELECT id, num, stage, dados, atualizado_em FROM ordens_servico WHERE id = ?").bind(idDet).first();
+    if (!row || Number(row.stage) !== 7) return json({ erro: "OS finalizada não encontrada." }, 404);
+    let d; try { d = JSON.parse(row.dados || "{}"); } catch (e) { return json({ erro: "OS com dados inválidos." }, 400); }
+    const f = d.fech || {}, fat = d.faturamento || null, om = (fat && fat.omie) || {};
+    return json({
+      os: detalheHistorico(d, row),
+      card: Object.assign({}, d, { id: row.id, num: row.num, stage: 7 }),
+      fat: faturamentoPrevio(d),
+      extra: {
+        finDate: d.finDate || "", auxiliar: txt(d.auxiliar || f.auxiliar, 80), equipe: txt(f.equipe || d.tecnico, 80),
+        minutos: Number(f.minutos) || 0, orcamento: d.orcamento && d.orcamento.num ? txt(d.orcamento.num, 30) : txt(d.orc, 30),
+        resumoFech: txt(f.resumo, 600), fechEm: d.fechCli && d.fechCli.quando ? Number(d.fechCli.quando) : null, fechPor: d.fechCli && d.fechCli.por ? txt(d.fechCli.por, 80) : "",
+        empresa: (d.comodato && d.comodato.ativo) || String(d.omieEmpresa || "").toLowerCase() === "angela" ? "Angela" : "Belfer",
+        omie: fat && fat.status === "enviado" ? { status: "enviado", quando: fat.quandoTxt || "", por: fat.por || "", pedido: txt(om.pedidoNumero, 20), os: txt(om.osNumero, 20) } : { status: fat ? "plano" : "pendente" }
+      }
+    });
+  }
+  try { await garantirMenuFinalizadas(env); } catch (e) { /* a tela continua abrindo pelo link */ }
+  const { results } = await env.DB.prepare("SELECT id, num, dados FROM ordens_servico WHERE stage = 7").all();
+  const itens = [];
+  for (const r of results || []) {
+    let d; try { d = JSON.parse(r.dados || "{}"); } catch (e) { continue; }
+    d.stage = 7;
+    if (!osFechadaCli(d)) continue;
+    const f = d.fech || {}, fat = d.faturamento || null, om = (fat && fat.omie) || {};
+    const fechEm = d.fechCli && d.fechCli.quando ? Number(d.fechCli.quando) : null;
+    itens.push({
+      id: r.id, num: r.num, cliente: d.cliente || "", cidade: d.cidade || "", tipo: d.tipo || "pedido", sub: d.sub || "",
+      servico: d.servico || "", equipe: d.tecnico || "", finDate: d.finDate || "",
+      fechEm, fechPor: d.fechCli && d.fechCli.por ? String(d.fechCli.por) : "", legado: !d.fechCli,
+      valor: faturamentoPrevio(d).total,
+      cobertura: f.cobertura ? f.cobertura.tipo || "contrato" : "",
+      empresa: (d.comodato && d.comodato.ativo) || String(d.omieEmpresa || "").toLowerCase() === "angela" ? "Angela" : "Belfer",
+      omie: fat && fat.status === "enviado"
+        ? { status: "enviado", quando: fat.quandoTxt || "", por: fat.por || "", modo: fat.modo || "", pedido: txt(om.pedidoNumero, 20), os: txt(om.osNumero, 20) }
+        : { status: fat ? "plano" : "pendente" }
+    });
+  }
+  itens.sort((a, b) => ((b.fechEm || 0) - (a.fechEm || 0)) || String(b.finDate).localeCompare(String(a.finDate)) || String(b.num).localeCompare(String(a.num)));
+  return json({ itens, desde: FECH_CLI_DESDE });
 }
 async function historicoOs(env, url) {
   try { await garantirMenuHistorico(env); } catch { /* o atalho do quadro continua valendo */ }
@@ -958,6 +1112,10 @@ async function rotaDocs(request, env, url, usuario) {
   if (url.pathname === "/api/os/historico" && request.method === "GET") {
     try { return await historicoOs(env, url); }
     catch { return json({ erro: "Falha no banco de dados" }, 500); }
+  }
+  if (url.pathname === "/api/os/finalizadas" || url.pathname === "/api/os/finalizadas/voltar" || url.pathname === "/api/os/finalizadas/faturamento") {
+    try { return await osFinalizadasRota(request, env, url, usuario); }
+    catch (e) { return json({ erro: "Falha nas OS finalizadas. Tente de novo." }, 500); }
   }
   const m = url.pathname.match(/^\/api\/(os|tickets)(?:\/([^/]+))?$/);
   if (!m) return null;
@@ -7020,6 +7178,10 @@ async function painelDados(env) {
   };
 }
 async function menu(env, permitidos) {
+  if (!MENU_FIN_OK) { try { await garantirMenuFinalizadas(env); MENU_FIN_OK = true; } catch (e) { /* tenta de novo na próxima carga */ } }
+  if (!MENU_HIST_OK) { try { await garantirMenuHistorico(env); } catch (e) { /* tenta de novo na próxima carga */ } }
+  if (!MENU_RELFIN_OK) { try { await garantirMenuRelFin(env); MENU_RELFIN_OK = true; } catch (e) { /* tenta de novo na próxima carga */ } }
+  if (permitidos.has("at-os") && !permitidos.has("at-fin")) permitidos.add("at-fin");
   const { results } = await env.DB.prepare(
     `SELECT id, grupo, titulo, ordem, destino, url, pai
        FROM menu_itens

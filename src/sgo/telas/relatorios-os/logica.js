@@ -5,6 +5,10 @@ var TIPOS = { pedido: { nome: "Pedido · instalação", curto: "Pedido", c: "var
 var ORDEM = ["pedido", "manut", "monit", "prev", "ret", "gar", "visita"];
 var MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 var hoje = new Date(), S = { ano: hoje.getFullYear(), mes: hoje.getMonth(), d: null, aba: "tec", f: { tipo: "", equipe: "", tec: "", aux: "" } };
+/* modo=fin: tela "Relatório financeiro" (item próprio do menu) — mostra só o relatório financeiro */
+var MODO_FIN = false;
+try { MODO_FIN = new URLSearchParams(location.search).get("modo") === "fin"; } catch (e) {}
+if (MODO_FIN) S.aba = "fin";
 try { var u = new URLSearchParams(location.search).get("mes"); if (/^\d{4}-\d{2}$/.test(u)) { S.ano = +u.slice(0, 4); S.mes = +u.slice(5) - 1; } } catch (e) {}
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -252,12 +256,20 @@ function finExcel(bt) {
     a.download = "Relatorio financeiro de OS " + F.d.de + " a " + F.d.ate + ".xlsx"; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 800);
   }).catch(function (e) { alert("Não foi possível gerar o Excel: " + e.message); }).then(function () { bt.disabled = false; });
 }
-api("/api/eu").then(function (e) { if (e && (e.admin || e.ver_fin_os)) { var b = $('.abas [data-a="fin"]'); if (b) b.hidden = false; } }).catch(function () {});
+if (MODO_FIN) {
+  var brr = $(".barra"), abs = $(".abas"); if (brr) brr.hidden = true; if (abs) abs.hidden = true;
+  $("#corpo").innerHTML = '<p class="mut">Carregando…</p>';
+  api("/api/eu").then(function (e) {
+    if (e && (e.admin || e.ver_fin_os)) desenhar();
+    else $("#corpo").innerHTML = '<div class="alerta">O relatório financeiro é só para administradores ou para quem tem a permissão de ver a análise financeira das OS.</div>';
+  }).catch(function () { $("#corpo").innerHTML = '<div class="alerta">Não foi possível conferir o seu acesso. Atualize a página.</div>'; });
+}
 $("#m-ant").onclick = function () { S.mes--; if (S.mes < 0) { S.mes = 11; S.ano--; } carregar(); };
 $("#m-prox").onclick = function () { S.mes++; if (S.mes > 11) { S.mes = 0; S.ano++; } carregar(); };
 [["#f-tipo", "tipo"], ["#f-equipe", "equipe"], ["#f-tec", "tec"], ["#f-aux", "aux"]].forEach(function (p) { $(p[0]).onchange = function () { S.f[p[1]] = this.value; desenhar(); }; });
 $$(".abas button").forEach(function (b) { b.onclick = function () { S.aba = b.dataset.a; $$(".abas button").forEach(function (z) { z.classList.toggle("on", z === b); z.setAttribute("aria-selected", z === b); }); if (S.d) desenhar(); }; });
 $("#b-csv").onclick = function () { if (S.d) csv(); };
+$("#b-hist").onclick = function () { try { parent.postMessage({ sgo: "ir", url: "/assistencia/historico" }, "*"); } catch (er) {} };
 $("#b-imp").onclick = function () { window.print(); };
-carregar();
+if (!MODO_FIN) carregar();
 

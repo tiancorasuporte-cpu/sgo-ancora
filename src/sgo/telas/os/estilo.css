@@ -322,3 +322,49 @@
 .tela-os .hist-nota{margin:-4px 0 10px;font-size:12.5px}
 .tela-os .hist-linha-exc{cursor:default;background:#FBF6F5;border-color:#EBD3D0}
 .tela-os .hist-tag-exc{display:inline-block;font:700 11px Inter,sans-serif;letter-spacing:.3px;text-transform:uppercase;padding:3px 8px;border-radius:5px;background:#FDE2E1;color:#8E1B1B}
+/* OS finalizadas (depois do passo 8 · fechamento com o cliente) */
+.tela-os .ofz-ok{font:600 13px Inter,sans-serif;color:#1E5A2D;background:#E3F1E6;border-radius:8px;padding:8px 10px}
+.tela-os .ofz-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.tela-os .ofz-kpi{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:2px;padding:14px 16px;border-radius:14px;background:#fff;border:2px solid #E0E0DA;color:#141414}
+.tela-os .ofz-kpi span{font:600 12px Inter,sans-serif;text-transform:uppercase;letter-spacing:.4px;color:#5A5A5A}
+.tela-os .ofz-kpi b{font:800 28px Inter,sans-serif}
+.tela-os .ofz-kpi small{font:500 13px Inter,sans-serif;color:#5A5A5A}
+.tela-os .ofz-kpi:hover{border-color:#141414}
+.tela-os .ofz-kpi:focus-visible{outline:2px solid #141414;outline-offset:2px}
+.tela-os .ofz-kpi.on{border-color:#FFD200;box-shadow:inset 0 0 0 1px #FFD200}
+.tela-os .ofz-kpi-dark{background:#141414;border-color:#141414;color:#fff}
+.tela-os .ofz-kpi-dark span,.tela-os .ofz-kpi-dark small{color:#D6D6CF}
+.tela-os .ofz-kpi-dark b{color:#FFD200}
+.tela-os .ofz-barra{display:flex;gap:10px;align-items:center}
+.tela-os .ofz-barra .field{max-width:460px}
+.tela-os .ofz-tab-w{overflow-x:auto}
+.tela-os .ofz-tab{width:100%;border-collapse:collapse;font:400 13.5px Inter,sans-serif}
+.tela-os .ofz-tab th{text-align:left;background:#141414;color:#FFD200;font:700 11.5px Inter,sans-serif;text-transform:uppercase;letter-spacing:.3px;padding:9px 10px;white-space:nowrap}
+.tela-os .ofz-tab td{border-bottom:1px solid #E6E6E0;padding:9px 10px;vertical-align:top}
+.tela-os .ofz-tab .r{text-align:right;white-space:nowrap}
+.tela-os .ofz-tab tbody tr:hover{background:#FAFAF6}
+.tela-os .ofz-st{display:inline-block;font:600 11.5px Inter,sans-serif;padding:3px 8px;border-radius:5px;white-space:nowrap}
+.tela-os .ofz-env{background:#E3F1E6;color:#1E5A2D}
+.tela-os .ofz-pend{background:#FFF1C2;color:#5C4500}
+.tela-os .ofz-cob{background:#EEEEEA;color:#4A4A4A}
+.tela-os .ofz-acoes{display:flex;flex-direction:column;gap:6px;align-items:flex-start;white-space:nowrap}
+.tela-os .ofz-acoes .sm{min-height:32px;padding:0 10px;font-size:12.5px}
+.tela-os .lnk-btn{all:unset;cursor:pointer;font:600 12.5px Inter,sans-serif;color:#141414;text-decoration:underline}
+.tela-os .lnk-btn:disabled{opacity:.45;cursor:not-allowed}
+.tela-os .ofz-pag{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.tela-os .ofz-tab-click tbody tr{cursor:pointer}
+.tela-os .ofz-tab-click tbody tr:hover{background:#FFF6CC}
+.tela-os .ofz-num{all:unset;cursor:pointer;font:700 14px Inter,sans-serif;text-decoration:underline;text-underline-offset:2px}
+.tela-os .ofz-num:focus-visible{outline:2px solid #141414;outline-offset:2px}
+.tela-os .ofz-nums{display:flex;flex-wrap:wrap;gap:6px}
+.tela-os .ofz-nums>span{display:flex;flex-direction:column;gap:1px;background:#E3F1E6;border-radius:7px;padding:5px 9px;min-width:120px}
+.tela-os .ofz-nums small{font:600 10.5px Inter,sans-serif;text-transform:uppercase;letter-spacing:.3px;color:#1E5A2D}
+.tela-os .ofz-nums b{font:800 16px Inter,sans-serif;color:#141414}
+.tela-os .ofz-janela{max-width:880px}
+.tela-os .ofz-omie{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border-radius:12px;background:#FFF6CC;border:1.5px solid #FFD200}
+.tela-os .ofz-omie-env{background:#F3FAF4;border-color:#9CCBA6}
+.tela-os .ofz-omie-st{display:flex;flex-direction:column;gap:2px}
+.tela-os .ofz-omie-st b{font:700 15px Inter,sans-serif}
+.tela-os .ofz-omie-acoes{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.tela-os .ofz-totais{display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:flex-end;align-items:baseline;padding:10px 12px;border-radius:10px;background:#141414;color:#E8E8E8;font:500 13.5px Inter,sans-serif}
+.tela-os .ofz-totais b{color:#FFD200;font:800 17px Inter,sans-serif}

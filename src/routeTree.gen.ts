@@ -31,9 +31,11 @@ import { Route as VoipRouteImport } from './routes/voip'
 import { Route as AssistenciaAgendaRouteImport } from './routes/assistencia.agenda'
 import { Route as AssistenciaChecklistsRouteImport } from './routes/assistencia.checklists'
 import { Route as AssistenciaEquipesRouteImport } from './routes/assistencia.equipes'
+import { Route as AssistenciaFinalizadasRouteImport } from './routes/assistencia.finalizadas'
 import { Route as AssistenciaHistoricoRouteImport } from './routes/assistencia.historico'
 import { Route as AssistenciaOsRouteImport } from './routes/assistencia.os'
 import { Route as AssistenciaPreventivaRouteImport } from './routes/assistencia.preventiva'
+import { Route as AssistenciaRelatorioFinanceiroRouteImport } from './routes/assistencia.relatorio-financeiro'
 import { Route as AssistenciaRelatoriosRouteImport } from './routes/assistencia.relatorios'
 import { Route as CadastrosColaboradoresRouteImport } from './routes/cadastros.colaboradores'
 import { Route as CadastrosMaoobraRouteImport } from './routes/cadastros.maoobra'
@@ -203,6 +205,11 @@ const AssistenciaEquipesRoute = AssistenciaEquipesRouteImport.update({
   path: '/assistencia/equipes',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AssistenciaFinalizadasRoute = AssistenciaFinalizadasRouteImport.update({
+  id: '/assistencia/finalizadas',
+  path: '/assistencia/finalizadas',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AssistenciaHistoricoRoute = AssistenciaHistoricoRouteImport.update({
   id: '/assistencia/historico',
   path: '/assistencia/historico',
@@ -218,6 +225,12 @@ const AssistenciaPreventivaRoute = AssistenciaPreventivaRouteImport.update({
   path: '/assistencia/preventiva',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AssistenciaRelatorioFinanceiroRoute =
+  AssistenciaRelatorioFinanceiroRouteImport.update({
+    id: '/assistencia/relatorio-financeiro',
+    path: '/assistencia/relatorio-financeiro',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AssistenciaRelatoriosRoute = AssistenciaRelatoriosRouteImport.update({
   id: '/assistencia/relatorios',
   path: '/assistencia/relatorios',
@@ -539,9 +552,11 @@ export interface FileRoutesByFullPath {
   '/assistencia/agenda': typeof AssistenciaAgendaRoute
   '/assistencia/checklists': typeof AssistenciaChecklistsRoute
   '/assistencia/equipes': typeof AssistenciaEquipesRoute
+  '/assistencia/finalizadas': typeof AssistenciaFinalizadasRoute
   '/assistencia/historico': typeof AssistenciaHistoricoRoute
   '/assistencia/os': typeof AssistenciaOsRoute
   '/assistencia/preventiva': typeof AssistenciaPreventivaRoute
+  '/assistencia/relatorio-financeiro': typeof AssistenciaRelatorioFinanceiroRoute
   '/assistencia/relatorios': typeof AssistenciaRelatoriosRoute
   '/cadastros/colaboradores': typeof CadastrosColaboradoresRoute
   '/cadastros/maoobra': typeof CadastrosMaoobraRoute
@@ -624,9 +639,11 @@ export interface FileRoutesByTo {
   '/assistencia/agenda': typeof AssistenciaAgendaRoute
   '/assistencia/checklists': typeof AssistenciaChecklistsRoute
   '/assistencia/equipes': typeof AssistenciaEquipesRoute
+  '/assistencia/finalizadas': typeof AssistenciaFinalizadasRoute
   '/assistencia/historico': typeof AssistenciaHistoricoRoute
   '/assistencia/os': typeof AssistenciaOsRoute
   '/assistencia/preventiva': typeof AssistenciaPreventivaRoute
+  '/assistencia/relatorio-financeiro': typeof AssistenciaRelatorioFinanceiroRoute
   '/assistencia/relatorios': typeof AssistenciaRelatoriosRoute
   '/cadastros/colaboradores': typeof CadastrosColaboradoresRoute
   '/cadastros/maoobra': typeof CadastrosMaoobraRoute
@@ -710,9 +727,11 @@ export interface FileRoutesById {
   '/assistencia/agenda': typeof AssistenciaAgendaRoute
   '/assistencia/checklists': typeof AssistenciaChecklistsRoute
   '/assistencia/equipes': typeof AssistenciaEquipesRoute
+  '/assistencia/finalizadas': typeof AssistenciaFinalizadasRoute
   '/assistencia/historico': typeof AssistenciaHistoricoRoute
   '/assistencia/os': typeof AssistenciaOsRoute
   '/assistencia/preventiva': typeof AssistenciaPreventivaRoute
+  '/assistencia/relatorio-financeiro': typeof AssistenciaRelatorioFinanceiroRoute
   '/assistencia/relatorios': typeof AssistenciaRelatoriosRoute
   '/cadastros/colaboradores': typeof CadastrosColaboradoresRoute
   '/cadastros/maoobra': typeof CadastrosMaoobraRoute
@@ -797,9 +816,11 @@ export interface FileRouteTypes {
     | '/assistencia/agenda'
     | '/assistencia/checklists'
     | '/assistencia/equipes'
+    | '/assistencia/finalizadas'
     | '/assistencia/historico'
     | '/assistencia/os'
     | '/assistencia/preventiva'
+    | '/assistencia/relatorio-financeiro'
     | '/assistencia/relatorios'
     | '/cadastros/colaboradores'
     | '/cadastros/maoobra'
@@ -882,9 +903,11 @@ export interface FileRouteTypes {
     | '/assistencia/agenda'
     | '/assistencia/checklists'
     | '/assistencia/equipes'
+    | '/assistencia/finalizadas'
     | '/assistencia/historico'
     | '/assistencia/os'
     | '/assistencia/preventiva'
+    | '/assistencia/relatorio-financeiro'
     | '/assistencia/relatorios'
     | '/cadastros/colaboradores'
     | '/cadastros/maoobra'
@@ -967,9 +990,11 @@ export interface FileRouteTypes {
     | '/assistencia/agenda'
     | '/assistencia/checklists'
     | '/assistencia/equipes'
+    | '/assistencia/finalizadas'
     | '/assistencia/historico'
     | '/assistencia/os'
     | '/assistencia/preventiva'
+    | '/assistencia/relatorio-financeiro'
     | '/assistencia/relatorios'
     | '/cadastros/colaboradores'
     | '/cadastros/maoobra'
@@ -1053,9 +1078,11 @@ export interface RootRouteChildren {
   AssistenciaAgendaRoute: typeof AssistenciaAgendaRoute
   AssistenciaChecklistsRoute: typeof AssistenciaChecklistsRoute
   AssistenciaEquipesRoute: typeof AssistenciaEquipesRoute
+  AssistenciaFinalizadasRoute: typeof AssistenciaFinalizadasRoute
   AssistenciaHistoricoRoute: typeof AssistenciaHistoricoRoute
   AssistenciaOsRoute: typeof AssistenciaOsRoute
   AssistenciaPreventivaRoute: typeof AssistenciaPreventivaRoute
+  AssistenciaRelatorioFinanceiroRoute: typeof AssistenciaRelatorioFinanceiroRoute
   AssistenciaRelatoriosRoute: typeof AssistenciaRelatoriosRoute
   CadastrosColaboradoresRoute: typeof CadastrosColaboradoresRoute
   CadastrosMaoobraRoute: typeof CadastrosMaoobraRoute
@@ -1272,6 +1299,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AssistenciaEquipesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/assistencia/finalizadas': {
+      id: '/assistencia/finalizadas'
+      path: '/assistencia/finalizadas'
+      fullPath: '/assistencia/finalizadas'
+      preLoaderRoute: typeof AssistenciaFinalizadasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/assistencia/historico': {
       id: '/assistencia/historico'
       path: '/assistencia/historico'
@@ -1291,6 +1325,13 @@ declare module '@tanstack/react-router' {
       path: '/assistencia/preventiva'
       fullPath: '/assistencia/preventiva'
       preLoaderRoute: typeof AssistenciaPreventivaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/assistencia/relatorio-financeiro': {
+      id: '/assistencia/relatorio-financeiro'
+      path: '/assistencia/relatorio-financeiro'
+      fullPath: '/assistencia/relatorio-financeiro'
+      preLoaderRoute: typeof AssistenciaRelatorioFinanceiroRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/assistencia/relatorios': {
@@ -1725,9 +1766,11 @@ const rootRouteChildren: RootRouteChildren = {
   AssistenciaAgendaRoute: AssistenciaAgendaRoute,
   AssistenciaChecklistsRoute: AssistenciaChecklistsRoute,
   AssistenciaEquipesRoute: AssistenciaEquipesRoute,
+  AssistenciaFinalizadasRoute: AssistenciaFinalizadasRoute,
   AssistenciaHistoricoRoute: AssistenciaHistoricoRoute,
   AssistenciaOsRoute: AssistenciaOsRoute,
   AssistenciaPreventivaRoute: AssistenciaPreventivaRoute,
+  AssistenciaRelatorioFinanceiroRoute: AssistenciaRelatorioFinanceiroRoute,
   AssistenciaRelatoriosRoute: AssistenciaRelatoriosRoute,
   CadastrosColaboradoresRoute: CadastrosColaboradoresRoute,
   CadastrosMaoobraRoute: CadastrosMaoobraRoute,

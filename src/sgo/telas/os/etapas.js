@@ -6,7 +6,7 @@ if (typeof window !== "undefined") {
 /* Barra de etapas no cabeçalho da OS aberta (igual à dos Leads) · v24 */
 (function () {
   "use strict";
-  var NOMES = ["OS aberta", "Em separação", "Compras", "Aguardando agendamento", "Agendado", "Em execução", "Executado", "Finalizado"];
+  var NOMES = ["OS aberta", "Em separação", "Compras", "Aguardando agendamento", "Agendado", "Em execução", "Executado", "Finalizado / Fechamento com cliente"];
   function norm(s) { return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim(); }
   function valorDe(painel, rotulo) {
     var r = norm(rotulo), els = painel.querySelectorAll(".flabel");

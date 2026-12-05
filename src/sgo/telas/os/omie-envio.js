@@ -210,7 +210,9 @@ if (typeof window !== "undefined") {
     if ((c.comodato && c.comodato.ativo) || String(c.omieEmpresa || "").toLowerCase() === "angela") return "Angela";
     return "Belfer";
   }
-  function abrir(c) {
+  /* opts (fora do quadro, ex.: OS finalizadas): { salvar(fat, hist) -> Promise, aviso(texto), aoEnviar() } */
+  function abrir(c, opts) {
+    opts = opts || null;
     css();
     var M = maoDeObra(c), mo = M.valor, emp = empresaOmie(c);
     var jaFoi = c.faturamento && c.faturamento.status === "enviado";
@@ -273,8 +275,8 @@ if (typeof window !== "undefined") {
     }
 
     f.querySelector("#om-ok").onclick = function () {
-      var r = st.ultimo, T = window.sgoTela, ok = f.querySelector("#om-ok");
-      if (!r || !T || st.enviando) return;
+      var r = st.ultimo, T = opts ? null : window.sgoTela, ok = f.querySelector("#om-ok");
+      if (!r || (!T && !opts) || st.enviando) return;
       st.enviando = true;
       ok.disabled = true;
       ok.textContent = "Enviando para a " + emp + "…";
@@ -294,13 +296,24 @@ if (typeof window !== "undefined") {
         var partes = [];
         if (om.pedidoNumero) partes.push("Vendas · pedido " + om.pedidoNumero);
         if (om.osNumero) partes.push("Serviços · OS " + om.osNumero);
+        var hEnt = { quando: fat.quandoTxt || agoraTxt(), quem: quem + " (Assistência)", acao: "Enviado para a coluna Faturar da " + emp + " · " + (partes.join(" · ") || NOME[r.modo]) + txtMargem };
+        var msg = "OS " + c.num + " na coluna Faturar (" + emp + ") · " + (partes.join(" · ") || brl(r.total));
+        if (opts) {
+          return Promise.resolve(opts.salvar(fat, hEnt)).then(function () {
+            if (opts.aviso) opts.aviso(msg);
+            fechar();
+            if (opts.aoEnviar) opts.aoEnviar();
+          }, function (e2) {
+            throw new Error("A OS foi para a Omie (" + (partes.join(" · ") || "ok") + "), mas não consegui gravar no SGO: " + ((e2 && e2.message) || "erro") + ". Anote os números e avise o suporte.");
+          });
+        }
         T.patch(c.id, function (o) {
           return Object.assign({}, o, {
             faturamento: fat,
-            hist: (o.hist || []).concat([{ quando: fat.quandoTxt || agoraTxt(), quem: quem + " (Assistência)", acao: "Enviado para a coluna Faturar da " + emp + " · " + (partes.join(" · ") || NOME[r.modo]) + txtMargem }])
+            hist: (o.hist || []).concat([hEnt])
           });
         });
-        if (T.showToast) T.showToast("ok", "OS " + c.num + " na coluna Faturar (" + emp + ") · " + (partes.join(" · ") || brl(r.total)));
+        if (T.showToast) T.showToast("ok", msg);
         fechar();
       }).catch(function (e) {
         st.enviando = false;

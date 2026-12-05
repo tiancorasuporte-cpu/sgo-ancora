@@ -79,9 +79,16 @@ export function montar(__EU) {
         mover: "Assist\xEAncia",
         hint: "Servi\xE7o conclu\xEDdo. Conferir e enviar ao faturamento.",
       },
-      { name: "Finalizado", mover: null, hint: "Encaminhado para faturamento." },
+      {
+        name: "Finalizado / Fechamento com cliente",
+        mover: null,
+        hint: "Ordens finalizadas aguardando o fechamento com o cliente.",
+      },
     ],
     LAST = STAGES.length - 1,
+    /* Depois do fechamento com o cliente a OS sai do quadro e vai para "OS finalizadas" (envio para a Omie).
+       OS finalizadas antes de FECH_CLI_DESDE já contam como fechadas; fechCli === false volta para o passo 8. */
+    FECH_CLI_DESDE = "2026-12-05",
     SUBTIPOS = [
       "CFTV",
       "Alarme",
@@ -256,6 +263,10 @@ export function montar(__EU) {
     return u.origem === "tecnico"
       ? "Adicional \xB7 estoque do t\xE9cnico" + (u.equipe ? " (" + u.equipe + ")" : "")
       : "Adicional \xB7 estoque da empresa";
+  }
+  function fechadaCli(c) {
+    if (!c || c.stage !== LAST || c.fechCli === false) return !1;
+    return !!c.fechCli || String(c.finDate || "") < FECH_CLI_DESDE;
   }
   function h(u, e, a) {
     return {
@@ -491,6 +502,24 @@ export function montar(__EU) {
       (this.toastTimer && clearTimeout(this.toastTimer),
         this.setState({ toast: { kind: e, msg: a } }),
         (this.toastTimer = setTimeout(() => this.setState({ toast: null }), 4e3)));
+    }
+    /* Passo 8 → OS finalizadas: fechamento com o cliente feito */
+    fecharComCliente(id) {
+      var c = this.find(id);
+      if (!c || c.stage !== LAST || fechadaCli(c)) return;
+      if (this.soConsulta && this.soConsulta()) return this.avisoConsulta();
+      var role = this.state.role;
+      this.patch(id, function (o) {
+        return Object.assign({}, o, {
+          fechCli: { quando: Date.now(), por: (EU && EU.nome) || role },
+          hist: (o.hist || []).concat([h(nowLabel(), role, "Fechamento com o cliente feito → OS finalizadas")]),
+        });
+      });
+      this.setState({ openId: null });
+      this.showToast("ok", "OS " + c.num + " foi para OS finalizadas (envio para a Omie).");
+    }
+    ehFechadaCli(id) {
+      return fechadaCli(this.find(id));
     }
     patch(e, a) {
       this.setState({
@@ -3004,7 +3033,7 @@ export function montar(__EU) {
         l = STAGES.map(function (t, i) {
           var b = d
             .filter(function (g) {
-              return g.stage === i;
+              return g.stage === i && !(i === LAST && fechadaCli(g));
             })
             .map(function (g) {
               return e.decorate(g);

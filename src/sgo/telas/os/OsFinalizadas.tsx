@@ -1,0 +1,624 @@
+import { useEffect, useMemo, useState } from "react";
+
+import { apiDc } from "@/sgo/lib/dc";
+import { ligarFinanceiroOs, ligarOmieEnvio } from "@/sgo/telas/os/complementos";
+
+/* Assistência › OS finalizadas: OS que já passaram do passo 8 (fechamento com o cliente).
+ * Cartões "A enviar para a Omie" / "Enviadas" / "Todas" filtram a lista; as enviadas mostram os números gerados na Omie.
+ * Clicar na OS abre todos os detalhes; o envio em si é feito no painel da OS do quadro. */
+
+type Omie = { status: "enviado" | "plano" | "pendente"; quando?: string; por?: string; modo?: string; pedido?: string; os?: string };
+type Item = {
+  id: string;
+  num: string;
+  cliente: string;
+  cidade: string;
+  tipo: string;
+  sub: string;
+  servico: string;
+  equipe: string;
+  finDate: string;
+  fechEm: number | null;
+  fechPor: string;
+  legado: boolean;
+  valor: number | null;
+  cobertura: string;
+  empresa: string;
+  omie: Omie;
+};
+type Linha = { descricao: string; codigo?: string; unidade?: string; qtd: number; unit: number; total: number; origem?: string };
+type Fat = {
+  produtos: Linha[];
+  servicos: Linha[];
+  desconto: number;
+  valorProdutos: number;
+  valorServicos: number;
+  total: number;
+  fonteMO: string;
+  cobertura: string;
+};
+type CheckItem = { rotulo: string; resultado: string; obs: string; valor?: string };
+type Detalhe = {
+  id: string;
+  num: string;
+  cliente: string;
+  cidade: string;
+  servico: string;
+  tecnico: string;
+  tipo: string;
+  sub: string;
+  obs: string;
+  subproblema: { nome: string; problema: string } | null;
+  rel: { texto: string; fotos: string[]; assinatura: string; assinNome: string; por: string; quando: string };
+  itens: { qtd: string; nome: string; st: string }[];
+  checks: { nome: string; status: string; obs: string; itens: CheckItem[] }[];
+  hist: { quando: string; quem: string; acao: string }[];
+};
+type Extra = {
+  finDate: string;
+  auxiliar: string;
+  equipe: string;
+  minutos: number;
+  orcamento: string;
+  resumoFech: string;
+  fechEm: number | null;
+  fechPor: string;
+  empresa: string;
+  omie: Omie;
+};
+type Filtro = "enviar" | "enviadas" | "todas";
+type Aberta = { os: Detalhe; fat: Fat; extra: Extra; card: Record<string, unknown> };
+
+type OpcoesEnvio = {
+  salvar: (fat: unknown, hist: unknown) => Promise<void>;
+  aviso: (texto: string) => void;
+  aoEnviar: () => void;
+};
+type OmieEnvio = { abrir: (card: Record<string, unknown>, opts: OpcoesEnvio) => void };
+function omieEnvio(): OmieEnvio | null {
+  return typeof window === "undefined" ? null : ((window as unknown as { sgoOmieEnvio?: OmieEnvio }).sgoOmieEnvio ?? null);
+}
+
+type FinOs = { abrir: (id: string) => void; pode: () => Promise<boolean> };
+function finOs(): FinOs | null {
+  return typeof window === "undefined" ? null : ((window as unknown as { sgoFinOs?: FinOs }).sgoFinOs ?? null);
+}
+
+const TIPOS: Record<string, string> = {
+  pedido: "Instalação",
+  manut: "Manutenção",
+  monit: "Monitoramento",
+  prev: "Preventiva",
+  ret: "Retrabalho",
+  gar: "Garantia",
+  visita: "Visita técnica",
+};
+const RES: Record<string, string> = { ok: "OK", nok: "NÃO", na: "N/A" };
+const brl = (v: number | null | undefined) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const qtdTxt = (n: number) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+const dIso = (s: string) => (s ? s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(0, 4) : "—");
+const dMs = (ms: number | null) => (ms ? new Date(ms).toLocaleDateString("pt-BR") : "");
+const horas = (min: number) =>
+  min ? (min >= 60 ? Math.floor(min / 60) + " h" + (min % 60 ? " " + (min % 60) + " min" : "") : min + " min") : "—";
+
+function NumerosOmie({ omie }: { omie: Omie }) {
+  return (
+    <span className="ofz-nums">
+      <span>
+        <small>Pedido de venda (produtos)</small>
+        <b>{omie.pedido || "—"}</b>
+      </span>
+      <span>
+        <small>OS de serviço</small>
+        <b>{omie.os || "—"}</b>
+      </span>
+    </span>
+  );
+}
+
+export function OsFinalizadas() {
+  const [itens, setItens] = useState<Item[] | null>(null);
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [q, setQ] = useState("");
+  const [filtro, setFiltro] = useState<Filtro>("enviar");
+  const [ocupado, setOcupado] = useState("");
+  const [abertaId, setAbertaId] = useState<string | null>(null);
+  const [aberta, setAberta] = useState<Aberta | null>(null);
+  const [verFin, setVerFin] = useState(false);
+
+  async function carregar() {
+    setErro("");
+    const r = await apiDc("GET", "/api/os/finalizadas");
+    if (r.__status !== 200) {
+      setErro(String(r.erro || "Não foi possível abrir as OS finalizadas."));
+      setItens([]);
+      return;
+    }
+    setItens((r.itens as Item[]) || []);
+  }
+  useEffect(() => {
+    void carregar().catch((e: Error) => setErro(e.message));
+    ligarFinanceiroOs();
+    ligarOmieEnvio();
+    void finOs()
+      ?.pode()
+      .then(setVerFin)
+      .catch(() => setVerFin(false));
+  }, []);
+
+  async function abrir(id: string) {
+    setAbertaId(id);
+    setAberta(null);
+    setErro("");
+    try {
+      const r = await apiDc("GET", "/api/os/finalizadas?id=" + encodeURIComponent(id));
+      if (r.__status !== 200) throw new Error(String(r.erro || "Não foi possível abrir a OS."));
+      setAberta({ os: r.os as Detalhe, fat: r.fat as Fat, extra: r.extra as Extra, card: r.card as Record<string, unknown> });
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível abrir a OS.");
+      setAbertaId(null);
+    }
+  }
+  function fechar() {
+    setAbertaId(null);
+    setAberta(null);
+  }
+  useEffect(() => {
+    if (!abertaId) return;
+    const tecla = (e: KeyboardEvent) => {
+      // com a janela de envio para a Omie aberta por cima, o Esc fecha só ela
+      if (e.key === "Escape" && !document.querySelector(".om-f")) fechar();
+    };
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, [abertaId]);
+
+  function enviarOmie() {
+    const a = aberta;
+    const env = omieEnvio();
+    if (!a || !env) {
+      setErro("A janela de envio para a Omie não carregou. Atualize a página.");
+      return;
+    }
+    const id = a.os.id;
+    env.abrir(a.card, {
+      salvar: async (fat, hist) => {
+        const r = await apiDc("POST", "/api/os/finalizadas/faturamento", { id, faturamento: fat, hist });
+        if (r.__status !== 200) throw new Error(String(r.erro || "falha ao gravar"));
+      },
+      aviso: (texto) => setAviso(texto),
+      aoEnviar: () => {
+        void carregar();
+        void abrir(id);
+      },
+    });
+  }
+
+  async function voltar(it: { id: string; num: string }) {
+    if (!window.confirm("Voltar a OS " + it.num + " para o passo 8 (fechamento com o cliente)?")) return;
+    setOcupado(it.id);
+    setAviso("");
+    try {
+      const r = await apiDc("POST", "/api/os/finalizadas/voltar", { id: it.id });
+      if (r.__status !== 200) throw new Error(String(r.erro || "Não foi possível voltar a OS."));
+      setAviso("OS " + it.num + " voltou para o passo 8 do Quadro de OS.");
+      fechar();
+      await carregar();
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível voltar a OS.");
+    } finally {
+      setOcupado("");
+    }
+  }
+
+  const lista = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return (itens || []).filter((i) => {
+      const env = i.omie.status === "enviado";
+      if (filtro === "enviar" && env) return false;
+      if (filtro === "enviadas" && !env) return false;
+      return (
+        !t ||
+        (i.num + " " + i.cliente + " " + i.cidade + " " + i.servico + " " + (i.omie.pedido || "") + " " + (i.omie.os || ""))
+          .toLowerCase()
+          .includes(t)
+      );
+    });
+  }, [itens, filtro, q]);
+  const kpi = useMemo(() => {
+    const l = itens || [];
+    const soma = (x: Item[]) => x.reduce((s, i) => s + (i.valor || 0), 0);
+    const a = l.filter((i) => i.omie.status !== "enviado");
+    const e = l.filter((i) => i.omie.status === "enviado");
+    return { aEnviar: a.length, aEnviarValor: soma(a), enviadas: e.length, enviadasValor: soma(e), todas: l.length, todasValor: soma(l) };
+  }, [itens]);
+  function cartaoFiltro(v: Filtro, titulo: string, n: number, valor: number, escuro?: boolean) {
+    return (
+      <button
+        type="button"
+        className={"ofz-kpi" + (escuro ? " ofz-kpi-dark" : "") + (filtro === v ? " on" : "")}
+        onClick={() => setFiltro(v)}
+        aria-pressed={filtro === v}
+      >
+        <span>{titulo}</span>
+        <b>{n}</b>
+        <small>{brl(valor)}</small>
+      </button>
+    );
+  }
+
+  const d = aberta?.os;
+  const x = aberta?.extra;
+  const f = aberta?.fat;
+
+  return (
+    <div className="tela-os ck-pagina ofz">
+      <header className="ck-topo">
+        <div>
+          <div className="ck-kicker">Assistência técnica</div>
+          <h1>OS finalizadas</h1>
+          <p>Ordens que já foram finalizadas com o cliente e estão aguardando para serem enviadas para a Omie.</p>
+        </div>
+      </header>
+
+      {erro ? (
+        <div className="os-erro" role="alert">
+          {erro}
+        </div>
+      ) : null}
+      {aviso ? (
+        <div className="ofz-ok" role="status">
+          {aviso}
+        </div>
+      ) : null}
+
+      <div className="ofz-kpis">
+        {cartaoFiltro("enviar", "A enviar para a Omie", kpi.aEnviar, kpi.aEnviarValor, true)}
+        {cartaoFiltro("enviadas", "Enviadas", kpi.enviadas, kpi.enviadasValor)}
+        {cartaoFiltro("todas", "Todas", kpi.todas, kpi.todasValor)}
+      </div>
+
+      <div className="ofz-barra">
+        <input
+          className="field"
+          type="search"
+          value={q}
+          placeholder="Buscar por OS, cliente, cidade ou número na Omie…"
+          aria-label="Buscar"
+          onChange={(e) => setQ(e.target.value)}
+        />
+        <button type="button" className="btn-ghost" onClick={() => void carregar()}>
+          Atualizar
+        </button>
+      </div>
+
+      <section className="ck-card">
+        {!itens ? <p className="os-mute">Carregando…</p> : null}
+        {itens && !lista.length ? (
+          <p className="os-mute">
+            {filtro === "enviar" ? "Nenhuma OS esperando envio para a Omie." : filtro === "enviadas" ? "Nenhuma OS enviada ainda." : "Nenhuma OS finalizada."}
+          </p>
+        ) : null}
+        {lista.length ? (
+          <div className="ofz-tab-w">
+            <table className="ofz-tab ofz-tab-click">
+              <thead>
+                <tr>
+                  <th>OS</th>
+                  <th>Cliente</th>
+                  <th>Tipo</th>
+                  <th>Finalizada</th>
+                  <th>Fechada c/ cliente</th>
+                  <th className="r">Valor</th>
+                  <th>Omie</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lista.map((i) => (
+                  <tr key={i.id} onClick={() => void abrir(i.id)}>
+                    <td>
+                      <button type="button" className="ofz-num" onClick={(e) => { e.stopPropagation(); void abrir(i.id); }}>
+                        {i.num}
+                      </button>
+                    </td>
+                    <td>
+                      {i.cliente}
+                      <div className="os-mute">{[i.cidade, i.equipe].filter(Boolean).join(" · ")}</div>
+                    </td>
+                    <td>
+                      {TIPOS[i.tipo] || i.tipo}
+                      {i.sub ? <div className="os-mute">{i.sub}</div> : null}
+                    </td>
+                    <td>{dIso(i.finDate)}</td>
+                    <td>
+                      {i.fechEm ? dMs(i.fechEm) : <span className="os-mute">antes do passo novo</span>}
+                      {i.fechPor ? <div className="os-mute">{i.fechPor}</div> : null}
+                    </td>
+                    <td className="r">{i.valor == null ? "—" : brl(i.valor)}</td>
+                    <td>
+                      {i.omie.status === "enviado" ? (
+                        <>
+                          <NumerosOmie omie={i.omie} />
+                          <div className="os-mute">
+                            {i.empresa}
+                            {i.omie.quando ? " · " + i.omie.quando : ""}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <span className="ofz-st ofz-pend">{i.omie.status === "plano" ? "Plano salvo · não enviada" : "A enviar"}</span>
+                          {i.cobertura ? <div className="os-mute">Coberta · {i.cobertura}</div> : null}
+                          <div className="os-mute">{i.empresa}</div>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+      </section>
+
+      {abertaId ? (
+        <div className="hist-modal" role="presentation" onClick={fechar}>
+          <div
+            className="hist-janela ofz-janela"
+            role="dialog"
+            aria-modal="true"
+            aria-label={d ? "OS " + d.num : "OS"}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="hist-topo">
+              <div>
+                <h2>{d ? "OS " + d.num : "Abrindo OS"}</h2>
+                <p>{d ? d.cliente : "Carregando…"}</p>
+              </div>
+              <button type="button" className="x-btn" onClick={fechar} aria-label="Fechar">
+                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <path d="M6 6l12 12M18 6L6 18" />
+                </svg>
+              </button>
+            </header>
+            <div className="hist-corpo">
+              {!d || !x || !f ? <p className="os-mute">Carregando…</p> : null}
+              {d && x && f ? (
+                <>
+                  <p className="os-mute">{[d.cidade, TIPOS[d.tipo] || d.tipo, d.sub, d.servico].filter(Boolean).join(" · ")}</p>
+
+                  <div className={"ofz-omie" + (x.omie.status === "enviado" ? " ofz-omie-env" : "")}>
+                    <div className="ofz-omie-st">
+                      <span className="flabel">Omie · {x.empresa}</span>
+                      <b>
+                        {x.omie.status === "enviado"
+                          ? "Enviada" + (x.omie.quando ? " em " + x.omie.quando : "") + (x.omie.por ? " por " + x.omie.por : "")
+                          : x.omie.status === "plano"
+                            ? "Plano salvo, ainda não enviada"
+                            : "Ainda não enviada"}
+                      </b>
+                    </div>
+                    {x.omie.status === "enviado" ? <NumerosOmie omie={x.omie} /> : null}
+                    <div className="ofz-omie-acoes">
+                      {x.omie.status !== "enviado" ? (
+                        <button type="button" className="btn-adv" onClick={enviarOmie}>
+                          Enviar para a Omie
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          onClick={() => {
+                            if (window.confirm("Esta OS já foi enviada para a Omie. Enviar de novo?")) enviarOmie();
+                          }}
+                        >
+                          Enviar de novo
+                        </button>
+                      )}
+                      {verFin ? (
+                        <button type="button" className="btn-ghost" onClick={() => finOs()?.abrir(d.id)}>
+                          Análise financeira
+                        </button>
+                      ) : null}
+                      {x.omie.status !== "enviado" ? (
+                        <button
+                          type="button"
+                          className="lnk-btn"
+                          disabled={ocupado === d.id}
+                          onClick={() => void voltar({ id: d.id, num: d.num })}
+                        >
+                          Voltar ao passo 8
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="hist-fatos">
+                    <span>Técnico: {x.equipe || d.tecnico || "—"}</span>
+                    {x.auxiliar ? <span>Auxiliar: {x.auxiliar}</span> : null}
+                    <span>Tempo no cliente: {horas(x.minutos)}</span>
+                    <span>Finalizada: {dIso(x.finDate)}</span>
+                    <span>
+                      Fechada c/ cliente: {x.fechEm ? dMs(x.fechEm) + (x.fechPor ? " · " + x.fechPor : "") : "antes do passo novo"}
+                    </span>
+                    {x.orcamento ? <span>Orçamento: {x.orcamento}</span> : null}
+                  </div>
+
+                  <div>
+                    <h3>Produtos</h3>
+                    {f.produtos.length ? (
+                      <div className="ofz-tab-w">
+                        <table className="ofz-tab">
+                          <thead>
+                            <tr>
+                              <th>Produto</th>
+                              <th className="r">Qtd</th>
+                              <th className="r">Unitário</th>
+                              <th className="r">Total</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {f.produtos.map((p, i) => (
+                              <tr key={p.descricao + i}>
+                                <td>
+                                  {p.descricao}
+                                  <div className="os-mute">{[p.codigo ? "cód. " + p.codigo : "", p.origem].filter(Boolean).join(" · ")}</div>
+                                </td>
+                                <td className="r">{qtdTxt(p.qtd)}</td>
+                                <td className="r">{brl(p.unit)}</td>
+                                <td className="r">{brl(p.total)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <p className="os-mute">Sem produtos para faturar.</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <h3>Serviços · mão de obra</h3>
+                    {f.servicos.length ? (
+                      <div className="ofz-tab-w">
+                        <table className="ofz-tab">
+                          <thead>
+                            <tr>
+                              <th>Serviço</th>
+                              <th className="r">Qtd</th>
+                              <th className="r">Unitário</th>
+                              <th className="r">Total</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {f.servicos.map((s, i) => (
+                              <tr key={s.descricao + i}>
+                                <td>{s.descricao}</td>
+                                <td className="r">
+                                  {qtdTxt(s.qtd)}
+                                  {s.unidade ? " " + s.unidade.toLowerCase() : ""}
+                                </td>
+                                <td className="r">{brl(s.unit)}</td>
+                                <td className="r">{brl(s.total)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <p className="os-mute">Sem mão de obra cobrada{f.cobertura ? " (coberta: " + f.cobertura + ")" : ""}.</p>
+                    )}
+                    <p className="os-mute">Mão de obra: {f.fonteMO}.</p>
+                  </div>
+
+                  <div className="ofz-totais">
+                    <span>
+                      Produtos {brl(f.valorProdutos)}
+                      {f.desconto ? " (desconto " + brl(f.desconto) + ")" : ""}
+                    </span>
+                    <span>Serviços {brl(f.valorServicos)}</span>
+                    <b>Total {brl(f.total)}</b>
+                  </div>
+                  <p className="os-mute">Valores previstos para a Omie. O valor final é conferido na hora do envio.</p>
+
+                  {x.resumoFech ? (
+                    <div>
+                      <h3>Fechamento da OS</h3>
+                      <p className="z3m">{x.resumoFech}</p>
+                    </div>
+                  ) : null}
+                  {d.subproblema?.nome ? (
+                    <p className="os-mute">
+                      Problema: {d.subproblema.problema ? d.subproblema.problema + " · " : ""}
+                      {d.subproblema.nome}
+                    </p>
+                  ) : null}
+                  {d.obs ? (
+                    <div>
+                      <h3>Observação</h3>
+                      <p className="z3m">{d.obs}</p>
+                    </div>
+                  ) : null}
+                  <div>
+                    <h3>Resolução</h3>
+                    <p className="z3m">{d.rel.texto || "Sem texto de resolução."}</p>
+                    {d.rel.por ? (
+                      <p className="os-mute">
+                        {d.rel.por}
+                        {d.rel.quando ? " · " + d.rel.quando : ""}
+                      </p>
+                    ) : null}
+                    {d.rel.fotos.length ? (
+                      <div className="hist-fotos">
+                        {d.rel.fotos.map((url) => (
+                          <a key={url} href={url} target="_blank" rel="noreferrer">
+                            <img src={url} alt="Foto da OS" />
+                          </a>
+                        ))}
+                      </div>
+                    ) : null}
+                    {d.rel.assinatura ? (
+                      <div className="hist-assin">
+                        <img src={d.rel.assinatura} alt="Assinatura do cliente" />
+                        <span>{d.rel.assinNome || "Assinatura do cliente"}</span>
+                      </div>
+                    ) : null}
+                  </div>
+                  {d.itens.length ? (
+                    <div>
+                      <h3>Materiais aplicados</h3>
+                      <ul className="hist-ul">
+                        {d.itens.map((it, i) => (
+                          <li key={it.nome + i}>
+                            {it.qtd} {it.nome}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                  {d.checks.length ? (
+                    <div>
+                      <h3>Checklists</h3>
+                      {d.checks.map((ch, i) => (
+                        <div key={ch.nome + i} className="os-bloco">
+                          <div className="os-head">
+                            <strong>{ch.nome}</strong>
+                            <span className={ch.status === "feito" ? "chip chip-ok" : "chip chip-warn"}>
+                              {ch.status === "feito" ? "Preenchido" : "Pendente"}
+                            </span>
+                          </div>
+                          {ch.obs ? <p className="z3m">{ch.obs}</p> : null}
+                          {ch.itens.map((it, j) => (
+                            <p key={it.rotulo + j} className="os-mute">
+                              {it.resultado ? (RES[it.resultado] || it.resultado.toUpperCase()) + " · " : ""}
+                              {it.rotulo}
+                              {it.valor ? ": " + it.valor : ""}
+                              {it.obs ? " — " + it.obs : ""}
+                            </p>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                  {d.hist.length ? (
+                    <div>
+                      <h3>Histórico</h3>
+                      <ul className="hist-ul">
+                        {d.hist.map((h, i) => (
+                          <li key={h.quando + i}>
+                            <span className="os-mute">{[h.quando, h.quem].filter(Boolean).join(" · ")}</span>
+                            <div>{h.acao}</div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
