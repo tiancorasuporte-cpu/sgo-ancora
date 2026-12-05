@@ -640,12 +640,14 @@ export async function atenderOsReceber(request: Request): Promise<Response | nul
   if (!eu) return json({ erro: "Faça login para continuar." }, 401);
   const admin = ehAdminSgo(eu);
   const verOs = admin || eu.permissoes.includes("at-os");
-  const verFin = admin || eu.permissoes.includes("at-relfin");
+  // valores: cada aba do Relatório financeiro tem a sua permissão (Usuários › Relatório financeiro)
+  const verFin = admin || eu.permissoes.includes("at-relfin-omie");
+  const verFinPrev = admin || eu.permissoes.includes("at-relfin-prev");
   const verPrev = admin || eu.permissoes.includes("at-prev");
 
   // contratos de manutenção preventiva (só consulta na Omie)
   if (url.pathname.startsWith("/api/os/omie-situacao/preventivas")) {
-    if (!verPrev && !verFin) return json({ erro: "Sem permissão." }, 403);
+    if (!verPrev && !verFinPrev) return json({ erro: "Sem permissão." }, 403);
     if (url.pathname === "/api/os/omie-situacao/preventivas/atualizar" && request.method === "POST") {
       if (!estado().rodandoPrev) void atualizarContratosPrev();
       return json({ ok: true, rodando: true });
@@ -654,14 +656,14 @@ export async function atenderOsReceber(request: Request): Promise<Response | nul
     const mes = /^\d{4}-\d{2}$/.test(url.searchParams.get("mes") || "") ? String(url.searchParams.get("mes")) : hojeSP().slice(0, 7);
     const r = await situacaoContratosPrev(mes);
     // sem a permissão do relatório financeiro, a tela de preventivas recebe só a situação (sem valores)
-    if (!verFin) {
+    if (!verFinPrev) {
       for (const k of Object.keys(r.itens)) {
         const m = r.itens[k]!.mes;
         r.itens[k]!.mes = { ...m, valor: 0, pago: 0, liquido: 0, aberto: 0 };
         r.itens[k]!.atrasadoValor = 0;
       }
     }
-    return json({ ...r, mes, valores: verFin });
+    return json({ ...r, mes, valores: verFinPrev });
   }
   if (!verOs && !verFin) return json({ erro: "Sem permissão." }, 403);
   await garantirTabela();
@@ -688,7 +690,7 @@ export async function atenderOsReceber(request: Request): Promise<Response | nul
   const ultima = rows.reduce((m, r) => Math.max(m, Number(r.atualizado_em) || 0), 0);
 
   if (url.searchParams.get("lista") === "1") {
-    if (!verFin) return json({ erro: "O relatório financeiro é só para administradores ou quem tem a permissão." }, 403);
+    if (!verFin) return json({ erro: "Sem permissão para a aba \"OS enviadas para a Omie\" do Relatório financeiro." }, 403);
     const os = await osEnviadas();
     const lista = os.map((o) => ({ ...o, receb: mapa[o.id] ?? null }));
     lista.sort((a, b) => b.enviadoEm - a.enviadoEm);

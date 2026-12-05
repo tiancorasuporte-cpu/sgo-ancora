@@ -193,7 +193,7 @@
                         ? ' <span class="pf" style="background:#E8F5E9;color:#1B5E20">Financeiro orçam.</span>'
                         : "") +
                       (a.ver_fin_os
-                        ? ' <span class="pf" style="background:#E8F5E9;color:#1B5E20">Financeiro OS</span>'
+                        ? ' <span class="pf" style="background:#E8F5E9;color:#1B5E20">Lucro da OS</span>'
                         : "") +
                       "</td><td>" +
                       o(U(a)) +
@@ -419,7 +419,7 @@
           "op-compras": [["ue-autsc", "autoriza_sc", "Autoriza solicitação de compra", "aprova ou recusa as solicitações pendentes"]],
           "at-os": [
             ["ue-retrab", "abre_retrab", "Abre OS de retrabalho/garantia", "OS sem cobrança vinculada à original"],
-            ["ue-finos", "ver_fin_os", "Vê análise financeira das OS", "lucro da OS finalizada e o Relatório financeiro"],
+            ["ue-finos", "ver_fin_os", "Vê o lucro da OS", "custo, impostos e lucro da OS finalizada no quadro (o Relatório financeiro tem permissão própria, por aba)"],
           ],
           "com-orc": [["ue-fin", "ver_financeiro", "Vê análise financeira", "custo, impostos, comissão e lucro do orçamento"]],
         }[id];
@@ -770,6 +770,12 @@
               if (r.hasAttribute("data-pai")) {
                 d[r.getAttribute("data-pai")] = !0;
                 dN[r.getAttribute("data-pai")] = dN[r.getAttribute("data-pai")] || "usar";
+              }
+              /* Relatório financeiro só abre com pelo menos uma aba: marcar o item marca as três abas */
+              if (p === "at-relfin") {
+                var abas = k().filter(function (c) { return c.getAttribute("data-pai") === p; });
+                if (!abas.some(function (c) { return d[c.getAttribute("data-item")]; }))
+                  abas.forEach(function (c) { d[c.getAttribute("data-item")] = !0; dN[c.getAttribute("data-item")] = dN[c.getAttribute("data-item")] || "usar"; });
               }
             } else {
               delete dN[p];

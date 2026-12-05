@@ -532,7 +532,7 @@ export async function atenderPreventivas(request: Request): Promise<Response | n
     // Relatório financeiro (Assistência › Relatório financeiro › Manutenção preventiva): admin ou quem tem o Relatório financeiro.
     // Valor da preventiva × custo do técnico nas OS de preventiva finalizadas no mês.
     if (request.method === "GET" && rota === "/financeiro") {
-      if (!admin && !eu.permissoes.includes("at-relfin")) return json({ erro: "O relatório financeiro é só para administradores ou quem tem a permissão." }, 403);
+      if (!admin && !eu.permissoes.includes("at-relfin-prev")) return json({ erro: "Sem permissão para a aba \"Manutenção preventiva\" do Relatório financeiro." }, 403);
       const m = /^(\d{4})-(\d{2})$/.exec(url.searchParams.get("mes") || hoje.slice(0, 7));
       if (!m) return json({ erro: "Mês inválido." }, 400);
       const de = m[1] + "-" + m[2] + "-01", ate = m[1] + "-" + m[2] + "-" + p2(ultimoDia(Number(m[1]), Number(m[2]) - 1));

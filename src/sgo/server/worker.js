@@ -110,10 +110,12 @@ async function usuarioDaSessao(request, env) {
   u.ver_financeiro = !!u.ver_financeiro;
   u.ver_fin_os = !!u.ver_fin_os;
   u.abre_retrab = !!u.abre_retrab;
+  if (!MENU_RELFIN_ABAS_OK) { try { await garantirAbasRelFin(env); MENU_RELFIN_ABAS_OK = true; } catch (e) { console.warn("[sgo] abas do relatório financeiro:", e && e.message); } }
   const perm = await carregarPermissoesUsuario(env, u);
-  /* Relatório financeiro de OS (menu "at-relfin"): só admin ou quem tem "Vê análise financeira da OS" */
-  if (u.ver_fin_os || ehAdmin(u)) {
-    if (perm.ids.indexOf("at-relfin") < 0) { perm.ids.push("at-relfin"); perm.nivel["at-relfin"] = "usar"; }
+  /* Relatório financeiro (menu "at-relfin"): aparece para quem tem pelo menos uma das abas dele */
+  const abasFin = RELFIN_ABAS.map((a) => a[0]).filter((x) => perm.ids.indexOf(x) >= 0);
+  if (abasFin.length) {
+    if (perm.ids.indexOf("at-relfin") < 0) { perm.ids.push("at-relfin"); perm.nivel["at-relfin"] = abasFin.some((x) => perm.nivel[x] === "usar") ? "usar" : "ver"; }
   } else if (perm.ids.indexOf("at-relfin") >= 0) {
     perm.ids = perm.ids.filter((x) => x !== "at-relfin"); delete perm.nivel["at-relfin"];
   }
@@ -905,6 +907,49 @@ async function garantirMenuRelFin(env) {
   if (!base) return;
   await env.DB.prepare("UPDATE menu_itens SET ordem = ordem + 1 WHERE ordem > ?").bind(Number(base.ordem || 0)).run();
   await env.DB.prepare("INSERT INTO menu_itens (id, grupo, titulo, ordem, pai, destino, url, ativo) VALUES (?,?,?,?,?,?,?,1)").bind("at-relfin", base.grupo, "Relatório financeiro", Number(base.ordem || 0) + 1, base.pai || null, "novo", "/assistencia/relatorio-financeiro").run();
+}
+/* ===== Abas do Relatório financeiro como permissões próprias (subitens do menu, como no Estoque) =====
+ * Antes o Relatório financeiro inteiro seguia o "Vê análise financeira das OS" do usuário. Agora cada aba tem
+ * a sua permissão em Usuários. Na primeira vez: quem tinha o "Vê análise financeira das OS" ganha as três abas,
+ * e quem tem o Quadro de OS e ainda não tinha "OS finalizadas" ganha essa tela (antes ela vinha junto sozinha). */
+var RELFIN_ABAS = [
+  ["at-relfin-os", "Análise das OS", "analise"],
+  ["at-relfin-omie", "OS enviadas para a Omie", "omie"],
+  ["at-relfin-prev", "Manutenção preventiva", "prev"],
+];
+var MENU_RELFIN_ABAS_OK = false;
+async function garantirAbasRelFin(env) {
+  const ja = await env.DB.prepare("SELECT id FROM menu_itens WHERE id = ?").bind(RELFIN_ABAS[0][0]).first();
+  if (ja) return;
+  await garantirMenuFinalizadas(env);
+  await garantirMenuRelFin(env);
+  const pai = await env.DB.prepare("SELECT grupo, ordem FROM menu_itens WHERE id = ?").bind("at-relfin").first();
+  if (!pai) return;
+  await ordenarAssistencia(env);
+  const p2 = await env.DB.prepare("SELECT grupo, ordem FROM menu_itens WHERE id = ?").bind("at-relfin").first();
+  for (let i = 0; i < RELFIN_ABAS.length; i++) {
+    const [id, titulo, aba] = RELFIN_ABAS[i];
+    await env.DB.prepare("INSERT INTO menu_itens (id, grupo, titulo, ordem, pai, destino, url, ativo) VALUES (?,?,?,?,?,?,?,1)")
+      .bind(id, p2.grupo, titulo, Number(p2.ordem || 0) * 10 + i + 1, "at-relfin", "novo", "/assistencia/relatorio-financeiro?aba=" + aba).run();
+    await env.DB.prepare(`INSERT INTO usuario_permissoes (usuario_id, item_id, nivel)
+      SELECT u.id, ?, 'usar' FROM usuarios u WHERE u.ver_fin_os = 1
+        AND NOT EXISTS (SELECT 1 FROM usuario_permissoes x WHERE x.usuario_id = u.id AND x.item_id = ?)`).bind(id, id).run();
+  }
+  await env.DB.prepare(`INSERT INTO usuario_permissoes (usuario_id, item_id, nivel)
+    SELECT p.usuario_id, 'at-fin', COALESCE(p.nivel, 'usar') FROM usuario_permissoes p WHERE p.item_id = 'at-os'
+      AND NOT EXISTS (SELECT 1 FROM usuario_permissoes x WHERE x.usuario_id = p.usuario_id AND x.item_id = 'at-fin')`).run();
+}
+/* Deixa a Assistência Técnica numa ordem só (no menu e em Usuários), sem itens empatados na mesma posição. */
+async function ordenarAssistencia(env) {
+  const ordem = ["at-os", "at-fin", "at-agenda", "at-check", "at-equipes", "at-prev", "at-rel", "at-relfin"];
+  const { results } = await env.DB.prepare("SELECT id, ordem, pai FROM menu_itens").all();
+  const base = results.find((r) => r.id === "at-os");
+  if (!base) return;
+  const b = Number(base.ordem || 0), ult = b + ordem.length - 1;
+  const outros = results.filter((r) => !r.pai && ordem.indexOf(r.id) < 0 && Number(r.ordem) > b);
+  const prox = outros.reduce((m, r) => Math.min(m, Number(r.ordem)), Infinity);
+  if (prox <= ult) await env.DB.prepare("UPDATE menu_itens SET ordem = ordem + ? WHERE ordem >= ? AND id NOT IN ('" + ordem.join("','") + "')").bind(ult + 1 - prox, prox).run();
+  for (let i = 0; i < ordem.length; i++) await env.DB.prepare("UPDATE menu_itens SET ordem = ? WHERE id = ?").bind(b + i, ordem[i]).run();
 }
 async function garantirMenuHistorico(env) {
   if (MENU_HIST_OK) return;
@@ -6719,8 +6764,9 @@ async function finCalcular(env, rows) {
  * GET /api/financeiro-os?de=AAAA-MM-DD&ate=AAAA-MM-DD → todas as OS finalizadas no período (pela data de finalização) */
 async function finOsRota(request, env, url, u) {
   if (request.method !== "GET") return json({ erro: "Método não permitido" }, 405);
-  if (!verFinOs(u)) return json({ erro: "Sem permissão para ver a análise financeira das OS. Peça ao administrador para marcar \"Vê análise financeira das OS\" no seu usuário (Quadro de OS)." }, 403);
   const id = String(url.searchParams.get("id") || "");
+  const abaFin = ehAdmin(u) || (u.permissoes || []).indexOf("at-relfin-os") >= 0;
+  if (id ? !(verFinOs(u) || abaFin) : !abaFin) return json({ erro: id ? "Sem permissão para ver o lucro da OS. Peça ao administrador para marcar \"Vê o lucro da OS\" no seu usuário (Quadro de OS)." : "Sem permissão para a aba \"Análise das OS\" do Relatório financeiro. Peça ao administrador para liberar em Usuários." }, 403);
   if (id) {
     const r = await env.DB.prepare("SELECT id, num, stage, dados FROM ordens_servico WHERE id = ?").bind(id).first();
     if (!r) return json({ erro: "OS não encontrada." }, 404);
@@ -7181,7 +7227,6 @@ async function menu(env, permitidos) {
   if (!MENU_FIN_OK) { try { await garantirMenuFinalizadas(env); MENU_FIN_OK = true; } catch (e) { /* tenta de novo na próxima carga */ } }
   if (!MENU_HIST_OK) { try { await garantirMenuHistorico(env); } catch (e) { /* tenta de novo na próxima carga */ } }
   if (!MENU_RELFIN_OK) { try { await garantirMenuRelFin(env); MENU_RELFIN_OK = true; } catch (e) { /* tenta de novo na próxima carga */ } }
-  if (permitidos.has("at-os") && !permitidos.has("at-fin")) permitidos.add("at-fin");
   const { results } = await env.DB.prepare(
     `SELECT id, grupo, titulo, ordem, destino, url, pai
        FROM menu_itens

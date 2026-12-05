@@ -140,6 +140,7 @@ export function SgoShell({ children }: { children: ReactNode }) {
   // location muda na hora; resolvedLocation só depois do loader — o destaque do
   // menu usa a rota “pedida” para acompanhar o clique, sem depender do conteúdo.
   const caminho = useRouterState({ select: (s) => s.location.pathname });
+  const buscaAtual = useRouterState({ select: (s) => s.location.searchStr });
   const navegando = useRouterState({ select: (s) => s.isLoading || s.status === "pending" });
   const [eu, setEu] = useState<SgoEu | null>(null);
   const [menu, setMenu] = useState<EntradaMenu[] | null>(null);
@@ -318,7 +319,9 @@ export function SgoShell({ children }: { children: ReactNode }) {
     e.preventDefault();
     e.stopPropagation();
     const alvo = caminhoDoHref(href);
-    if (alvo === caminho && !navegando) return;
+    const q = href.indexOf("?") >= 0 ? "?" + href.split("?")[1] : "";
+    // mesma tela: só ignora se o ?parâmetro também for o mesmo (abas do Relatório financeiro mudam só o ?aba=)
+    if (alvo === caminho && (!q || q === buscaAtual) && !navegando) return;
     void router.navigate({ href });
     window.scrollTo(0, 0);
   };
@@ -428,7 +431,11 @@ export function SgoShell({ children }: { children: ReactNode }) {
   function linkItem(e: ItemMenu, nivel: 1 | 2 | 3): ReactNode {
     const href = hrefDoItem(e);
     const path = caminhoDoHref(href);
-    const on = path === caminho || (ROTA_DO_ITEM_BASE[e.id] ? caminho.startsWith(path + "/") : false);
+    // item com ?parâmetros (ex.: abas do Relatório financeiro): só acende se a URL atual tiver os mesmos valores
+    const qs = href.indexOf("?") >= 0 ? new URLSearchParams(href.split("?")[1]) : null;
+    const atual = new URLSearchParams(buscaAtual || "");
+    const mesmaBusca = !qs || [...qs.entries()].every(([k, v]) => atual.get(k) === v);
+    const on = (path === caminho && mesmaBusca) || (ROTA_DO_ITEM_BASE[e.id] ? caminho.startsWith(path + "/") : false);
     const cls =
       "side-i" +
       (nivel === 2 ? " side-sub" : nivel === 3 ? " side-sub2" : "") +

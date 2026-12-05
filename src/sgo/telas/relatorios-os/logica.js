@@ -133,17 +133,27 @@ var F = { de: "", ate: "", d: null, chave: "", carregando: false, erro: "", aber
 /* ===== Relatório financeiro › sub-abas: "Análise das OS" (custo × cobrado), "OS enviadas para a Omie" (pago × líquido)
    e "Manutenção preventiva" (valor da preventiva × custo do técnico) ===== */
 var FSUB = "analise";
+/* abas que o usuário pode ver (Usuários › Relatório financeiro › Análise das OS / OS enviadas para a Omie / Manutenção preventiva) */
+var FABAS = [["analise", "at-relfin-os", "Análise das OS"], ["omie", "at-relfin-omie", "OS enviadas para a Omie"], ["prev", "at-relfin-prev", "Manutenção preventiva"]];
+var FPODE = { analise: true, omie: true, prev: true };
 var OM = { d: null, carregando: false, erro: "", rodando: false, sit: "" };
 function subAbas() {
-  return '<div class="abas fin-sub" role="tablist">' +
-    '<button type="button" role="tab" data-fsub="analise" class="' + (FSUB === "analise" ? "on" : "") + '" aria-selected="' + (FSUB === "analise") + '">Análise das OS</button>' +
-    '<button type="button" role="tab" data-fsub="omie" class="' + (FSUB === "omie" ? "on" : "") + '" aria-selected="' + (FSUB === "omie") + '">OS enviadas para a Omie</button>' +
-    '<button type="button" role="tab" data-fsub="prev" class="' + (FSUB === "prev" ? "on" : "") + '" aria-selected="' + (FSUB === "prev") + '">Manutenção preventiva</button></div>';
+  return '<div class="abas fin-sub" role="tablist">' + FABAS.filter(function (a) { return FPODE[a[0]]; }).map(function (a) {
+    return '<button type="button" role="tab" data-fsub="' + a[0] + '" class="' + (FSUB === a[0] ? "on" : "") + '" aria-selected="' + (FSUB === a[0]) + '">' + a[2] + "</button>";
+  }).join("") + "</div>";
 }
 $("#corpo").addEventListener("click", function (e) {
   var b = e.target && e.target.closest ? e.target.closest("[data-fsub]") : null;
   if (!b || b.dataset.fsub === FSUB) return;
   FSUB = b.dataset.fsub; desenhar();
+  // atualiza o endereço (?aba=) para o menu lateral acender a aba certa; a tela não é recarregada
+  try { parent.postMessage({ sgo: "ir", url: "/assistencia/relatorio-financeiro?aba=" + FSUB }, parent.location.origin); } catch (er) {}
+});
+/* aba escolhida pelo menu lateral (mesma tela, só muda o ?aba=) */
+window.addEventListener("sgo:relfin-aba", function (e) {
+  var x = e && e.detail;
+  if (!x || x === FSUB || !FPODE[x]) return;
+  FSUB = x; desenhar();
 });
 var SIT_OM = { paga: ["Paga", "ok"], parcial: ["Paga em parte", "info"], a_vencer: ["A vencer", "info"], aguardando: ["Aguardando faturar", "pend"], vencida: ["Vencida", "ruim"], nao_encontrado: ["Não encontrado na Omie", "ruim"], cancelado: ["Cancelado na Omie", "ruim"], erro: ["Não deu para conferir", "pend"] };
 function omCarregar() {
@@ -465,8 +475,13 @@ if (MODO_FIN) {
   $("#corpo").innerHTML = '<p class="mut">Carregando…</p>';
   var p0 = periodo(); F.de = p0.de; F.ate = p0.ate;
   api("/api/eu").then(function (e) {
-    if (e && (e.admin || e.ver_fin_os)) desenhar();
-    else $("#corpo").innerHTML = '<div class="alerta">O relatório financeiro é só para administradores ou para quem tem a permissão de ver a análise financeira das OS.</div>';
+    var perms = (e && e.permissoes) || [];
+    FABAS.forEach(function (a) { FPODE[a[0]] = !!(e && (e.admin || perms.indexOf(a[1]) >= 0)); });
+    var livres = FABAS.filter(function (a) { return FPODE[a[0]]; }).map(function (a) { return a[0]; });
+    var pedida = ""; try { pedida = new URLSearchParams(location.search).get("aba") || ""; } catch (er) {}
+    if (!livres.length) { $("#corpo").innerHTML = '<div class="alerta">Você não tem acesso a nenhuma aba do Relatório financeiro. Peça ao administrador para liberar em Usuários.</div>'; return; }
+    FSUB = livres.indexOf(pedida) >= 0 ? pedida : livres[0];
+    desenhar();
   }).catch(function () { $("#corpo").innerHTML = '<div class="alerta">Não foi possível conferir o seu acesso. Atualize a página.</div>'; });
 }
 $("#m-ant").onclick = function () { S.mes--; if (S.mes < 0) { S.mes = 11; S.ano--; } carregar(); };

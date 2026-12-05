@@ -91,3 +91,10 @@ html.sgo-imprimindo-tela .band,html.sgo-imprimindo-tela .side,html.sgo-imprimind
 html.sgo-imprimindo-tela .page{padding:0!important}
 html.sgo-imprimindo-tela .body,html.sgo-imprimindo-tela .content{display:block!important}
 }
+/* menu lateral: grupo aberto num tom um pouco mais claro, com linha-guia nos subitens, para se ver o que está dentro de cada grupo */
+body:not(.menu-mini) .side .grp.open{background:#1F1F1F;border-radius:12px;padding-bottom:6px;margin:2px 0}
+body:not(.menu-mini) .side .grp.open>.side-i{background:#2A2A2A}
+body:not(.menu-mini) .side .grp.open>.subs{margin:4px 0 0 22px;padding-left:6px;border-left:2px solid #3A3A3A}
+body:not(.menu-mini) .side .grp.open .side-sub{padding-left:12px}
+body:not(.menu-mini) .side .grp.open .side-sub2{padding-left:28px}
+body:not(.menu-mini) .side .grp.open .side-i:not(.side-on):hover{background:#303030}
