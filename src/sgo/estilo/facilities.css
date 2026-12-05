@@ -1,0 +1,59 @@
+/* Facilities: só aparência, no padrão visual das telas SGO (Relatórios de OS, Usuários, Postos).
+   Tudo preso em .fac-tela para não vazar para outras rotas. */
+
+/* Cabeçalho: sai a caixa preta duplicada; fica o subtítulo e o seletor de mês em pílula. */
+.fac-tela .fac-topo{background:transparent;color:#141414;padding:0;border-radius:0}
+.fac-tela .fac-topo>div>p{color:#5a5a5a;font:500 14px Inter,sans-serif}
+
+.fac-tela .fac-mes{display:inline-flex;align-items:center;background:#141414;border-radius:12px;padding:4px;border:0;gap:0}
+.fac-tela .fac-mes button{border:0;background:none;color:#FFD200;width:38px;height:38px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;padding:0}
+.fac-tela .fac-mes button:hover{background:#ffffff1a}
+.fac-tela .fac-mes button:focus-visible{outline:2px solid #FFD200;outline-offset:-2px}
+.fac-tela .fac-mes-txt{min-width:190px;text-align:center;line-height:1.1}
+.fac-tela .fac-mes-txt p:first-child{font:700 10px Inter,sans-serif;letter-spacing:.6px;text-transform:uppercase;color:#FFD200}
+.fac-tela .fac-mes-txt p:last-child{font:800 17px system-ui,sans-serif;text-transform:uppercase;letter-spacing:.3px;color:#fff}
+
+/* Abas sublinhadas com destaque amarelo. */
+.fac-tela .fac-abas{display:flex;gap:4px;border-bottom:2px solid #E6E6E0}
+.fac-tela .fac-aba{display:inline-flex;flex-shrink:0;align-items:center;gap:6px;border:0;background:none;padding:10px 14px;font:700 14px Inter,sans-serif;color:#5a5a5a;border-bottom:3px solid transparent;margin-bottom:-2px;border-radius:0;cursor:pointer}
+.fac-tela .fac-aba:hover{color:#141414}
+.fac-tela .fac-aba.on{color:#141414;border-bottom-color:#FFD200}
+.fac-tela .fac-aba:focus-visible{outline:2px solid #141414;outline-offset:-2px}
+
+/* KPIs: cards brancos raio 14; o primeiro escuro com número amarelo. */
+.fac-tela .fac-kpi{background:#fff;border:0;border-radius:14px;box-shadow:0 0 0 1px #0000000f;padding:14px 16px}
+.fac-tela .fac-kpi p:first-child{font:500 12.5px Inter,sans-serif;color:#3d3d3d}
+.fac-tela .fac-kpi>p:last-child{font:800 30px Barlow Semi Condensed,sans-serif;line-height:1.05;color:#141414;font-variant-numeric:tabular-nums}
+.fac-tela .fac-kpi span{color:#141414}
+.fac-tela .fac-kpi:first-child{background:#141414;border-left:5px solid #FFD200;box-shadow:none}
+.fac-tela .fac-kpi:first-child p:first-child{color:#ddd}
+.fac-tela .fac-kpi:first-child>p:last-child{color:#FFD200}
+.fac-tela .fac-kpi:first-child span{color:#FFD200}
+
+/* Blocos/cartões. */
+.fac-tela .rounded-xl.border-outline-variant.bg-surface-container-lowest{border:0;border-radius:14px;box-shadow:0 0 0 1px #0000000f;background:#fff}
+
+/* Títulos de seção em Barlow caixa alta. */
+.fac-tela h3.text-title-md,.fac-tela h3.text-title-lg{font:800 19px Barlow Semi Condensed,sans-serif;text-transform:uppercase;letter-spacing:.2px;color:#141414}
+
+/* Tabelas: cabeçalho preto com texto amarelo 11px; linha com hover claro. */
+.fac-tela thead.bg-primary{background:#141414}
+.fac-tela thead.bg-primary th{font:700 11px Inter,sans-serif;letter-spacing:.4px;text-transform:uppercase;color:#FFD200}
+.fac-tela tbody tr:hover td{background:#fffbea}
+.fac-tela tbody td{font-size:13.5px}
+
+/* Campos. */
+.fac-tela input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]),
+.fac-tela select,.fac-tela textarea{border-color:#BDBDB5;border-radius:8px;font-family:Inter,system-ui,sans-serif}
+.fac-tela input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]):focus,
+.fac-tela select:focus,.fac-tela textarea:focus{outline:2px solid #141414;outline-offset:1px}
+.fac-tela input[type=checkbox],.fac-tela input[type=radio]{accent-color:#141414}
+
+/* Botões amarelos e escuros no formato btn-adv / btn-dark. */
+.fac-tela button.bg-secondary-container,.fac-tela a.bg-secondary-container{font:600 13px Inter,sans-serif;min-height:40px;border-radius:8px;background:#FFD200;color:#141414}
+.fac-tela button.bg-secondary-container:hover:not(:disabled){background:#f2c500}
+.fac-tela button.rounded-full.bg-secondary-container{border-radius:999px}
+.fac-tela button.bg-primary.text-on-primary{font:600 13px Inter,sans-serif;min-height:40px;border-radius:8px;background:#141414}
+.fac-tela button.bg-primary.text-on-primary:hover:not(:disabled){background:#000}
+
+@media (max-width:700px){.fac-tela .fac-mes-txt{min-width:140px}.fac-tela .fac-mes-txt p:last-child{font-size:15px}}

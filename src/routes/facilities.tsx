@@ -22,6 +22,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { APP_NAME } from "@/lib/brand";
+import estiloFac from "@/sgo/estilo/facilities.css?url";
 import {
   createFacilitiesCollaboratorFn,
   createFacilitiesPostFn,
@@ -129,6 +130,7 @@ export const Route = createFileRoute("/facilities")({
     }),
   head: () => ({
     meta: [{ title: `Facilities — ${APP_NAME}` }],
+    links: [{ rel: "stylesheet", href: estiloFac }],
   }),
   component: FacilitiesPage,
 });
@@ -1959,30 +1961,29 @@ function FacilitiesPage() {
 
   return (
     <AppShell mobileTitle="Facilities">
-      <main className="relative flex-1 p-margin-mobile pb-24 md:p-margin-desktop md:pb-margin-desktop">
+      <main className="fac-tela relative flex-1 p-margin-mobile pb-24 md:p-margin-desktop md:pb-margin-desktop">
         <div className="w-full space-y-lg">
           <PageTitle
+            className="fac-topo"
             title="Facilities"
             subtitle="Substituições, permutas e horas a pagar por posto."
           >
-            <div className="flex items-center justify-between gap-sm rounded-lg border border-white/25 bg-white/5 p-sm">
+            <div className="fac-mes">
               <button
                 type="button"
-                className="rounded-lg p-sm text-on-primary hover:bg-white/10"
                 onClick={() => setMonth(shiftMonth(search.month, -1))}
                 aria-label="Mês anterior"
               >
                 <Icon name="chevron_left" className="text-[22px]" />
               </button>
-              <div className="min-w-[9.5rem] text-center">
-                <p className="text-label-md text-white/70">Competência</p>
-                <p className="text-title-md font-semibold text-on-primary">
+              <div className="fac-mes-txt">
+                <p>Competência</p>
+                <p>
                   {monthLabel(search.month)}
                 </p>
               </div>
               <button
                 type="button"
-                className="rounded-lg p-sm text-on-primary hover:bg-white/10"
                 onClick={() => setMonth(shiftMonth(search.month, 1))}
                 aria-label="Próximo mês"
               >
@@ -1992,7 +1993,7 @@ function FacilitiesPage() {
           </PageTitle>
 
           <div className="sticky top-0 z-20 -mx-margin-mobile border-b border-outline-variant/70 bg-background/95 px-margin-mobile py-sm backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:px-0 md:py-0 md:backdrop-blur-none">
-            <div className="flex gap-sm overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] md:flex-wrap md:overflow-visible [&::-webkit-scrollbar]:hidden">
+            <div className="fac-abas flex gap-sm overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] md:flex-wrap md:overflow-visible [&::-webkit-scrollbar]:hidden">
               {TABS.map((tab) => {
                 const active = search.tab === tab.id;
                 return (
@@ -2000,12 +2001,7 @@ function FacilitiesPage() {
                     key={tab.id}
                     type="button"
                     onClick={() => setTab(tab.id)}
-                    className={cn(
-                      "inline-flex shrink-0 items-center gap-xs rounded-lg px-md py-sm text-label-md font-semibold transition-colors",
-                      active
-                        ? "bg-secondary-container text-primary"
-                        : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container",
-                    )}
+                    className={cn("fac-aba", active && "on")}
                   >
                     <Icon name={tab.icon} className="text-[18px]" />
                     {tab.label}
@@ -2075,7 +2071,7 @@ function FacilitiesPage() {
                 ].map((card) => (
                   <div
                     key={card.label}
-                    className="rounded-xl border border-outline-variant bg-surface-container-lowest p-sm sm:p-md"
+                    className="fac-kpi"
                   >
                     <div className="flex items-start justify-between gap-xs">
                       <p className="text-label-md leading-snug text-on-surface-variant">{card.label}</p>
