@@ -89,3 +89,16 @@ td.cli{min-width:170px}
 .fin-cfg input[readonly]{background:#F6F6F2}
 .fin-cfg small{color:var(--mut)}
 .fin-cfg .fin-cfg-n{flex:1 0 100%}
+.fin-tps-topo{display:flex;align-items:center;gap:12px;margin-bottom:8px;font-size:12.5px;color:var(--mut)}
+.fin-tps-topo .lnk{border:0;background:none;padding:0;font:600 12.5px Inter,sans-serif;text-decoration:underline;color:var(--ink);cursor:pointer}
+.fin-tps{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-bottom:14px}
+.fin-tp{background:#fff;border:0;border-radius:12px;box-shadow:0 0 0 1px #0000000f;padding:10px 12px;border-top:4px solid var(--c);display:flex;flex-direction:column;gap:6px;cursor:pointer;text-align:left;font:inherit;color:inherit;opacity:.45;filter:grayscale(1);transition:opacity .12s,box-shadow .12s}
+.fin-tp:hover{opacity:.75}
+.fin-tp.on{opacity:1;filter:none;box-shadow:0 0 0 2px var(--ink)}
+.fin-tp.on:hover{box-shadow:0 0 0 2px var(--ink),0 8px 22px #0000001a}
+.fin-tp:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.fin-tp .n{display:flex;align-items:baseline;gap:6px;min-width:0}
+.fin-tp .n b{font:800 24px system-ui,sans-serif;line-height:1}
+.fin-tp .n span{font-weight:700;text-transform:uppercase;font-size:10.5px;letter-spacing:.3px;color:var(--c);line-height:1.2}
+.fin-tp .l{display:flex;justify-content:space-between;gap:6px;font-size:11.5px;color:#3d3d3d}
+.fin-tp .l b{font-weight:700;white-space:nowrap}

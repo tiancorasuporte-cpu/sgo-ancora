@@ -70,3 +70,16 @@
   .tela-os .pv-tr{grid-template-columns:1fr 1fr;row-gap:4px}
   .tela-os .pv-dl{grid-template-columns:1fr}
 }
+.tela-os .pv-prev{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.tela-os .pv-prev-in{display:inline-flex;align-items:center;gap:6px;font:600 13px Inter,sans-serif}
+.tela-os .pv-prev-in .field{width:120px;text-align:right}
+.tela-os .pv-fin .pv-tr{grid-template-columns:minmax(200px,2fr) minmax(150px,1.4fr) minmax(120px,1fr) 50px 70px minmax(110px,1fr) minmax(110px,1fr)}
+.tela-os .pv-fin-l{all:unset;box-sizing:border-box;cursor:pointer;width:100%}
+.tela-os .pv-fin .pv-fin-l{display:grid}
+.tela-os .pv-fin-l:hover,.tela-os .pv-fin-on{background:#FFFBE6}
+.tela-os .pv-fin-l:focus-visible{outline:2px solid #141414;outline-offset:-2px}
+.tela-os .pv-fin-det{background:#FFFBE6;padding:6px 12px 10px 24px;font:400 13px/1.6 Inter,sans-serif;border-top:1px dashed #E6E6E0}
+.tela-os .pv-fin-tot{background:#141414;color:#FFD200;font-weight:800}
+.tela-os .pv-neg{color:#B3261E}
+.tela-os .pv-kpi-dark .pv-neg{color:#FF8A80}
+.tela-os .pv-aviso{background:#FFF4E6;border:1px solid #F2C9A0;color:#7A4A00;border-radius:10px;padding:10px 12px;font:600 13px Inter,sans-serif}

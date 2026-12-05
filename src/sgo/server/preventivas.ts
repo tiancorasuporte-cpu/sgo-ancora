@@ -159,6 +159,9 @@ export async function garantirPreventivas(sql: Sql) {
     )
   `);
   await sql.unsafe("create index if not exists preventiva_os_os_idx on sgo.preventiva_os (os_id)");
+  // Parte do contrato Omie que é preventiva: 'total' (valor inteiro), 'valor' (R$ por mês) ou 'pct' (% da mensalidade).
+  await sql.unsafe("alter table sgo.preventivas add column if not exists prev_modo text");
+  await sql.unsafe("alter table sgo.preventivas add column if not exists prev_valor numeric");
   // Menu: Assistência Técnica › Manutenção preventiva. Quem já usa o Quadro de OS ganha o acesso.
   await sql.unsafe(`
     with novo as (
@@ -175,7 +178,7 @@ export async function garantirPreventivas(sql: Sql) {
 
 const COLS = `p.id, p.cliente, p.parceiro_id, p.documento, p.cidade, p.endereco, p.omie_contrato_id, p.freq, p.semana,
   to_char(p.inicio, 'YYYY-MM-DD') inicio, p.sistemas, p.pecas, p.equipe, p.tempo_min, p.obs, p.ativo,
-  to_char(p.fim, 'YYYY-MM-DD') fim, to_char(p.criado_em at time zone 'America/Sao_Paulo', 'YYYY-MM-DD') criado_dia,
+  to_char(p.fim, 'YYYY-MM-DD') fim, p.prev_modo, p.prev_valor, to_char(p.criado_em at time zone 'America/Sao_Paulo', 'YYYY-MM-DD') criado_dia,
   c.numero omie_numero, c.cliente_nome omie_cliente, c.valor_mensal omie_valor, c.situacao omie_situacao, c.omie_app_name omie_empresa`;
 
 async function temContratosOmie(sql: Sql) {
@@ -195,6 +198,15 @@ async function lerContratos(sql: Sql, so?: { id?: number | undefined; ativos?: b
 
 function regraDe(r: Row): Regra {
   return { freq: String(r["freq"]) as Freq, semana: r["semana"] == null ? null : Number(r["semana"]), inicio: String(r["inicio"] || ""), fim: (r["fim"] as string) || null };
+}
+
+/** Quanto da mensalidade do contrato Omie é preventiva (o resto é outro serviço: monitoramento, locação…). */
+function valorPreventiva(r: Row) {
+  const modo = (["valor", "pct"].includes(String(r["prev_modo"])) ? String(r["prev_modo"]) : "total") as "total" | "valor" | "pct";
+  const n = r["prev_valor"] == null ? null : Number(r["prev_valor"]);
+  const total = r["omie_valor"] == null ? null : Number(r["omie_valor"]);
+  const valorPrev = modo === "valor" ? n : modo === "pct" ? (total == null || n == null ? null : Math.round(total * n) / 100) : total;
+  return { prevModo: modo, prevValor: modo === "total" ? null : n, valorPrev };
 }
 
 function contratoJson(r: Row, hoje: string) {
@@ -219,6 +231,7 @@ function contratoJson(r: Row, hoje: string) {
     tempoMin: r["tempo_min"] == null ? null : Number(r["tempo_min"]),
     obs: (r["obs"] as string) || "",
     ativo: !!r["ativo"],
+    ...valorPreventiva(r),
     omie: r["omie_contrato_id"] == null
       ? null
       : {
@@ -267,7 +280,7 @@ async function abrirOsPreventiva(sql: Sql, c: ContratoPrev, o: Ocorrencia, por: 
       stage: 3, agenda: "Preventiva · semana " + faixa(o.de, o.ate), tecnico: null, pending: null, itens: [],
       preventiva: {
         id: c.id, freq: c.freq, freqNome: c.freqNome, alvo: o, pecas: c.pecas, sistemas: sist, equipe: c.equipe || null,
-        tempoMin: c.tempoMin, omie: c.omie ? { id: c.omie.id, numero: c.omie.numero, valor: c.omie.valor, empresa: c.omie.empresa } : null,
+        tempoMin: c.tempoMin, omie: c.omie ? { id: c.omie.id, numero: c.omie.numero, valor: c.omie.valor, empresa: c.omie.empresa, valorPrev: c.valorPrev } : null,
       },
       hist: [{ quando: rotuloAgora(), quem: por, acao: "OS de manutenção preventiva aberta automaticamente · " + o.rot + " · direto para agendamento" }],
     };
@@ -393,8 +406,17 @@ function validar(b: Row) {
   const tempo = b["tempoMin"] == null || b["tempoMin"] === "" ? null : Math.max(0, Math.min(24 * 60, Math.round(Number(b["tempoMin"]) || 0))) || null;
   const omie = b["omieContratoId"] == null || b["omieContratoId"] === "" ? null : Number(b["omieContratoId"]) || null;
   const parceiro = b["parceiroId"] == null || b["parceiroId"] === "" ? null : Number(b["parceiroId"]) || null;
+  let prevModo = omie && ["valor", "pct"].includes(String(b["prevModo"])) ? String(b["prevModo"]) : "total";
+  let prevValor: number | null = null;
+  if (prevModo !== "total") {
+    const x = Number(String(b["prevValor"] ?? "").replace(",", "."));
+    if (!(x >= 0) || String(b["prevValor"] ?? "").trim() === "") throw new Error(prevModo === "pct" ? "Informe a porcentagem da preventiva." : "Informe o valor da preventiva.");
+    if (prevModo === "pct" && x > 100) throw new Error("Informe uma porcentagem de 0 a 100.");
+    prevValor = Math.round(x * 100) / 100;
+  }
+  if (!omie) prevModo = "total";
   return {
-    cliente, freq, inicio, semana, pecas, fim, tempo, omie, parceiro,
+    cliente, freq, inicio, semana, pecas, fim, tempo, omie, parceiro, prevModo, prevValor,
     documento: texto(b["documento"], 20), cidade: texto(b["cidade"], 80), endereco: texto(b["endereco"], 240),
     sistemas: texto(b["sistemas"], 200), equipe: texto(b["equipe"], 120), obs: texto(b["obs"], 1000),
     ativo: b["ativo"] === undefined ? true : !!b["ativo"],
@@ -417,6 +439,71 @@ function minutosOs(d: Row) {
   const l = ((d["visitas"] as Row[]) || []).slice();
   if (d["ci"]) l.push({ ci: d["ci"], co: d["co"] || null });
   return Math.round(l.reduce((s, v) => { const fim = Number(v["co"] || v["fim"] || 0), ci = Number(v["ci"] || 0); return s + (fim > ci ? (fim - ci) / 6e4 : 0); }, 0));
+}
+
+/** Custo por hora do técnico e do auxiliar (Cadastros › Mão de obra › Custo por hora). */
+async function custoHora(sql: Sql) {
+  try {
+    const [r] = await sql`select valor from sgo.crm_config where chave = 'mo_custo_hora'`;
+    const x = r ? (JSON.parse(String(r["valor"] || "{}")) as Row) : {};
+    const n = (v: unknown) => (Number(v) > 0 ? Number(v) : null);
+    return { tec: n(x["tec"]), aux: n(x["aux"]) };
+  } catch {
+    return { tec: null as number | null, aux: null as number | null };
+  }
+}
+
+async function relatorioFinanceiro(sql: Sql, de: string, ate: string, hoje: string) {
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  const ch = await custoHora(sql);
+  // contratos que valiam no mês (ativos, ou encerrados depois do começo do mês)
+  const contratos = (await lerContratos(sql))
+    .map((r) => contratoJson(r, hoje))
+    .filter((c) => c.inicio <= ate && (c.ativo || (c.fim && c.fim >= de)));
+  // OS de preventiva finalizadas no mês
+  const rows = await sql`
+    select id, num, dados from sgo.ordens_servico
+    where stage >= 7 and dados::jsonb->>'tipo' = 'prev' and dados::jsonb->>'finDate' between ${de} and ${ate}`;
+  const porId = new Map(contratos.map((c) => [c.id, c]));
+  const porNome = new Map(contratos.map((c) => [norm(c.cliente), c]));
+  const os: { contratoId: number | null; id: string; num: string; cliente: string; fim: string; minutos: number; pessoas: string[]; auxiliar: string; custoTec: number; custoAux: number; custo: number }[] = [];
+  for (const r of rows) {
+    let d: Row;
+    try { d = JSON.parse(String(r["dados"] || "{}")) as Row; } catch { continue; }
+    if (d["tipo"] !== "prev") continue;
+    const fim = String(d["finDate"] || "");
+    if (!(fim >= de && fim <= ate)) continue;
+    const f = (d["fech"] as Row) || null;
+    const pv = (d["preventiva"] as Row) || null;
+    const cob = (f?.["cobertura"] as Row) || null;
+    const idC = Number(pv?.["id"] || cob?.["preventivaId"] || 0);
+    const c = (idC && porId.get(idC)) || porNome.get(norm(String(d["cliente"] || ""))) || null;
+    const minutos = minutosOs(d);
+    const pessoas = Array.isArray(f?.["pessoas"]) && (f!["pessoas"] as unknown[]).length ? (f!["pessoas"] as string[]) : d["tecnico"] ? [String(d["tecnico"])] : [];
+    const auxiliar = String(f?.["auxiliar"] || d["auxiliar"] || "");
+    const h = minutos / 60, nTec = Math.max(1, pessoas.length);
+    const custoTec = ch.tec != null ? h * ch.tec * nTec : 0, custoAux = auxiliar && ch.aux != null ? h * ch.aux : 0;
+    os.push({ contratoId: c ? c.id : null, id: String(r["id"]), num: String(r["num"] || ""), cliente: String(d["cliente"] || ""), fim, minutos, pessoas, auxiliar, custoTec: r2(custoTec), custoAux: r2(custoAux), custo: r2(custoTec + custoAux) });
+  }
+  os.sort((a, b) => a.fim.localeCompare(b.fim) || a.num.localeCompare(b.num));
+  const linhas = contratos.map((c) => {
+    const l = os.filter((o) => o.contratoId === c.id);
+    const minutos = l.reduce((s, o) => s + o.minutos, 0), custo = r2(l.reduce((s, o) => s + o.custo, 0));
+    const receita = c.valorPrev ?? 0;
+    return {
+      contratoId: c.id, cliente: c.cliente, cidade: c.cidade, ativo: c.ativo, freqNome: c.freqNome,
+      omie: c.omie ? { numero: c.omie.numero, valor: c.omie.valor } : null,
+      prevModo: c.prevModo, prevValor: c.prevValor, valorPrev: c.valorPrev,
+      os: l, minutos, custo, resultado: r2(receita - custo),
+    };
+  }).sort((a, b) => a.cliente.localeCompare(b.cliente, "pt-BR"));
+  const semContrato = os.filter((o) => o.contratoId == null);
+  const avisos: string[] = [];
+  if (ch.tec == null) avisos.push("Sem o custo por hora do técnico (Cadastros › Mão de obra): o custo ficou zerado.");
+  else if (os.some((o) => o.auxiliar) && ch.aux == null) avisos.push("Sem o custo por hora do auxiliar (Cadastros › Mão de obra): o auxiliar não entrou no custo.");
+  const semValor = linhas.filter((l) => l.valorPrev == null).length;
+  if (semValor) avisos.push(semValor + (semValor === 1 ? " contrato sem" : " contratos sem") + " valor de preventiva (sem contrato Omie vinculado ou contrato sem valor).");
+  return { de, ate, custoHora: ch, linhas, semContrato, avisos };
 }
 
 export async function atenderPreventivas(request: Request): Promise<Response | null> {
@@ -456,9 +543,18 @@ export async function atenderPreventivas(request: Request): Promise<Response | n
         contratos: lista.map((c) => ({ ...c, ultima: ultPor.get(c.id) || null })),
         freqs: Object.entries(FREQS).map(([id, f]) => ({ id, nome: f.nome, mensal: f.meses > 0 })),
         pecas: Object.entries(PECAS).map(([id, nome]) => ({ id, nome })),
-        usar, hoje,
+        usar, admin, hoje,
         agenda: ag ? { quando: ag["quando"] || null, ok: ag["ultimo_ok"], erro: ag["ultimo_erro"] || null } : null,
       });
+    }
+
+    // Relatório financeiro (só administrador): valor da preventiva × custo do técnico nas OS de preventiva finalizadas no mês.
+    if (request.method === "GET" && rota === "/financeiro") {
+      if (!admin) return json({ erro: "Só o administrador vê o relatório financeiro das preventivas." }, 403);
+      const m = /^(\d{4})-(\d{2})$/.exec(url.searchParams.get("mes") || hoje.slice(0, 7));
+      if (!m) return json({ erro: "Mês inválido." }, 400);
+      const de = m[1] + "-" + m[2] + "-01", ate = m[1] + "-" + m[2] + "-" + p2(ultimoDia(Number(m[1]), Number(m[2]) - 1));
+      return json(await relatorioFinanceiro(sql, de, ate, hoje));
     }
 
     if (request.method === "GET" && rota === "/mes") {
@@ -541,13 +637,13 @@ export async function atenderPreventivas(request: Request): Promise<Response | n
           update sgo.preventivas set cliente = ${v.cliente}, parceiro_id = ${v.parceiro}, documento = ${v.documento}, cidade = ${v.cidade},
             endereco = ${v.endereco}, omie_contrato_id = ${v.omie}, freq = ${v.freq}, semana = ${v.semana}, inicio = ${v.inicio},
             sistemas = ${v.sistemas}, pecas = ${v.pecas}, equipe = ${v.equipe}, tempo_min = ${v.tempo}, obs = ${v.obs},
-            ativo = ${v.ativo}, fim = ${v.fim}, atualizado_por = ${quem}, atualizado_em = now()
+            ativo = ${v.ativo}, fim = ${v.fim}, prev_modo = ${v.prevModo}, prev_valor = ${v.prevValor}, atualizado_por = ${quem}, atualizado_em = now()
           where id = ${id} returning id`;
         if (!r.length) return json({ erro: "Contrato não encontrado." }, 404);
       } else {
         const [r] = await sql`
-          insert into sgo.preventivas (cliente, parceiro_id, documento, cidade, endereco, omie_contrato_id, freq, semana, inicio, sistemas, pecas, equipe, tempo_min, obs, ativo, fim, criado_por, atualizado_por)
-          values (${v.cliente}, ${v.parceiro}, ${v.documento}, ${v.cidade}, ${v.endereco}, ${v.omie}, ${v.freq}, ${v.semana}, ${v.inicio}, ${v.sistemas}, ${v.pecas}, ${v.equipe}, ${v.tempo}, ${v.obs}, ${v.ativo}, ${v.fim}, ${quem}, ${quem})
+          insert into sgo.preventivas (cliente, parceiro_id, documento, cidade, endereco, omie_contrato_id, freq, semana, inicio, sistemas, pecas, equipe, tempo_min, obs, ativo, fim, prev_modo, prev_valor, criado_por, atualizado_por)
+          values (${v.cliente}, ${v.parceiro}, ${v.documento}, ${v.cidade}, ${v.endereco}, ${v.omie}, ${v.freq}, ${v.semana}, ${v.inicio}, ${v.sistemas}, ${v.pecas}, ${v.equipe}, ${v.tempo}, ${v.obs}, ${v.ativo}, ${v.fim}, ${v.prevModo}, ${v.prevValor}, ${quem}, ${quem})
           returning id`;
         id = Number(r?.["id"]);
       }

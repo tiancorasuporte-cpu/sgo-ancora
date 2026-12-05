@@ -125,8 +125,9 @@ function csv() {
 }
 /* ===== Relatório financeiro: lucro líquido de cada OS finalizada no período (só "Vê análise financeira das OS") =====
    Cobrado do cliente (produtos e mão de obra) × custo real (última compra; tempo no cliente × custo/hora), menos impostos e comissão. */
-var F = { de: "", ate: "", d: null, chave: "", carregando: false, erro: "", aberta: {} };
-function finFiltradas() { var f = S.f; return F.d.os.filter(function (o) { return (!f.tipo || o.tipo === f.tipo) && (!f.equipe || o.equipe === f.equipe) && (!f.tec || o.pessoas.indexOf(f.tec) >= 0) && (!f.aux || o.auxiliar === f.aux); }); }
+var F = { de: "", ate: "", d: null, chave: "", carregando: false, erro: "", aberta: {}, off: {} };
+function finFiltradas() { return finBase().filter(function (o) { return !F.off[o.tipo]; }); }
+function finBase() { var f = S.f; return F.d.os.filter(function (o) { return (!f.tipo || o.tipo === f.tipo) && (!f.equipe || o.equipe === f.equipe) && (!f.tec || o.pessoas.indexOf(f.tec) >= 0) && (!f.aux || o.auxiliar === f.aux); }); }
 function finSoma(l, fn) { return l.reduce(function (s, o) { return s + (fn(o) || 0); }, 0); }
 function pctTxt(v) { return v == null ? "—" : String(v).replace(".", ",") + "%"; }
 function finDesenhar() {
@@ -143,6 +144,8 @@ function finDesenhar() {
         .then(function () { F.chave = ""; finDesenhar(); })
         .catch(function (e) { alert(e.message); cs.disabled = false; cs.textContent = "Salvar padrão"; });
     };
+    $$("[data-ft]").forEach(function (b) { b.onclick = function () { var k = b.dataset.ft; if (F.off[k]) delete F.off[k]; else F.off[k] = true; finDesenhar(); }; });
+    var ft = $("#fin-tp-todos"); if (ft) ft.onclick = function () { F.off = {}; finDesenhar(); };
     $$("[data-fo]").forEach(function (tr) { tr.onclick = function () { F.aberta[tr.dataset.fo] = !F.aberta[tr.dataset.fo]; finDesenhar(); }; tr.onkeydown = function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tr.onclick(); } }; });
   }
   if (F.chave !== ch) {
@@ -164,12 +167,17 @@ function finDesenhar() {
     '<label>Comissão do vendedor <span><input class="sel" id="fin-co" inputmode="decimal" value="' + pctIn(cfg.comissao) + '"' + ro + '>%</span></label>' +
     (F.d.podeAlterar ? '<button type="button" class="btn" id="fin-cfg-ok">Salvar padrão</button>' : '<small>Só o administrador altera.</small>') +
     '<small class="fin-cfg-n">O mesmo padrão da análise financeira do orçamento (lá continua igual). Comissão: a da venda no CRM; OS com orçamento e sem venda no CRM usa este %.</small></div>';
-  var h = barra + cfgBox + '<div class="kpis fin-kpis"><div class="kpi"><span>Cobrado dos clientes</span><b>' + brl(rec) + "</b><small>produtos " + brl(finSoma(l, function (o) { return o.produtos.venda; })) + " · mão de obra " + brl(finSoma(l, function (o) { return o.maoObra.venda; })) + "</small></div>" +
+  var base = finBase(), nOff = ORDEM.filter(function (k) { return F.off[k]; }).length;
+  var cards = '<div class="fin-tps-topo"><span>Clique nos tipos para acender ou apagar no relatório.</span>' + (nOff ? '<button type="button" class="lnk" id="fin-tp-todos">Acender todos</button>' : "") + '</div><div class="fin-tps">' + ORDEM.map(function (k) {
+    var ls = base.filter(function (o) { return o.tipo === k; }), on = !F.off[k];
+    return '<button type="button" class="fin-tp' + (on ? " on" : "") + '" style="--c:' + TIPOS[k].c + '" data-ft="' + k + '" aria-pressed="' + on + '" title="' + (on ? "Clique para tirar do relatório" : "Clique para mostrar no relatório") + '"><div class="n"><b>' + ls.length + "</b><span>" + TIPOS[k].nome + '</span></div><div class="l"><span>' + horas(soma(ls, "minutos")) + " no cliente</span><b>" + brl(finSoma(ls, function (o) { return o.liquido; })) + "</b></div></button>";
+  }).join("") + "</div>";
+  var h = barra + cfgBox + cards + '<div class="kpis fin-kpis"><div class="kpi"><span>Cobrado dos clientes</span><b>' + brl(rec) + "</b><small>produtos " + brl(finSoma(l, function (o) { return o.produtos.venda; })) + " · mão de obra " + brl(finSoma(l, function (o) { return o.maoObra.venda; })) + "</small></div>" +
     '<div class="kpi"><span>Custo real</span><b>' + brl(cus) + "</b><small>produtos " + brl(finSoma(l, function (o) { return o.produtos.custo; })) + " · mão de obra " + brl(finSoma(l, function (o) { return o.maoObra.custo; })) + "</small></div>" +
     '<div class="kpi"><span>Impostos + comissão</span><b>' + brl(imp + com) + "</b><small>impostos " + brl(imp) + " · comissão " + brl(com) + "</small></div>" +
     '<div class="kpi dark"><span>Lucro líquido · ' + l.length + " OS</span><b" + (liq < 0 ? ' style="color:#FF8A80"' : "") + ">" + brl(liq) + "</b><small>margem " + (rec ? pctTxt(Math.round(liq / rec * 1000) / 10) : "—") + "</small></div></div>";
   if (nAv) h += '<div class="alerta">⚠ ' + nAv + (nAv === 1 ? " OS tem" : " OS têm") + " aviso no cálculo (produto sem custo, OS sem fechamento ou sem custo/hora). Clique na OS para ver.</div>";
-  if (!l.length) { $("#corpo").innerHTML = h + '<div class="vazio">Nenhuma OS finalizada neste período' + (S.f.tipo || S.f.equipe || S.f.tec || S.f.aux ? " com esses filtros" : "") + ".</div>"; ligar(); return; }
+  if (!l.length) { $("#corpo").innerHTML = h + '<div class="vazio">Nenhuma OS finalizada neste período' + (S.f.tipo || S.f.equipe || S.f.tec || S.f.aux ? " com esses filtros" : "") + (nOff && base.length ? " nos tipos acesos" : "") + ".</div>"; ligar(); return; }
   h += '<div class="box"><table class="fin-tab"><thead><tr><th>OS</th><th>Tipo</th><th>Cliente</th><th class="r">Tempo</th><th class="r">Venda<br>produtos</th><th class="r">Custo<br>produtos</th><th class="r">Venda<br>mão de obra</th><th class="r">Custo<br>mão de obra</th><th class="r">Impostos</th><th class="r">Comissão</th><th class="r">Lucro<br>líquido</th><th class="r">Margem</th></tr></thead><tbody>' +
     l.map(function (o) {
       var t = TIPOS[o.tipo] || TIPOS.pedido, ab = !!F.aberta[o.id], mo = o.maoObra;
@@ -207,7 +215,8 @@ function finExcel(bt) {
     var faixa = function (n, t, cor, ct, tam, neg, alt) { ws.mergeCells("A" + n + ":P" + n); var c = ws.getCell("A" + n); c.value = t; fundo(c, cor); c.font = { size: tam, bold: !!neg, color: { argb: ct } }; c.alignment = { vertical: "middle", indent: 1 }; ws.getRow(n).height = alt; };
     var dbr4 = function (iso) { return iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(0, 4) : ""; };
     faixa(1, "RELATÓRIO FINANCEIRO DE OS · " + dbr4(F.d.de) + " a " + dbr4(F.d.ate), PRETO, AMA, 16, true, 30);
-    var filtro = [S.f.tipo ? (TIPOS[S.f.tipo] || {}).nome : "", S.f.equipe, S.f.tec, S.f.aux].filter(Boolean).join(" · ");
+    var fora = ORDEM.filter(function (k) { return F.off[k]; }).map(function (k) { return TIPOS[k].nome; });
+    var filtro = [S.f.tipo ? (TIPOS[S.f.tipo] || {}).nome : "", S.f.equipe, S.f.tec, S.f.aux, fora.length ? "sem " + fora.join(", ") : ""].filter(Boolean).join(" · ");
     faixa(2, "Lucro líquido de cada OS finalizada (cobrado × custo real)" + (filtro ? " · filtro: " + filtro : "") + " · gerado em " + new Date().toLocaleString("pt-BR"), PRETO, BR, 10, false, 18);
     ws.mergeCells("A3:P3"); fundo(ws.getCell("A3"), AMA); ws.getRow(3).height = 4;
     [["Imposto sobre produtos", (cfg.imp_produto || 0) / 100], ["Imposto sobre serviços", (cfg.imp_servico || 0) / 100]].forEach(function (x, k) {

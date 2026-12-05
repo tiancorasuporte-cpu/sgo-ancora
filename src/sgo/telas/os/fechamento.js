@@ -204,7 +204,7 @@ if (typeof window !== "undefined") {
       }
       if (st.cob) {
         var cc = st.cob.c;
-        h += '<div class="fx-s fx-prev"><div class="fx-h"><i>✓</i>Contrato de manutenção preventiva</div><div class="fx-dica">' + esc(cc.cliente || card.cliente || "") + (cc.freqNome ? " · " + esc(cc.freqNome) : "") + (cc.omie ? " · contrato Omie " + esc(cc.omie.numero || "") + (cc.omie.valor != null ? " (" + brl(cc.omie.valor) + "/mês)" : "") : "") + " · " + esc(PEC[cc.pecas] || "") + "</div>";
+        h += '<div class="fx-s fx-prev"><div class="fx-h"><i>✓</i>Contrato de manutenção preventiva</div><div class="fx-dica">' + esc(cc.cliente || card.cliente || "") + (cc.freqNome ? " · " + esc(cc.freqNome) : "") + (cc.omie ? " · contrato Omie " + esc(cc.omie.numero || "") + (cc.omie.valor != null ? " (" + brl(cc.omie.valor) + "/mês)" : "") + (cc.valorPrev != null && cc.valorPrev !== cc.omie.valor ? " · preventiva " + brl(cc.valorPrev) + "/mês" : "") : "") + " · " + esc(PEC[cc.pecas] || "") + "</div>";
         if (!ehPrev) h += '<div class="fx-dica"><b>Esta OS não é a preventiva do calendário.</b> Marque abaixo só se o contrato cobrir este atendimento.</div>';
         h += '<label class="fx-man"><input type="checkbox" id="fx-cmo"' + (cobMO ? " checked" : "") + ">Mão de obra coberta pelo contrato (não cobrar)</label>";
         if (mat.length) h += '<label class="fx-man"><input type="checkbox" id="fx-cmat"' + (st.cob.mat ? " checked" : "") + ">Material coberto pelo contrato (não cobrar)</label>";
@@ -328,7 +328,7 @@ if (typeof window !== "undefined") {
         var c0 = st.cob.c;
         fe.cobertura = {
           tipo: "preventiva", preventivaId: c0.id || null, cliente: c0.cliente || card.cliente || "",
-          contratoOmie: c0.omie ? { id: c0.omie.id, numero: c0.omie.numero || "", valor: c0.omie.valor == null ? null : c0.omie.valor } : null,
+          contratoOmie: c0.omie ? { id: c0.omie.id, numero: c0.omie.numero || "", valor: c0.omie.valor == null ? null : c0.omie.valor, valorPrev: c0.valorPrev == null ? null : c0.valorPrev } : null,
           mo: cobMO, mat: cobMat, valorMORef: cobMO ? fin : 0,
           valorMatRef: cobMat ? Math.round(fe.mat.reduce(function (t, m) { return t + m.qtd * (m.precoRef || 0); }, 0) * 100) / 100 : 0
         };

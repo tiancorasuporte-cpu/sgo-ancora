@@ -30,6 +30,9 @@ type Contrato = {
   obs: string;
   ativo: boolean;
   omie: Omie | null;
+  prevModo: "total" | "valor" | "pct";
+  prevValor: number | null;
+  valorPrev: number | null;
   proxima: Ocorrencia | null;
   ultima: { de: string; rot: string; num: string; stage: number | null } | null;
 };
@@ -51,6 +54,13 @@ type ItemMes = {
   valorRef: number;
   valorCobrado: number;
 };
+type FinOs = { id: string; num: string; cliente: string; fim: string; minutos: number; pessoas: string[]; auxiliar: string; custoTec: number; custoAux: number; custo: number };
+type FinLinha = {
+  contratoId: number; cliente: string; cidade: string; ativo: boolean; freqNome: string;
+  omie: { numero: string; valor: number | null } | null; prevModo: string; prevValor: number | null; valorPrev: number | null;
+  os: FinOs[]; minutos: number; custo: number; resultado: number;
+};
+type Fin = { custoHora: { tec: number | null; aux: number | null }; linhas: FinLinha[]; semContrato: FinOs[]; avisos: string[] };
 type Falta = { contratoId: number; cliente: string; cidade: string; de: string; ate: string; rot: string };
 type Parceiro = { id: number; razao: string; fantasia: string | null; documento: string | null; cidade: string | null; uf: string | null; endereco: string | null; bairro: string | null };
 
@@ -84,13 +94,27 @@ type Form = {
   obs: string;
   ativo: boolean;
   fim: string;
+  prevModo: "total" | "valor" | "pct";
+  prevValor: string;
 };
+
+/** "1.200,50" → 1200.5; "45.5" → 45.5; vazio → NaN */
+const numBr = (t: string) => { const v = t.trim(); return v ? Number(v.includes(",") ? v.replace(/\./g, "").replace(",", ".") : v) : NaN; };
+
+/** Parte da mensalidade Omie que é preventiva, conforme o que foi digitado no formulário. */
+function prevCalc(f: Form): number | null {
+  const total = f.omie?.valor ?? null;
+  const n = numBr(f.prevValor);
+  if (f.prevModo === "total") return total;
+  if (!f.prevValor.trim() || !(n >= 0)) return null;
+  return f.prevModo === "valor" ? n : total == null ? null : Math.round(total * n) / 100;
+}
 
 function formVazio(hoje: string): Form {
   return {
     id: null, cliente: "", parceiroId: null, documento: "", cidade: "", endereco: "", omie: null,
     freq: "mensal", semana: "1", inicio: hoje.slice(0, 7) + "-01", sistemas: [], pecas: "avaliar", equipe: "",
-    tempoH: "", tempoM: "", obs: "", ativo: true, fim: "",
+    tempoH: "", tempoM: "", obs: "", ativo: true, fim: "", prevModo: "total", prevValor: "",
   };
 }
 function formDe(c: Contrato): Form {
@@ -100,6 +124,7 @@ function formDe(c: Contrato): Form {
     sistemas: c.sistemas ? c.sistemas.split(",").map((s) => s.trim()).filter(Boolean) : [],
     pecas: c.pecas, equipe: c.equipe, tempoH: c.tempoMin ? String(Math.floor(c.tempoMin / 60)) : "",
     tempoM: c.tempoMin ? String(c.tempoMin % 60) : "", obs: c.obs, ativo: c.ativo, fim: c.fim || "",
+    prevModo: c.prevModo || "total", prevValor: c.prevValor == null ? "" : String(c.prevValor).replace(".", ","),
   };
 }
 
@@ -113,7 +138,11 @@ function abrirQuadroPreventivas() {
 }
 
 export function Preventiva() {
-  const [aba, setAba] = useState<"mes" | "contratos">("mes");
+  const [aba, setAba] = useState<"mes" | "contratos" | "fin">("mes");
+  const [admin, setAdmin] = useState(false);
+  const [fin, setFin] = useState<Fin | null>(null);
+  const [finErro, setFinErro] = useState("");
+  const [finAberto, setFinAberto] = useState<Record<number, boolean>>({});
   const [contratos, setContratos] = useState<Contrato[]>([]);
   const [freqs, setFreqs] = useState<Opcao[]>([]);
   const [pecas, setPecas] = useState<Opcao[]>([]);
@@ -143,6 +172,7 @@ export function Preventiva() {
     setFreqs(r.freqs as Opcao[]);
     setPecas(r.pecas as Opcao[]);
     setUsar(!!r.usar);
+    setAdmin(!!r.admin);
     if (r.hoje) setHoje(String(r.hoje));
     setAgenda((r.agenda as typeof agenda) || null);
   }
@@ -167,12 +197,29 @@ export function Preventiva() {
       .catch(() => undefined);
   }, []);
 
+  async function carregarFin(m = mes) {
+    setFin(null);
+    setFinErro("");
+    const r = await apiDc("GET", "/api/preventivas/financeiro?mes=" + m);
+    if (r.__status !== 200) {
+      setFinErro(String(r.erro || "Não foi possível abrir o relatório financeiro."));
+      return;
+    }
+    setFin({ custoHora: r.custoHora as Fin["custoHora"], linhas: r.linhas as FinLinha[], semContrato: r.semContrato as FinOs[], avisos: r.avisos as string[] });
+  }
+
   function trocarMes(passo: number) {
     const [a, m] = mes.split("-").map(Number);
     const d = new Date(a!, m! - 1 + passo, 1);
     const novo = d.getFullYear() + "-" + p2(d.getMonth() + 1);
     setMes(novo);
     void carregarMes(novo);
+    if (aba === "fin") void carregarFin(novo).catch((e: Error) => setFinErro(e.message));
+  }
+
+  function abrirFin() {
+    setAba("fin");
+    void carregarFin().catch((e: Error) => setFinErro(e.message));
   }
 
   async function gerarMes() {
@@ -246,12 +293,113 @@ export function Preventiva() {
         <button type="button" role="tab" aria-selected={aba === "contratos"} className={"seg-btn" + (aba === "contratos" ? " seg-on" : "")} onClick={() => setAba("contratos")}>
           Contratos ({contratos.filter((c) => c.ativo).length})
         </button>
+        {admin ? (
+          <button type="button" role="tab" aria-selected={aba === "fin"} className={"seg-btn" + (aba === "fin" ? " seg-on" : "")} onClick={abrirFin}>
+            Relatório financeiro
+          </button>
+        ) : null}
       </div>
 
       {erro ? <div className="os-erro" role="alert">{erro}</div> : null}
       {aviso ? <div className="pv-ok" role="status">{aviso}</div> : null}
 
-      {aba === "mes" ? (
+      {aba === "fin" ? (
+        <>
+          <div className="pv-barra">
+            <div className="pv-mes" role="group" aria-label="Mês">
+              <button type="button" aria-label="Mês anterior" onClick={() => trocarMes(-1)}>‹</button>
+              <b>{mesTxt}</b>
+              <button type="button" aria-label="Próximo mês" onClick={() => trocarMes(1)}>›</button>
+            </div>
+            <span className="os-mute">
+              Só o valor da preventiva de cada contrato (não a mensalidade inteira) × custo do técnico nas OS de preventiva finalizadas no mês.
+            </span>
+          </div>
+          {finErro ? <div className="os-erro" role="alert">{finErro}</div> : null}
+          {!fin && !finErro ? <p className="os-mute">Calculando…</p> : null}
+          {fin ? (() => {
+            const rec = fin.linhas.reduce((t, l) => t + (l.valorPrev || 0), 0);
+            const todas = fin.linhas.flatMap((l) => l.os).concat(fin.semContrato);
+            const min = todas.reduce((t, o) => t + o.minutos, 0);
+            const cus = todas.reduce((t, o) => t + o.custo, 0);
+            const res = rec - cus;
+            const ch = fin.custoHora;
+            return (
+              <>
+                <div className="pv-kpis">
+                  <div className="pv-kpi"><span>Preventivas no mês</span><b>{brl(rec)}</b><small>{fin.linhas.length} {fin.linhas.length === 1 ? "contrato" : "contratos"} · só o valor da preventiva</small></div>
+                  <div className="pv-kpi"><span>Horas no cliente</span><b>{horas(min)}</b><small>{todas.length} {todas.length === 1 ? "OS finalizada" : "OS finalizadas"}</small></div>
+                  <div className="pv-kpi"><span>Custo do técnico</span><b>{brl(cus)}</b><small>técnico {ch.tec == null ? "sem custo" : brl(ch.tec) + "/h"} · auxiliar {ch.aux == null ? "sem custo" : brl(ch.aux) + "/h"}</small></div>
+                  <div className="pv-kpi pv-kpi-dark"><span>Resultado</span><b className={res < 0 ? "pv-neg" : ""}>{brl(res)}</b><small>{rec ? "margem " + (Math.round((res / rec) * 1000) / 10).toLocaleString("pt-BR") + "%" : "preventiva − custo do técnico"}</small></div>
+                </div>
+                {fin.avisos.length ? <div className="pv-aviso" role="status">⚠ {fin.avisos.join(" · ")}</div> : null}
+                <section className="ck-card">
+                  <h2>Contratos em {mesTxt.toLowerCase()}</h2>
+                  {!fin.linhas.length ? <p className="os-mute">Nenhum contrato de preventiva valendo neste mês.</p> : (
+                    <div className="pv-tabela pv-fin" role="table" aria-label="Relatório financeiro das preventivas">
+                      <div className="pv-tr pv-th" role="row">
+                        <span role="columnheader">Cliente</span>
+                        <span role="columnheader">Contrato Omie</span>
+                        <span role="columnheader" className="r">Valor preventiva</span>
+                        <span role="columnheader" className="r">OS</span>
+                        <span role="columnheader" className="r">Horas</span>
+                        <span role="columnheader" className="r">Custo técnico</span>
+                        <span role="columnheader" className="r">Resultado</span>
+                      </div>
+                      {fin.linhas.map((l) => {
+                        const ab = !!finAberto[l.contratoId];
+                        return (
+                          <div key={l.contratoId} role="rowgroup">
+                            <button type="button" className={"pv-tr pv-fin-l" + (ab ? " pv-fin-on" : "")} role="row" aria-expanded={ab} onClick={() => setFinAberto({ ...finAberto, [l.contratoId]: !ab })}>
+                              <span role="cell"><b>{l.cliente}</b>{l.cidade ? <span className="os-mute"> · {l.cidade}</span> : null}{!l.ativo ? <span className="os-mute"> · encerrado</span> : null}</span>
+                              <span role="cell">{l.omie ? l.omie.numero + (l.omie.valor != null ? " · " + brl(l.omie.valor) : "") : <span className="pv-falta">não vinculado</span>}</span>
+                              <span role="cell" className="r">{l.valorPrev == null ? "—" : brl(l.valorPrev)}{l.prevModo === "pct" && l.prevValor != null ? <small className="os-mute"> ({String(l.prevValor).replace(".", ",")}%)</small> : null}</span>
+                              <span role="cell" className="r">{l.os.length}</span>
+                              <span role="cell" className="r">{l.minutos ? horas(l.minutos) : "—"}</span>
+                              <span role="cell" className="r">{brl(l.custo)}</span>
+                              <span role="cell" className={"r" + (l.resultado < 0 ? " pv-neg" : "")}><b>{brl(l.resultado)}</b></span>
+                            </button>
+                            {ab ? (
+                              <div className="pv-fin-det">
+                                {l.os.length ? l.os.map((o) => (
+                                  <div key={o.id}>
+                                    <b>OS {o.num}</b> · finalizada {dm(o.fim)} · {horas(o.minutos)} · {o.pessoas.join(", ") || "sem técnico"}{o.auxiliar ? " + " + o.auxiliar : ""} · custo {brl(o.custoTec)}{o.custoAux ? " + auxiliar " + brl(o.custoAux) : ""} = <b>{brl(o.custo)}</b>
+                                  </div>
+                                )) : <div className="os-mute">Nenhuma OS de preventiva finalizada neste mês.</div>}
+                              </div>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                      <div className="pv-tr pv-fin-tot" role="row">
+                        <span role="cell">Total · {fin.linhas.length} {fin.linhas.length === 1 ? "contrato" : "contratos"}</span>
+                        <span role="cell" />
+                        <span role="cell" className="r">{brl(rec)}</span>
+                        <span role="cell" className="r">{todas.length - fin.semContrato.length}</span>
+                        <span role="cell" className="r">{horas(min - fin.semContrato.reduce((t, o) => t + o.minutos, 0))}</span>
+                        <span role="cell" className="r">{brl(cus - fin.semContrato.reduce((t, o) => t + o.custo, 0))}</span>
+                        <span role="cell" className="r">{brl(rec - (cus - fin.semContrato.reduce((t, o) => t + o.custo, 0)))}</span>
+                      </div>
+                    </div>
+                  )}
+                  <p className="os-mute">Clique no cliente para ver as OS. Custo do técnico = tempo no cliente × custo por hora do técnico (× técnicos marcados no fechamento) + auxiliar, de Cadastros › Mão de obra.</p>
+                </section>
+                {fin.semContrato.length ? (
+                  <section className="ck-card">
+                    <h2>OS de preventiva sem contrato encontrado</h2>
+                    <p className="os-mute">Finalizadas no mês como preventiva, mas sem contrato de preventiva deste cliente. O custo entra no total de cima.</p>
+                    <ul className="pv-ul">
+                      {fin.semContrato.map((o) => (
+                        <li key={o.id}><b>OS {o.num}</b> · {o.cliente} · {dm(o.fim)} · {horas(o.minutos)} · custo {brl(o.custo)}</li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : null}
+              </>
+            );
+          })() : null}
+        </>
+      ) : aba === "mes" ? (
         <>
           <div className="pv-barra">
             <div className="pv-mes" role="group" aria-label="Mês">
@@ -353,6 +501,7 @@ export function Preventiva() {
                   <div><dt>Última OS</dt><dd>{c.ultima ? (c.ultima.num ? "OS " + c.ultima.num + " · " : "") + dm(c.ultima.de) : "—"}</dd></div>
                   <div><dt>Peças</dt><dd>{c.pecasNome}</dd></div>
                   <div><dt>Contrato Omie</dt><dd>{c.omie ? c.omie.numero + (c.omie.valor != null ? " · " + brl(c.omie.valor) + "/mês" : "") : <span className="pv-falta">não vinculado</span>}</dd></div>
+                  {c.omie ? <div><dt>Valor da preventiva</dt><dd>{c.valorPrev != null ? brl(c.valorPrev) + "/mês" + (c.prevModo === "pct" ? " (" + String(c.prevValor ?? 0).replace(".", ",") + "%)" : c.prevModo === "total" ? " (valor inteiro)" : "") : "—"}</dd></div> : null}
                   <div><dt>Equipe preferida</dt><dd>{c.equipe || "—"}{c.tempoMin ? " · " + horas(c.tempoMin) + " previstas" : ""}</dd></div>
                 </dl>
                 {usar ? (
@@ -451,7 +600,8 @@ function FormContrato(props: {
         cliente: f.cliente.trim(), parceiroId: f.parceiroId, documento: f.documento, cidade: f.cidade, endereco: f.endereco,
         omieContratoId: f.omie ? f.omie.id : null, freq: f.freq, semana: mensal ? Number(f.semana) : null,
         inicio: mensal ? f.inicio.slice(0, 7) + "-01" : f.inicio, sistemas: f.sistemas.join(", "), pecas: f.pecas,
-        equipe: f.equipe, tempoMin: tempo || null, obs: f.obs, ativo: f.ativo, fim: f.ativo ? f.fim || null : f.fim || new Date().toISOString().slice(0, 10),
+        equipe: f.equipe, tempoMin: tempo || null, obs: f.obs, ativo: f.ativo,
+        prevModo: f.omie ? f.prevModo : "total", prevValor: f.omie && f.prevModo !== "total" ? (Number.isFinite(numBr(f.prevValor)) ? numBr(f.prevValor) : f.prevValor) : null, fim: f.ativo ? f.fim || null : f.fim || new Date().toISOString().slice(0, 10),
       };
       const r = await apiDc(f.id ? "PUT" : "POST", "/api/preventivas" + (f.id ? "/" + f.id : ""), corpo);
       if (r.__status !== 200) throw new Error(String(r.erro || "Não foi possível salvar."));
@@ -556,6 +706,36 @@ function FormContrato(props: {
               </>
             )}
           </div>
+
+          {f.omie ? (
+            <div className="pv-campo">
+              <span className="flabel" id="pv-pv-l">Quanto dessa mensalidade é preventiva?</span>
+              <div className="pv-prev">
+                <div className="pv-radios" role="radiogroup" aria-labelledby="pv-pv-l">
+                  {([["total", "Valor inteiro"], ["valor", "Valor em R$"], ["pct", "Porcentagem"]] as const).map(([id, nome]) => (
+                    <label key={id} className={"pv-radio" + (f.prevModo === id ? " pv-radio-on" : "")}>
+                      <input type="radio" name="pv-prevmodo" checked={f.prevModo === id} onChange={() => set({ prevModo: id })} />
+                      {nome}
+                    </label>
+                  ))}
+                </div>
+                {f.prevModo !== "total" ? (
+                  <span className="pv-prev-in">
+                    {f.prevModo === "valor" ? <span>R$</span> : null}
+                    <input className="field" inputMode="decimal" aria-label={f.prevModo === "pct" ? "Porcentagem da preventiva" : "Valor da preventiva por mês"} placeholder={f.prevModo === "pct" ? "0" : "0,00"} value={f.prevValor} onChange={(e) => set({ prevValor: e.target.value })} />
+                    {f.prevModo === "pct" ? <span>%</span> : <span>/mês</span>}
+                  </span>
+                ) : null}
+              </div>
+              <span className="os-mute">
+                {(() => {
+                  const v = prevCalc(f);
+                  if (v == null) return f.omie.valor == null ? "O contrato da Omie está sem valor." : "Informe " + (f.prevModo === "pct" ? "a porcentagem." : "o valor.");
+                  return "Preventiva: " + brl(v) + "/mês" + (f.omie.valor != null && f.prevModo !== "total" ? " de " + brl(f.omie.valor) + " do contrato · o resto (" + brl(Math.max(0, f.omie.valor - v)) + ") é outro serviço." : " (o contrato inteiro).");
+                })()}
+              </span>
+            </div>
+          ) : null}
 
           <div className="pv-grid2">
             <div className="pv-campo">
