@@ -111,12 +111,12 @@ function appDaEmpresa(empresa: string): OmieAppConfig | null {
   return apps.find((a) => a.name.toLowerCase().includes(alvo) || a.id.toLowerCase().includes(alvo)) ?? null;
 }
 
-async function titulosDe(app: OmieAppConfig, codigo: number): Promise<Titulo[]> {
+async function titulosDe(app: OmieAppConfig, codigo: number, campo: "nCodOS" | "nCodCtr" = "nCodOS"): Promise<Titulo[]> {
   const movs = await chamar(() => omiePaginate<{ nPagina?: number; nTotPaginas?: number; movimentos?: Row[] }>(
     app,
     "/financas/mf/",
     "ListarMovimentos",
-    (page) => ({ nPagina: page, nRegPorPagina: 200, cNatureza: "R", nCodOS: codigo }),
+    (page) => ({ nPagina: page, nRegPorPagina: 200, cNatureza: "R", [campo]: codigo }),
     (resp) => ({ page: resp.nPagina ?? 1, totalPages: resp.nTotPaginas ?? 1, items: resp.movimentos ?? [] }),
   ));
   const out: Titulo[] = [];
@@ -124,7 +124,7 @@ async function titulosDe(app: OmieAppConfig, codigo: number): Promise<Titulo[]> 
   for (const m of movs as Row[]) {
     const d = ((m["detalhes"] as Row) ?? {}) as Row;
     const rs = ((m["resumo"] as Row) ?? {}) as Row;
-    if (Number(d["nCodOS"]) !== codigo) continue;
+    if (Number(d[campo]) !== codigo) continue;
     if (String(d["cGrupo"] ?? "CONTA_A_RECEBER") !== "CONTA_A_RECEBER") continue;
     if (String(d["cOrigem"] ?? "").toUpperCase() === "BAXR") continue;
     const cod = Number(d["nCodTitulo"]) || 0;
@@ -363,9 +363,198 @@ async function atualizarUma(o: OsEnviada): Promise<Resumo> {
   return res;
 }
 
+/* ---------------- contratos de manutenção preventiva ----------------
+ * Na preventiva nada vai do SGO para a Omie: o contrato só é VINCULADO (sgo.preventivas.omie_contrato_id → public.omie_contratos)
+ * e aqui o SGO CONSULTA as mensalidades que a Omie gerou para ele (ListarMovimentos filtrado por nCodCtr).
+ * Grava todas as mensalidades em sgo.prev_omie_receb; a tela escolhe o mês (pelo vencimento). */
+
+export type MesPrev = {
+  mes: string; // AAAA-MM do vencimento
+  situacao: Situacao | "sem_titulo";
+  texto: string;
+  valor: number;
+  pago: number;
+  liquido: number;
+  aberto: number;
+  vencimento: string;
+  pagamento: string;
+  boleto: boolean;
+};
+export type ResumoPrev = {
+  contratoNumero: string;
+  empresa: string;
+  contratoSituacao: string; // situação do contrato na Omie (sincronizada)
+  encontrado: boolean;
+  titulos: Titulo[];
+  atrasadas: number;
+  atrasadoValor: number;
+  erro: string;
+  atualizadoEm: number;
+};
+
+let tabelaPrevOk = false;
+async function garantirTabelaPrev() {
+  if (tabelaPrevOk) return;
+  const sql = sgoSql();
+  await sql`
+    create table if not exists sgo.prev_omie_receb (
+      preventiva_id integer primary key,
+      dados jsonb not null,
+      atualizado_em bigint not null
+    )`;
+  tabelaPrevOk = true;
+}
+
+/** Situação de um mês do contrato, a partir das mensalidades com vencimento naquele mês. */
+export function mesDoContrato(r: ResumoPrev | null | undefined, mes: string): MesPrev {
+  const hoje = hojeSP();
+  const ts = (r?.titulos || []).filter((t) => t.vencimento.slice(0, 7) === mes);
+  const val = ts.filter((t) => !t.status.includes("CANCEL"));
+  const soma = (f: (t: Titulo) => number) => r2(val.reduce((x, t) => x + f(t), 0));
+  const abertos = val.filter((t) => t.status !== "RECEBIDO" && t.aberto > 0.004);
+  const venc = abertos.filter((t) => t.status === "ATRASADO" || (t.vencimento && t.vencimento < hoje));
+  const pagos = val.filter((t) => t.status === "RECEBIDO" || t.pago > 0.004);
+  let situacao: MesPrev["situacao"];
+  let texto: string;
+  if (!ts.length) {
+    situacao = "sem_titulo";
+    texto = "Ainda não faturado na Omie";
+  } else if (!val.length) {
+    situacao = "cancelado";
+    texto = "Cobrança cancelada na Omie";
+  } else if (venc.length) {
+    situacao = "vencida";
+    texto = "Vencida";
+  } else if (!abertos.length) {
+    situacao = "paga";
+    texto = "Paga";
+  } else if (pagos.length) {
+    situacao = "parcial";
+    texto = "Paga em parte";
+  } else {
+    situacao = "a_vencer";
+    texto = abertos.some((t) => t.boleto) ? "Boleto gerado · a vencer" : "Faturada · a vencer";
+  }
+  return {
+    mes,
+    situacao,
+    texto,
+    valor: soma((t) => t.valor),
+    pago: soma((t) => t.pago),
+    liquido: soma((t) => (t.pago > 0 ? t.liquido : 0)),
+    aberto: soma((t) => (t.status === "RECEBIDO" ? 0 : t.aberto)),
+    vencimento: val.map((t) => t.vencimento).sort()[0] || "",
+    pagamento: pagos.map((t) => t.pagamento).filter(Boolean).sort().pop() || "",
+    boleto: val.some((t) => t.boleto),
+  };
+}
+
+type PrevOmie = { id: number; codigo: number; numero: string; appId: string; appNome: string; situacao: string; existe: boolean };
+
+async function contratosPrev(ids?: number[]): Promise<PrevOmie[]> {
+  const sql = sgoSql();
+  const [ok] = await sql`select to_regclass('public.omie_contratos') is not null as ok`;
+  if (!ok || !ok["ok"]) return [];
+  const rows = await sql<{ id: number; codigo: string | null; numero: string | null; app_id: string | null; app_nome: string | null; situacao: string | null; cid: number | null }[]>`
+    select p.id, c.codigo_contrato::text codigo, c.numero, c.omie_app_id app_id, c.omie_app_name app_nome, c.situacao, c.id cid
+    from sgo.preventivas p left join public.omie_contratos c on c.id = p.omie_contrato_id
+    where p.omie_contrato_id is not null`;
+  return rows
+    .filter((r) => !ids || ids.includes(Number(r.id)))
+    .map((r) => ({
+      id: Number(r.id),
+      codigo: Number(r.codigo) || 0,
+      numero: txt(r.numero, 30),
+      appId: txt(r.app_id, 40),
+      appNome: txt(r.app_nome, 40),
+      situacao: txt(r.situacao, 10),
+      existe: r.cid != null,
+    }));
+}
+
+const SIT_CONTRATO: Record<string, string> = { "10": "Ativo", "20": "Suspenso", "30": "Cancelado", "40": "Encerrado", "50": "Encerrado" };
+
+async function atualizarUmContrato(c: PrevOmie) {
+  const agora = Date.now();
+  const res: ResumoPrev = {
+    contratoNumero: c.numero,
+    empresa: c.appNome,
+    contratoSituacao: SIT_CONTRATO[c.situacao] || c.situacao,
+    encontrado: c.existe && !!c.codigo,
+    titulos: [],
+    atrasadas: 0,
+    atrasadoValor: 0,
+    erro: "",
+    atualizadoEm: agora,
+  };
+  if (res.encontrado) {
+    const apps = listOmieApps();
+    const app = apps.find((a) => a.id === c.appId) || apps.find((a) => a.name.toLowerCase() === c.appNome.toLowerCase()) || null;
+    if (!app) res.erro = "Empresa " + (c.appNome || c.appId) + " não configurada na Omie.";
+    else {
+      try {
+        res.titulos = await titulosDe(app, c.codigo, "nCodCtr");
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "";
+        if (!/n[aã]o exist|nenhum registro|sem registro/i.test(msg)) res.erro = msg.slice(0, 200) || "Falha ao buscar as mensalidades.";
+      }
+    }
+  }
+  const hoje = hojeSP();
+  const atr = res.titulos.filter((t) => !t.status.includes("CANCEL") && t.status !== "RECEBIDO" && t.aberto > 0.004 && (t.status === "ATRASADO" || (t.vencimento && t.vencimento < hoje)));
+  res.atrasadas = atr.length;
+  res.atrasadoValor = r2(atr.reduce((x, t) => x + t.aberto, 0));
+  const sql = sgoSql();
+  await sql`
+    insert into sgo.prev_omie_receb (preventiva_id, dados, atualizado_em)
+    values (${c.id}, ${sql.json(res as never)}, ${agora})
+    on conflict (preventiva_id) do update set dados = excluded.dados, atualizado_em = excluded.atualizado_em`;
+}
+
+export async function atualizarContratosPrev(ids?: number[]) {
+  const st = estado();
+  if (st.rodandoPrev) return;
+  st.rodandoPrev = true;
+  try {
+    await garantirTabelaPrev();
+    for (const c of await contratosPrev(ids)) {
+      try {
+        await atualizarUmContrato(c);
+      } catch (e) {
+        console.warn("[sgo] situação Omie do contrato de preventiva", c.numero, e instanceof Error ? e.message : e);
+      }
+    }
+  } finally {
+    st.rodandoPrev = false;
+  }
+}
+
+/** Para a tela de preventivas e o relatório financeiro: { [preventivaId]: resumo + o mês pedido }. */
+export async function situacaoContratosPrev(mes: string) {
+  await garantirTabelaPrev();
+  const sql = sgoSql();
+  const rows = await sql<{ preventiva_id: number; dados: ResumoPrev; atualizado_em: number }[]>`select preventiva_id, dados, atualizado_em from sgo.prev_omie_receb`;
+  const itens: Record<string, { contratoNumero: string; empresa: string; contratoSituacao: string; encontrado: boolean; atrasadas: number; atrasadoValor: number; erro: string; atualizadoEm: number; mes: MesPrev }> = {};
+  for (const r of rows) {
+    const d = r.dados;
+    itens[String(r.preventiva_id)] = {
+      contratoNumero: d.contratoNumero,
+      empresa: d.empresa,
+      contratoSituacao: d.contratoSituacao,
+      encontrado: d.encontrado,
+      atrasadas: d.atrasadas,
+      atrasadoValor: d.atrasadoValor,
+      erro: d.erro,
+      atualizadoEm: d.atualizadoEm,
+      mes: mesDoContrato(d, mes),
+    };
+  }
+  return { itens, ultima: rows.reduce((m, r) => Math.max(m, Number(r.atualizado_em) || 0), 0), rodando: estado().rodandoPrev };
+}
+
 /* ---------------- atualização (botão e agenda diária) ---------------- */
 
-type Estado = { rodando: boolean; feitas: number; total: number; inicio: number; fim: number; erro: string; timer: ReturnType<typeof setInterval> | null };
+type Estado = { rodandoPrev?: boolean; rodando: boolean; feitas: number; total: number; inicio: number; fim: number; erro: string; timer: ReturnType<typeof setInterval> | null };
 const CHAVE = "__sgo_os_receber__";
 function estado(): Estado {
   const g = globalThis as Record<string, unknown>;
@@ -416,6 +605,7 @@ async function verificarAgenda() {
       returning chave`;
     if (!ok.length) return;
     await atualizarSituacoes();
+    await atualizarContratosPrev();
     const st = estado();
     await sql`update sgo.moni_agenda set ultimo_em = now(), ultimo_ok = ${!st.erro}, ultimo_erro = ${st.erro || null}, origem = 'automático', resumo = ${sql.json({ os: st.total } as never)} where chave = 'os-receber'`;
   } catch (e) {
@@ -451,6 +641,28 @@ export async function atenderOsReceber(request: Request): Promise<Response | nul
   const admin = ehAdminSgo(eu);
   const verOs = admin || eu.permissoes.includes("at-os");
   const verFin = admin || eu.permissoes.includes("at-relfin");
+  const verPrev = admin || eu.permissoes.includes("at-prev");
+
+  // contratos de manutenção preventiva (só consulta na Omie)
+  if (url.pathname.startsWith("/api/os/omie-situacao/preventivas")) {
+    if (!verPrev && !verFin) return json({ erro: "Sem permissão." }, 403);
+    if (url.pathname === "/api/os/omie-situacao/preventivas/atualizar" && request.method === "POST") {
+      if (!estado().rodandoPrev) void atualizarContratosPrev();
+      return json({ ok: true, rodando: true });
+    }
+    if (request.method !== "GET") return json({ erro: "Método não permitido" }, 405);
+    const mes = /^\d{4}-\d{2}$/.test(url.searchParams.get("mes") || "") ? String(url.searchParams.get("mes")) : hojeSP().slice(0, 7);
+    const r = await situacaoContratosPrev(mes);
+    // sem a permissão do relatório financeiro, a tela de preventivas recebe só a situação (sem valores)
+    if (!verFin) {
+      for (const k of Object.keys(r.itens)) {
+        const m = r.itens[k]!.mes;
+        r.itens[k]!.mes = { ...m, valor: 0, pago: 0, liquido: 0, aberto: 0 };
+        r.itens[k]!.atrasadoValor = 0;
+      }
+    }
+    return json({ ...r, mes, valores: verFin });
+  }
   if (!verOs && !verFin) return json({ erro: "Sem permissão." }, 403);
   await garantirTabela();
   const st = estado();

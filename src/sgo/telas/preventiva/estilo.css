@@ -25,6 +25,7 @@
 .tela-os .pv-tabela{display:flex;flex-direction:column;border:1px solid #E6E6E0;border-radius:10px;overflow:hidden}
 .tela-os .pv-tr{display:grid;grid-template-columns:minmax(150px,1.2fr) minmax(180px,2fr) 90px minmax(170px,1.4fr) minmax(110px,1fr) 70px;gap:10px;align-items:center;padding:9px 12px;border-top:1px solid #EEEEEA;font:500 13.5px Inter,sans-serif}
 .tela-os .pv-th{background:#141414;color:#FFD200;border-top:0;font:700 11px Inter,sans-serif;text-transform:uppercase;letter-spacing:.4px}
+.tela-os .pv-tab-omie .pv-tr{grid-template-columns:minmax(200px,2fr) minmax(150px,1.2fr) minmax(220px,2fr) 90px 90px}
 .tela-os .pv-tr .r{text-align:right;font-variant-numeric:tabular-nums}
 .tela-os .pv-chip-run{background:#141414;color:#FFD200}
 .tela-os .pv-busca{max-width:320px}

@@ -529,6 +529,15 @@ export async function atenderPreventivas(request: Request): Promise<Response | n
       const c = (id && lista.find((x) => x.id === id)) || (nome ? lista.find((x) => norm(x.cliente) === nome) : null) || null;
       return json({ contrato: c });
     }
+    // Relatório financeiro (Assistência › Relatório financeiro › Manutenção preventiva): admin ou quem tem o Relatório financeiro.
+    // Valor da preventiva × custo do técnico nas OS de preventiva finalizadas no mês.
+    if (request.method === "GET" && rota === "/financeiro") {
+      if (!admin && !eu.permissoes.includes("at-relfin")) return json({ erro: "O relatório financeiro é só para administradores ou quem tem a permissão." }, 403);
+      const m = /^(\d{4})-(\d{2})$/.exec(url.searchParams.get("mes") || hoje.slice(0, 7));
+      if (!m) return json({ erro: "Mês inválido." }, 400);
+      const de = m[1] + "-" + m[2] + "-01", ate = m[1] + "-" + m[2] + "-" + p2(ultimoDia(Number(m[1]), Number(m[2]) - 1));
+      return json(await relatorioFinanceiro(sql, de, ate, hoje));
+    }
     if (!ver) return json({ erro: "Sem permissão para Manutenção preventiva." }, 403);
 
     if (request.method === "GET" && rota === "/") {
@@ -546,15 +555,6 @@ export async function atenderPreventivas(request: Request): Promise<Response | n
         usar, admin, hoje,
         agenda: ag ? { quando: ag["quando"] || null, ok: ag["ultimo_ok"], erro: ag["ultimo_erro"] || null } : null,
       });
-    }
-
-    // Relatório financeiro (só administrador): valor da preventiva × custo do técnico nas OS de preventiva finalizadas no mês.
-    if (request.method === "GET" && rota === "/financeiro") {
-      if (!admin) return json({ erro: "Só o administrador vê o relatório financeiro das preventivas." }, 403);
-      const m = /^(\d{4})-(\d{2})$/.exec(url.searchParams.get("mes") || hoje.slice(0, 7));
-      if (!m) return json({ erro: "Mês inválido." }, 400);
-      const de = m[1] + "-" + m[2] + "-01", ate = m[1] + "-" + m[2] + "-" + p2(ultimoDia(Number(m[1]), Number(m[2]) - 1));
-      return json(await relatorioFinanceiro(sql, de, ate, hoje));
     }
 
     if (request.method === "GET" && rota === "/mes") {

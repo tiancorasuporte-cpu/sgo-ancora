@@ -42,7 +42,7 @@ function porTipo(l) { var r = {}; ORDEM.forEach(function (t) { r[t] = 0; }); l.f
 function mini(l) { var t = porTipo(l); return '<div class="mini">' + ORDEM.filter(function (k) { return t[k]; }).map(function (k) { return '<span style="--c:' + TIPOS[k].c + '" title="' + TIPOS[k].nome + '">' + t[k] + " " + TIPOS[k].curto + "</span>"; }).join("") + "</div>"; }
 function agrupar(l, chave) { var m = {}; l.forEach(function (o) { chave(o).forEach(function (k) { if (!k) return; (m[k] = m[k] || []).push(o); }); }); return Object.keys(m).map(function (k) { return { nome: k, os: m[k] }; }); }
 function desenhar() {
-  if (S.aba === "fin") { $("#alerta").innerHTML = ""; $("#kpis").innerHTML = ""; $("#tipos").innerHTML = ""; if (FSUB === "omie") omieDesenhar(); else finDesenhar(); return; }
+  if (S.aba === "fin") { $("#alerta").innerHTML = ""; $("#kpis").innerHTML = ""; $("#tipos").innerHTML = ""; if (FSUB === "omie") omieDesenhar(); else if (FSUB === "prev") prevDesenhar(); else finDesenhar(); return; }
   var l = filtradas(), mo = soma(l, "valorMO"), min = soma(l, "minutos"), orc = soma(l, "valorOrc"), aj = l.filter(function (o) { return o.ajuste; }).length;
   var semFech = l.filter(function (o) { return !o.fechado; }).length;
   $("#alerta").innerHTML = (S.d.pendentes ? '<div class="alerta">⚠ ' + S.d.pendentes + (S.d.pendentes === 1 ? " OS executada aguarda" : " OS executadas aguardam") + ' o fechamento da Assistência (tempo e mão de obra). Elas entram no relatório quando forem finalizadas. <a href="#" data-ir="/assistencia/os">Abrir Quadro de OS</a></div>' : "") +
@@ -130,13 +130,15 @@ function csv() {
 /* ===== Relatório financeiro: lucro líquido de cada OS finalizada no período (só "Vê análise financeira das OS") =====
    Cobrado do cliente (produtos e mão de obra) × custo real (última compra; tempo no cliente × custo/hora), menos impostos e comissão. */
 var F = { de: "", ate: "", d: null, chave: "", carregando: false, erro: "", aberta: {}, off: {} };
-/* ===== Relatório financeiro › sub-abas: "Análise das OS" (custo × cobrado) e "Enviadas para a Omie" (pago × líquido) ===== */
+/* ===== Relatório financeiro › sub-abas: "Análise das OS" (custo × cobrado), "OS enviadas para a Omie" (pago × líquido)
+   e "Manutenção preventiva" (valor da preventiva × custo do técnico) ===== */
 var FSUB = "analise";
 var OM = { d: null, carregando: false, erro: "", rodando: false, sit: "" };
 function subAbas() {
   return '<div class="abas fin-sub" role="tablist">' +
     '<button type="button" role="tab" data-fsub="analise" class="' + (FSUB === "analise" ? "on" : "") + '" aria-selected="' + (FSUB === "analise") + '">Análise das OS</button>' +
-    '<button type="button" role="tab" data-fsub="omie" class="' + (FSUB === "omie" ? "on" : "") + '" aria-selected="' + (FSUB === "omie") + '">Enviadas para a Omie</button></div>';
+    '<button type="button" role="tab" data-fsub="omie" class="' + (FSUB === "omie" ? "on" : "") + '" aria-selected="' + (FSUB === "omie") + '">OS enviadas para a Omie</button>' +
+    '<button type="button" role="tab" data-fsub="prev" class="' + (FSUB === "prev" ? "on" : "") + '" aria-selected="' + (FSUB === "prev") + '">Manutenção preventiva</button></div>';
 }
 $("#corpo").addEventListener("click", function (e) {
   var b = e.target && e.target.closest ? e.target.closest("[data-fsub]") : null;
@@ -167,6 +169,127 @@ function omAtualizar(bt) {
       })();
     })
     .catch(function (e) { OM.rodando = false; alert(e.message); omieDesenhar(); });
+}
+/* --- Manutenção preventiva: só o valor da preventiva de cada contrato × custo do técnico nas OS de preventiva finalizadas no mês --- */
+var PV = { ano: S.ano, mes: S.mes, d: null, om: null, chave: "", carregando: false, erro: "", aberto: {}, rodando: false };
+function pvSit(x) {
+  if (!x) return ["Não conferido", "pend"];
+  if (!x.encontrado) return ["Contrato não encontrado na Omie", "ruim"];
+  if (x.erro) return ["Não deu para conferir", "pend"];
+  if (x.mes.situacao === "sem_titulo") return ["Ainda não faturado", "pend"];
+  return [x.mes.texto, (SIT_OM[x.mes.situacao] || ["", "pend"])[1]];
+}
+function prevDesenhar() {
+  var ch = PV.ano + "-" + pad(PV.mes + 1);
+  var barra = subAbas() + '<div class="fin-barra"><div class="mes" role="group" aria-label="Mês"><button type="button" id="pv-ant" aria-label="Mês anterior">‹</button><b>' + MESES[PV.mes] + " " + PV.ano + '</b><button type="button" id="pv-prox" aria-label="Próximo mês">›</button></div>' +
+    '<span class="mut">Só o valor da preventiva de cada contrato (não a mensalidade inteira) × custo do técnico nas OS de preventiva finalizadas no mês. A mensalidade é só consultada na Omie.</span>' +
+    '<button type="button" class="btn" id="pv-om"' + (PV.rodando ? " disabled" : "") + ">" + (PV.rodando ? "Consultando a Omie…" : "Atualizar situação na Omie") + "</button></div>";
+  function ligar() {
+    var a = $("#pv-ant"), p = $("#pv-prox");
+    if (a) a.onclick = function () { PV.mes--; if (PV.mes < 0) { PV.mes = 11; PV.ano--; } prevDesenhar(); };
+    if (p) p.onclick = function () { PV.mes++; if (PV.mes > 11) { PV.mes = 0; PV.ano++; } prevDesenhar(); };
+    var bo = $("#pv-om");
+    if (bo) bo.onclick = function () {
+      PV.rodando = true; prevDesenhar();
+      var n = 0;
+      function confere() {
+        api("/api/os/omie-situacao/preventivas?mes=" + ch).then(function (r) {
+          PV.om = r;
+          if (r.rodando && ++n < 60) setTimeout(confere, 3000); else { PV.rodando = false; }
+          if (S.aba === "fin" && FSUB === "prev") prevDesenhar();
+        }).catch(function (e) { PV.rodando = false; PV.erro = e.message; prevDesenhar(); });
+      }
+      fetch("/api/os/omie-situacao/preventivas/atualizar", { method: "POST", credentials: "same-origin", headers: { "x-sgo": "1", "content-type": "application/json" }, body: "{}" })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.erro || "Erro " + r.status); }); })
+        .then(function () { setTimeout(confere, 3000); })
+        .catch(function (e) { PV.rodando = false; alert(e.message); prevDesenhar(); });
+    };
+    $$("[data-pv]").forEach(function (tr) { tr.onclick = function () { PV.aberto[tr.dataset.pv] = !PV.aberto[tr.dataset.pv]; prevDesenhar(); }; tr.onkeydown = function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tr.onclick(); } }; });
+  }
+  if (PV.chave !== ch) {
+    if (!PV.carregando) {
+      PV.carregando = true;
+      Promise.all([api("/api/preventivas/financeiro?mes=" + ch), api("/api/os/omie-situacao/preventivas?mes=" + ch).catch(function () { return null; })])
+        .then(function (rr) { PV.d = rr[0]; PV.om = rr[1]; PV.erro = ""; }).catch(function (e) { PV.d = null; PV.erro = e.message; })
+        .then(function () { PV.chave = ch; PV.carregando = false; if (S.aba === "fin" && FSUB === "prev") prevDesenhar(); });
+    }
+    $("#corpo").innerHTML = barra + '<div class="vazio">Calculando…</div>'; ligar(); return;
+  }
+  if (PV.erro || !PV.d) { $("#corpo").innerHTML = barra + '<div class="erro">' + esc(PV.erro || "Sem dados.") + "</div>"; ligar(); return; }
+  var f = PV.d, linhas = f.linhas || [], sem = f.semContrato || [], chh = f.custoHora || {};
+  var todas = [].concat.apply([], linhas.map(function (l) { return l.os || []; })).concat(sem);
+  var rec = linhas.reduce(function (t, l) { return t + (l.valorPrev || 0); }, 0);
+  var min = todas.reduce(function (t, o) { return t + (o.minutos || 0); }, 0), cus = todas.reduce(function (t, o) { return t + (o.custo || 0); }, 0), res = rec - cus;
+  var semMin = sem.reduce(function (t, o) { return t + (o.minutos || 0); }, 0), semCus = sem.reduce(function (t, o) { return t + (o.custo || 0); }, 0);
+  var omi = (PV.om && PV.om.itens) || {};
+  function om(l) { return omi[String(l.contratoId)]; }
+  /* Fatia da preventiva no contrato (0–1): em % é a própria porcentagem; em valor é valor ÷ mensalidade do contrato.
+     O líquido da preventiva é essa mesma fatia do que a Omie recebe líquido (descontos/taxas proporcionais). */
+  function fatia(l) {
+    if (!l.omie) return null;
+    if (l.prevModo === "total") return 1;
+    if (l.prevModo === "pct") return l.prevValor == null ? null : l.prevValor / 100;
+    return l.omie.valor && l.valorPrev != null ? l.valorPrev / l.omie.valor : null;
+  }
+  function pctFatia(l) { var q = fatia(l); return q == null ? "" : (Math.round(q * 10000) / 100).toFixed(2).replace(".", ",") + "%"; }
+  function r2(v) { return Math.round(v * 100) / 100; }
+  /* {rec: recebido líquido da preventiva, prev: previsto (recebido + em aberto), tem: a Omie já faturou o mês} */
+  function liqPrev(l) {
+    var x = om(l), q = fatia(l);
+    if (!x || !x.encontrado || x.erro || q == null || x.mes.situacao === "sem_titulo" || x.mes.situacao === "cancelado") return { tem: false, rec: 0, prev: 0 };
+    return { tem: true, rec: r2((x.mes.liquido || 0) * q), prev: r2(((x.mes.liquido || 0) + (x.mes.aberto || 0)) * q) };
+  }
+  var omFat = 0, omAtr = 0, lqRec = 0, lqPrev = 0, semFat = 0;
+  linhas.forEach(function (l) {
+    var x = om(l), lq = liqPrev(l);
+    if (x && x.encontrado) { omFat += x.mes.valor || 0; omAtr += x.atrasadoValor || 0; }
+    if (lq.tem) { lqRec += lq.rec; lqPrev += lq.prev; } else semFat += l.valorPrev || 0;
+    // resultado pelo líquido da preventiva quando a Omie já faturou o mês; senão, pelo valor cheio
+    l.base = lq.tem ? lq.prev : l.valorPrev || 0;
+    l.resultadoLiq = r2(l.base - (l.custo || 0));
+  });
+  var baseTot = linhas.reduce(function (t, l) { return t + l.base; }, 0);
+  res = r2(baseTot - cus);
+  var h = barra + '<div class="kpis fin-kpis">' +
+    '<div class="kpi"><span>Preventivas no mês</span><b>' + brl(rec) + "</b><small>" + linhas.length + (linhas.length === 1 ? " contrato" : " contratos") + " · só o valor da preventiva</small></div>" +
+    '<div class="kpi"><span>Horas no cliente</span><b>' + horas(min) + "</b><small>" + todas.length + (todas.length === 1 ? " OS finalizada" : " OS finalizadas") + "</small></div>" +
+    '<div class="kpi"><span>Custo do técnico</span><b>' + brl(cus) + "</b><small>técnico " + (chh.tec == null ? "sem custo" : brl(chh.tec) + "/h") + " · auxiliar " + (chh.aux == null ? "sem custo" : brl(chh.aux) + "/h") + "</small></div>" +
+    '<div class="kpi"><span>Preventiva líquida</span><b>' + brl(lqPrev) + "</b><small>" + brl(lqRec) + " já recebido" + (lqPrev - lqRec > 0.004 ? " · " + brl(lqPrev - lqRec) + " a receber" : "") + (semFat ? " · " + brl(semFat) + " ainda não faturado" : "") + "</small></div>" +
+    '<div class="kpi dark"><span>Resultado líquido</span><b' + (res < 0 ? ' style="color:#FF8A80"' : "") + ">" + brl(res) + "</b><small>" + (baseTot ? "margem " + pctTxt(Math.round(res / baseTot * 1000) / 10) + " · " : "") + "preventiva líquida − custo do técnico</small></div>" +
+    '<div class="kpi"><span>Mensalidades na Omie</span><b>' + brl(omFat) + "</b><small>contrato inteiro" + (omAtr ? " · " + brl(omAtr) + " atrasado" : "") + "</small></div></div>" +
+    (PV.om && PV.om.ultima ? '<p class="mut">Omie conferida em ' + new Date(PV.om.ultima).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) + ". Atualiza sozinho uma vez por dia.</p>" : '<p class="mut">Omie ainda não conferida: use “Atualizar situação na Omie”.</p>');
+  if (f.avisos && f.avisos.length) h += '<div class="alerta">⚠ ' + f.avisos.map(esc).join(" · ") + "</div>";
+  if (!linhas.length) h += '<div class="vazio">Nenhum contrato de preventiva valendo neste mês.</div>';
+  else {
+    h += '<div class="box"><table class="fin-tab"><thead><tr><th>Cliente</th><th>Contrato Omie</th><th class="r">Valor<br>preventiva</th><th class="r">OS</th><th class="r">Horas</th><th class="r">Mensalidade<br>Omie</th><th class="r">Preventiva<br>líquida</th><th class="r">Custo<br>técnico</th><th class="r">Resultado<br>líquido</th><th>Situação na Omie</th></tr></thead><tbody>' +
+      linhas.map(function (l) {
+        var ab = !!PV.aberto[l.contratoId];
+        var r = '<tr class="fin-l' + (ab ? " on" : "") + '" data-pv="' + esc(l.contratoId) + '" tabindex="0" aria-expanded="' + ab + '"><td><b>' + esc(l.cliente) + "</b>" + (l.cidade ? ' <span class="mut">· ' + esc(l.cidade) + "</span>" : "") + (!l.ativo ? ' <span class="mut">· encerrado</span>' : "") + "</td>" +
+          "<td>" + (l.omie ? esc(l.omie.numero) + (l.omie.valor != null ? " · " + brl(l.omie.valor) : "") : '<span class="fin-neg">não vinculado</span>') + "</td>" +
+          '<td class="r">' + (l.valorPrev == null ? "—" : brl(l.valorPrev)) + (pctFatia(l) ? '<div class="mut">' + pctFatia(l) + " do contrato</div>" : "") + "</td>" +
+          '<td class="r">' + (l.os || []).length + '</td><td class="r">' + (l.minutos ? horas(l.minutos) : "—") + "</td>" +
+          (function () {
+            var x = om(l), si = pvSit(l.omie ? x : null), lq = liqPrev(l);
+            var fim = '<td class="r">' + brl(l.custo) + '</td><td class="r"><b' + (l.resultadoLiq < 0 ? ' class="fin-neg"' : "") + ">" + brl(l.resultadoLiq) + "</b>" + (lq.tem ? "" : '<div class="mut">pelo valor cheio</div>') + "</td>";
+            if (!l.omie) return '<td class="r">—</td><td class="r">—</td>' + fim + '<td class="mut">não vinculado</td>';
+            var ok = x && x.encontrado && !x.erro && x.mes.situacao !== "sem_titulo";
+            return '<td class="r">' + (ok ? brl(x.mes.valor) : "—") + "</td>" +
+              '<td class="r">' + (lq.tem ? "<b>" + brl(lq.prev) + "</b>" + '<div class="mut">' + (lq.prev - lq.rec > 0.004 ? (lq.rec ? brl(lq.rec) + " recebido" : "a receber") : "recebido") + "</div>" : "—") + "</td>" + fim +
+              '<td><span class="om-sit om-' + si[1] + '">' + esc(si[0]) + "</span>" +
+              (ok && x.mes.vencimento ? '<div class="mut">venc. ' + dbr(x.mes.vencimento) + (x.mes.pagamento ? " · pago " + dbr(x.mes.pagamento) : x.mes.aberto ? " · " + brl(x.mes.aberto) + " em aberto" : "") + "</div>" : "") +
+              (x && x.atrasadas ? '<div class="fin-neg">' + x.atrasadas + (x.atrasadas === 1 ? " mensalidade atrasada" : " mensalidades atrasadas") + " · " + brl(x.atrasadoValor) + "</div>" : "") + "</td>";
+          })() + "</tr>";
+        if (ab) r += '<tr class="fin-det"><td colspan="10">' + ((l.os || []).length ? l.os.map(function (o) {
+          return "<div><b>OS " + esc(o.num) + "</b> · finalizada " + dbr(o.fim) + " · " + horas(o.minutos) + " · " + esc((o.pessoas || []).join(", ") || "sem técnico") + (o.auxiliar ? " + " + esc(o.auxiliar) : "") + " · custo " + brl(o.custoTec) + (o.custoAux ? " + auxiliar " + brl(o.custoAux) : "") + " = <b>" + brl(o.custo) + "</b></div>";
+        }).join("") : '<div class="mut">Nenhuma OS de preventiva finalizada neste mês.</div>') + "</td></tr>";
+        return r;
+      }).join("") +
+      '</tbody><tfoot><tr><td colspan="2">Total · ' + linhas.length + (linhas.length === 1 ? " contrato" : " contratos") + '</td><td class="r">' + brl(rec) + '</td><td class="r">' + (todas.length - sem.length) + '</td><td class="r">' + horas(min - semMin) + '</td><td class="r">' + brl(omFat) + '</td><td class="r">' + brl(lqPrev) + '</td><td class="r">' + brl(cus - semCus) + '</td><td class="r">' + brl(r2(baseTot - (cus - semCus))) + "</td><td></td></tr></tfoot></table></div>" +
+      '<p class="mut">Preventiva líquida = a mesma porcentagem da preventiva aplicada ao que a Omie recebe líquido da mensalidade (descontos e taxas ficam proporcionais). Enquanto a Omie não fatura o mês, o resultado usa o valor cheio. Clique no cliente para ver as OS. Custo do técnico = tempo no cliente × custo por hora do técnico (× técnicos marcados no fechamento) + auxiliar, de Cadastros › Mão de obra.</p>';
+  }
+  if (sem.length) h += '<div class="box"><h3>OS de preventiva sem contrato encontrado</h3><p class="mut">Finalizadas no mês como preventiva, mas sem contrato de preventiva deste cliente. O custo entra no total de cima.</p><ul>' +
+    sem.map(function (o) { return "<li><b>OS " + esc(o.num) + "</b> · " + esc(o.cliente) + " · " + dbr(o.fim) + " · " + horas(o.minutos) + " · custo " + brl(o.custo) + "</li>"; }).join("") + "</ul></div>";
+  $("#corpo").innerHTML = h; ligar();
 }
 function omieDesenhar() {
   var barra = subAbas() + '<div class="fin-barra"><label>Enviadas de <input type="date" class="sel" id="om-de" value="' + esc(F.de) + '"></label><label>até <input type="date" class="sel" id="om-ate" value="' + esc(F.ate) + '"></label><button type="button" class="btn" id="om-ir">Aplicar período</button>' +
