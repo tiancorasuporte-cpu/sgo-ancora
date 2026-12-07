@@ -254,8 +254,26 @@ export async function upsertOmieContrato(input: {
       -- A listagem da Omie vem sem observação (só a consulta individual traz): não apaga a que já foi lida.
       observacoes = coalesce(excluded.observacoes, omie_contratos.observacoes),
       detalhes_json = excluded.detalhes_json,
+      excluido_em = null,
       synced_at = now()
   `;
+}
+
+/**
+ * Contratos da empresa Omie que não vieram na listagem completa = excluídos na Omie.
+ * Não apaga (os vínculos com as contas do Moni ficam): só marca excluido_em, para gerar alerta.
+ * Proteção: se a listagem veio muito menor que o que já temos, não marca nada (falha de leitura).
+ */
+export async function marcarContratosExcluidos(omieAppId: string, codigosVistos: number[]) {
+  const db = await getDb();
+  const [r] = (await db`select count(*)::int n from omie_contratos where omie_app_id = ${omieAppId} and excluido_em is null`) as Array<{ n: number }>;
+  const temos = Number(r?.n ?? 0);
+  if (!codigosVistos.length || codigosVistos.length < temos * 0.8) return { excluidos: 0, ignorado: temos > 0 };
+  const rows = (await db`
+    update omie_contratos set excluido_em = now()
+    where omie_app_id = ${omieAppId} and excluido_em is null and not (codigo_contrato = any(${codigosVistos}::bigint[]))
+    returning id`) as unknown as unknown[];
+  return { excluidos: rows.length, ignorado: false };
 }
 
 export async function countOmieContratos(omieAppId?: string) {

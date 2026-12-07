@@ -7387,8 +7387,28 @@ async function painelDados(env) {
   ativas.forEach((o) => (o.itens || []).forEach((i) => { if (i.st === "comprar") aComprar++; }));
   const confPend = ativas.filter((o) => o.confPend).length;
 
+  // Contas monitoradas × contratos Omie: conta que saiu do Moni com contrato ativo, ou contrato que saiu da Omie com conta ativa.
+  const moniAl = await all(`SELECT m.empresa, coalesce(e.nome, 'Empresa ' || m.empresa) emp, coalesce(m.segundo_codigo, m.codigo::text) conta, m.nome,
+      m.cancelado, (m.excluido_em IS NOT NULL) m_exc, c.numero, c.situacao, (c.excluido_em IS NOT NULL) c_exc
+    FROM sgo.moni_conta_vinculos v
+    JOIN public.moni_contas m ON m.empresa = v.empresa AND m.codigo = v.conta
+    JOIN public.omie_contratos c ON c.id = v.omie_contrato_id
+    LEFT JOIN sgo.moni_empresas e ON e.codigo = m.empresa
+    WHERE v.fim IS NULL AND (
+      ((m.cancelado OR m.excluido_em IS NOT NULL) AND c.situacao = '10' AND c.excluido_em IS NULL)
+      OR (NOT m.cancelado AND m.excluido_em IS NULL AND (c.situacao <> '10' OR c.excluido_em IS NOT NULL)))
+    ORDER BY m.empresa, conta`).catch(() => []);
+
   // Precisa de atenção
   const att = [];
+  const SITC = { "00": "em elaboração", "90": "suspenso", "99": "cancelado" };
+  moniAl.forEach((r) => {
+    const contaAtiva = !r.cancelado && !r.m_exc;
+    const t = contaAtiva
+      ? "Contrato " + (r.c_exc ? "excluído" : SITC[String(r.situacao).padStart(2, "0")] || "inativo") + " na Omie com conta ativa no Moni · conta " + r.conta
+      : "Conta " + (r.m_exc ? "excluída" : "cancelada") + " no Moni com contrato ativo na Omie · conta " + r.conta;
+    att.push({ cor: "red", t, s: r.emp + " · " + (r.nome || "") + (r.numero ? " · contrato " + r.numero : ""), link: "/faturamento/contratos" });
+  });
   atrasados.forEach((p) => att.push({ cor: "red", t: "Pedido de compra atrasado · " + p.num, s: "Compras · previsto " + p.prev.split("-").reverse().slice(0, 2).join("/") + " · " + p.fornecedor + (p.destinos.length ? " · " + p.destinos.join(", ") : ""), link: "/operacoes/compras?tab=peds&ped=" + encodeURIComponent(p.num) }));
   abertos.filter((t) => t.prio === "Urgente" && t._st === "aberto").forEach((t) => att.push({ cor: "red", t: "Ticket urgente sem atendimento · " + t.num, s: (t.cli || "") + " · há " + Math.max(1, Math.round((agora - t._cri) / 36e5)) + " h", link: "/tickets?ticket=" + encodeURIComponent(t._id) }));
   abertos.filter((t) => t.prio !== "Urgente" && t._st === "aberto" && agora - t._cri > 864e5).forEach((t) => att.push({ cor: "yel", t: "Ticket sem atendimento há mais de 24 h · " + t.num, s: (t.cli || "") + " · " + (t.desc || "").slice(0, 60), link: "/tickets?ticket=" + encodeURIComponent(t._id) }));

@@ -1,7 +1,7 @@
 import "@tanstack/react-start/server-only";
 
 import { getOmieClientByCodigo, upsertOmieClient } from "@/db/clients";
-import { upsertOmieContrato, type ContratoDetalhesJson, type ContratoItemDetalhe } from "@/db/contracts";
+import { marcarContratosExcluidos, upsertOmieContrato, type ContratoDetalhesJson, type ContratoItemDetalhe } from "@/db/contracts";
 import {
   listOmieApps,
   omiePaginate,
@@ -136,6 +136,7 @@ export async function syncOmieContratosForApp(app: OmieAppConfig) {
 
   const clientCache = new Map<number, { nome: string; cnpjCpf: string | null }>();
   let count = 0;
+  const vistos: number[] = [];
 
   for (const item of items) {
     const raw = item as ContratoRaw;
@@ -168,10 +169,13 @@ export async function syncOmieContratosForApp(app: OmieAppConfig) {
       observacoes: cab.observacoes,
       detalhes: cab.detalhes,
     });
+    vistos.push(cab.codigoContrato);
     count += 1;
   }
 
-  return { count };
+  // Listagem completa e sem erro: o que não veio foi excluído na Omie.
+  const exc = await marcarContratosExcluidos(app.id, vistos);
+  return { count, excluidos: exc.excluidos };
 }
 
 export async function syncAllOmieContratos() {

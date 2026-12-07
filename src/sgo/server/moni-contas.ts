@@ -11,7 +11,7 @@ import { sgoSql } from "./d1";
 type Eu = { login: string; perfil: string; permissoes: string[] };
 type Linha = Record<string, unknown>;
 
-const SIT_CONTRATO: Record<string, string> = { "00": "Em elaboração", "10": "Ativo", "90": "Suspenso", "99": "Cancelado" };
+const SIT_CONTRATO: Record<string, string> = { "00": "Em elaboração", "10": "Ativo", "90": "Suspenso", "99": "Cancelado", EX: "Excluído na Omie" };
 
 function json(d: unknown, status = 200) {
   return Response.json(d, { status, headers: { "cache-control": "no-store" } });
@@ -149,12 +149,34 @@ async function lerMoniContas() {
            segundo_codigo = excluded.segundo_codigo, nome = excluded.nome, razao_social = excluded.razao_social,
            cgc = excluded.cgc, documento = excluded.documento, tipo = excluded.tipo, suspenso = excluded.suspenso,
            cancelado = excluded.cancelado, cortesia = excluded.cortesia, data_cadastro = excluded.data_cadastro,
-           endereco = excluded.endereco, bairro = excluded.bairro, cep = excluded.cep, particao = excluded.particao, cidade = excluded.cidade, synced_at = now()`,
+           endereco = excluded.endereco, bairro = excluded.bairro, cep = excluded.cep, particao = excluded.particao, cidade = excluded.cidade,
+           excluido_em = null, synced_at = now()`,
         [lote as never],
       );
     }
   });
-  return { empresas: emp.length, contas: lin.length, ativas: lin.filter((c) => !c.cancelado).length };
+  const excluidas = await marcarContasExcluidas(lin.map((c) => ({ empresa: c.empresa, codigo: c.codigo })));
+  return { empresas: emp.length, contas: lin.length, ativas: lin.filter((c) => !c.cancelado).length, excluidas };
+}
+
+/**
+ * Contas que não vieram na leitura completa do Moni = excluídas lá (ou trocadas de empresa).
+ * Não apaga (o vínculo e o histórico ficam): só marca excluido_em, para sair das pendentes e gerar alerta.
+ * Proteção: se a leitura veio muito menor que o que já temos, não marca nada (falha de leitura).
+ */
+async function marcarContasExcluidas(vistas: { empresa: number; codigo: number }[]) {
+  const sql = sgoSql();
+  const [r] = await sql`select count(*)::int n from public.moni_contas where excluido_em is null`;
+  const temos = Number(r?.["n"] ?? 0);
+  if (!vistas.length || vistas.length < temos * 0.8) return 0;
+  const rows = await sql.unsafe(
+    `update public.moni_contas m set excluido_em = now()
+     where m.excluido_em is null and not exists (
+       select 1 from json_to_recordset($1::json) as x(empresa smallint, codigo int) where x.empresa = m.empresa and x.codigo = m.codigo)
+     returning m.codigo`,
+    [sql.json(vistas as never) as never],
+  );
+  return rows.length;
 }
 
 /** Observação e dados adicionais da NF do contrato: só vêm na consulta individual (ConsultarContrato). */
@@ -178,7 +200,7 @@ export async function lerObservacaoContrato(id: number) {
 /** Preenche a observação de todos os contratos (roda na atualização da meia-noite; uma consulta por contrato). */
 export async function preencherObservacoesContratos() {
   const sql = sgoSql();
-  const ids = await sql`select id from public.omie_contratos order by (situacao = '10') desc, obs_lida_em nulls first, id`;
+  const ids = await sql`select id from public.omie_contratos where excluido_em is null order by (situacao = '10') desc, obs_lida_em nulls first, id`;
   let ok = 0, falhas = 0;
   for (const r of ids) {
     try { await lerObservacaoContrato(Number(r["id"])); ok++; } catch { falhas++; }
@@ -211,7 +233,8 @@ type Contrato = {
   situacao: string; situacaoLabel: string; valor: number | null; descricao: string | null; contas: number;
 };
 function contratoDe(r: Linha, contas = 0): Contrato {
-  const s = String(r["situacao"] ?? "").padStart(2, "0");
+  // Excluído na Omie: situação própria ("EX"), nunca conta como ativo.
+  const s = r["excluido_em"] ? "EX" : String(r["situacao"] ?? "").padStart(2, "0");
   return {
     id: Number(r["omie_contrato_id"] ?? r["id"]), app: String(r["omie_app_name"] ?? ""), numero: (r["numero"] as string) || null,
     cliente: (r["cliente_nome"] as string) || null, doc: digitos(r["cnpj_cpf"]) || null,
@@ -230,15 +253,15 @@ export async function listarContas() {
   const sql = sgoSql();
   const prop = empresasProprias();
   const [contas, empresas, vinc, donos, ativos, qtd, ult, todos] = await Promise.all([
-    sql`select empresa, codigo, segundo_codigo, nome, razao_social, documento, tipo, suspenso, cancelado, cortesia, data_cadastro, endereco, bairro from public.moni_contas`,
+    sql`select empresa, codigo, segundo_codigo, nome, razao_social, documento, tipo, suspenso, cancelado, cortesia, data_cadastro, endereco, bairro, excluido_em from public.moni_contas`,
     sql`select codigo, nome from sgo.moni_empresas order by codigo`,
-    sql`select v.*, c.omie_app_name, c.numero, c.cliente_nome, c.cnpj_cpf, c.situacao, c.valor_mensal, c.descricao_resumo
+    sql`select v.*, c.omie_app_name, c.numero, c.cliente_nome, c.cnpj_cpf, c.situacao, c.valor_mensal, c.descricao_resumo, c.excluido_em
         from sgo.moni_conta_vinculos v left join public.omie_contratos c on c.id = v.omie_contrato_id where v.fim is null`,
     sql`select d.empresa, d.conta, p.id, coalesce(nullif(p.fantasia,''), p.razao) nome, p.documento from sgo.moni_conta_dono d join sgo.parceiros p on p.id = d.parceiro_id`,
-    sql`select id, omie_app_name, numero, cliente_nome, cnpj_cpf, situacao, valor_mensal, descricao_resumo from public.omie_contratos where situacao = '10'`,
+    sql`select id, omie_app_name, numero, cliente_nome, cnpj_cpf, situacao, valor_mensal, descricao_resumo from public.omie_contratos where situacao = '10' and excluido_em is null`,
     contagemContas(sql),
     sql`select max(synced_at) moni, (select max(synced_at) from public.omie_contratos) omie from public.moni_contas`,
-    sql`select id, omie_app_name, numero, cliente_nome, cnpj_cpf, situacao, valor_mensal, descricao_resumo, vigencia_ini, vigencia_fim, observacoes, dados_adic_nf, obs_lida_em from public.omie_contratos`,
+    sql`select id, omie_app_name, numero, cliente_nome, cnpj_cpf, situacao, valor_mensal, descricao_resumo, vigencia_ini, vigencia_fim, observacoes, dados_adic_nf, obs_lida_em, excluido_em from public.omie_contratos`,
   ]);
   const docs = [...new Set(contas.map((c) => c["documento"] as string).filter(Boolean))];
   const parcs = docs.length
@@ -258,7 +281,7 @@ export async function listarContas() {
   const usoEmp = new Map<number, Map<number, { c: Contrato; n: number }>>();
   for (const v of vinc) {
     const e = Number(v["empresa"]);
-    if (prop.has(e) || !v["omie_contrato_id"] || String(v["situacao"]).padStart(2, "0") !== "10") continue;
+    if (prop.has(e) || !v["omie_contrato_id"] || v["excluido_em"] || String(v["situacao"]).padStart(2, "0") !== "10") continue;
     const m = usoEmp.get(e) ?? new Map();
     const id = Number(v["omie_contrato_id"]);
     const x = m.get(id) ?? { c: contratoDe(v, qtd.get(id) ?? 0), n: 0 };
@@ -276,15 +299,21 @@ export async function listarContas() {
     const v = vincPorConta.get(k);
     const contrato = v && v["omie_contrato_id"] ? contratoDe(v, qtd.get(Number(v["omie_contrato_id"])) ?? 0) : null;
     const sugestoes = !v ? [...new Map([...(doc ? ctrPorDoc.get(doc) ?? [] : []), ...(dono?.doc ? ctrPorDoc.get(dono.doc) ?? [] : []), ...(sugEmp.get(Number(c["empresa"])) ?? [])].map((x) => [x.id, x])).values()] : [];
-    const cancelada = !!c["cancelado"];
+    // Excluída no Moni (sumiu da leitura): tratada como cancelada, com marcação própria.
+    const excluida = !!c["excluido_em"];
+    const cancelada = !!c["cancelado"] || excluida;
     const alertas: string[] = [];
     let status: string;
-    if (cancelada) {
+    if (excluida) {
+      status = "excluida";
+      if (contrato && contrato.situacao === "10") alertas.push("Excluída no Moni, mas o contrato está ativo na Omie");
+    } else if (cancelada) {
       status = "cancelada";
       if (contrato && contrato.situacao === "10") alertas.push("Cancelada no Moni, mas o contrato está ativo na Omie");
     } else if (contrato) {
       status = "vinculada";
-      if (contrato.situacao !== "10") alertas.push(`Contrato ${contrato.situacaoLabel.toLowerCase()} na Omie`);
+      if (contrato.situacao === "EX") alertas.push("Contrato excluído na Omie");
+      else if (contrato.situacao !== "10") alertas.push(`Contrato ${contrato.situacaoLabel.toLowerCase()} na Omie`);
     } else if (v && v["isencao"]) status = "isenta";
     else if (v) status = "sem"; // vínculo aberto sem contrato (contrato apagado na Omie)
     else status = sugestoes.length ? "sugerida" : "sem";
@@ -294,7 +323,8 @@ export async function listarContas() {
       propria: prop.has(Number(c["empresa"])),
       codigo: Number(c["codigo"]), conta: (c["segundo_codigo"] as string) || String(c["codigo"]),
       nome: c["nome"], razao: c["razao_social"] || null, doc, tipo: c["tipo"],
-      suspensa: !!c["suspenso"], cancelada, cortesia: !!c["cortesia"],
+      suspensa: !!c["suspenso"], cancelada, excluida, cortesia: !!c["cortesia"],
+      excluidaEm: excluida ? new Date(c["excluido_em"] as string).toISOString().slice(0, 10) : null,
       cadastro: c["data_cadastro"] ? new Date(c["data_cadastro"] as string).toISOString().slice(0, 10) : null,
       nova: !cancelada && cad > 0 && hoje - cad < 30 * 86400000,
       endereco: [c["endereco"], c["bairro"]].filter(Boolean).join(" · ") || null,
@@ -331,7 +361,7 @@ export async function listarContas() {
     semMoni.push({
       empresa: Number(cx.moniEmpresa), empresaNome: cx.moniEmpresaNome || nomeEmp.get(Number(cx.moniEmpresa)) || `Empresa ${cx.moniEmpresa}`,
       propria: prop.has(Number(cx.moniEmpresa)), codigo: 0, conta, nome: cx.contaNome || String(r["cli"] ?? ""), razao: null, doc: null, tipo: null,
-      suspensa: false, cancelada: false, cortesia: false, cadastro: null, nova: true, endereco: (r["cid"] as string) || null, dono: null,
+      suspensa: false, cancelada: false, excluida: false, excluidaEm: null, cortesia: false, cadastro: null, nova: true, endereco: (r["cid"] as string) || null, dono: null,
       status: "sem", alertas: ["Conta ainda não encontrada no Moni (confira o número ou aguarde a sincronização)"],
       contrato: null, isencao: null, pagadorDiferente: false, desde: null, sugestoes: [],
       ...{ osPendente: os, semMoni: true },
@@ -360,9 +390,9 @@ export async function buscarContratos(q: string, todos: boolean) {
   const t = q.trim(), d = digitos(t);
   const qtd = await contagemContas(sql);
   const rows = await sql`
-    select id, omie_app_name, numero, cliente_nome, cnpj_cpf, situacao, valor_mensal, descricao_resumo
+    select id, omie_app_name, numero, cliente_nome, cnpj_cpf, situacao, valor_mensal, descricao_resumo, excluido_em
     from public.omie_contratos
-    where (${todos} or situacao = '10')
+    where excluido_em is null and (${todos} or situacao = '10')
       and (${t} = '' or cliente_nome ilike ${"%" + t + "%"} or numero ilike ${"%" + t + "%"} or descricao_resumo ilike ${"%" + t + "%"}
            or (${d.length >= 4} and regexp_replace(coalesce(cnpj_cpf,''), '\\D', '', 'g') like ${"%" + d + "%"})
            or (${d.length > 0 && d.length < 4} and codigo_contrato::text = ${d}))

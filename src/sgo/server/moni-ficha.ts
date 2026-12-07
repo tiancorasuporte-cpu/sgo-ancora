@@ -56,7 +56,7 @@ async function ler(comando: string): Promise<Linha[]> {
 export async function listarContasMoni() {
   const sql = sgoSql();
   const [contas, empresas, ult] = await Promise.all([
-    sql`select empresa, codigo, segundo_codigo, particao, nome, razao_social, documento, tipo, suspenso, cancelado, data_cadastro, endereco, bairro, cidade from public.moni_contas`,
+    sql`select empresa, codigo, segundo_codigo, particao, nome, razao_social, documento, tipo, suspenso, cancelado, data_cadastro, endereco, bairro, cidade from public.moni_contas where excluido_em is null`,
     sql`select codigo, nome from sgo.moni_empresas order by codigo`,
     sql`select max(synced_at) moni from public.moni_contas`,
   ]);
@@ -167,12 +167,12 @@ export async function resumoMoni() {
   const prop = String(process.env["MONI_EMPRESAS_PROPRIAS"] || "1,3").split(/[,; ]+/).map(Number).filter((n) => Number.isFinite(n) && n > 0);
   const [r] = await sql`
     select
-      count(*) filter (where not m.cancelado)::int ativas,
-      count(*) filter (where not m.cancelado and m.empresa = any(${prop}::int[]))::int proprias,
-      count(*) filter (where not m.cancelado and m.suspenso)::int suspensas,
-      count(*) filter (where not m.cancelado and v.id is null)::int sem_contrato,
-      count(*) filter (where not m.cancelado and v.id is null and m.data_cadastro >= current_date - 30)::int novas_sem_contrato,
-      count(distinct m.empresa) filter (where not m.cancelado)::int empresas,
+      count(*) filter (where (not m.cancelado and m.excluido_em is null))::int ativas,
+      count(*) filter (where (not m.cancelado and m.excluido_em is null) and m.empresa = any(${prop}::int[]))::int proprias,
+      count(*) filter (where (not m.cancelado and m.excluido_em is null) and m.suspenso)::int suspensas,
+      count(*) filter (where (not m.cancelado and m.excluido_em is null) and v.id is null)::int sem_contrato,
+      count(*) filter (where (not m.cancelado and m.excluido_em is null) and v.id is null and m.data_cadastro >= current_date - 30)::int novas_sem_contrato,
+      count(distinct m.empresa) filter (where (not m.cancelado and m.excluido_em is null))::int empresas,
       max(m.synced_at) atualizado
     from public.moni_contas m
     left join sgo.moni_conta_vinculos v on v.empresa = m.empresa and v.conta = m.codigo and v.fim is null`;
@@ -216,7 +216,7 @@ export async function contasDoCliente(parceiroId: number | null, docIn: string, 
     from public.moni_contas m
     left join sgo.moni_empresas e on e.codigo = m.empresa
     left join sgo.moni_conta_dono d on d.empresa = m.empresa and d.conta = m.codigo and d.parceiro_id = ${parceiroId ?? -1}
-    where not m.cancelado and (
+    where (not m.cancelado and m.excluido_em is null) and (
       d.parceiro_id is not null
       or (${doc} <> '' and m.documento = ${doc})
       or (${n.length >= 4} and (upper(trim(m.nome)) = ${n} or upper(trim(coalesce(m.razao_social,''))) = ${n}))
@@ -235,7 +235,7 @@ export async function buscarContasMoni(q: string) {
   const rows = await sql`
     select m.*, e.nome empresa_nome from public.moni_contas m
     left join sgo.moni_empresas e on e.codigo = m.empresa
-    where not m.cancelado and (
+    where (not m.cancelado and m.excluido_em is null) and (
       (${so} and (m.segundo_codigo = ${t.padStart(4, "0")} or m.segundo_codigo = ${t} or m.codigo::text = ${t}))
       or m.nome ilike ${"%" + t + "%"} or coalesce(m.razao_social,'') ilike ${"%" + t + "%"} or coalesce(m.endereco,'') ilike ${"%" + t + "%"}
     )

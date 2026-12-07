@@ -556,6 +556,9 @@ async function migrateSchema() {
   if (!(await columnExists("omie_contratos", "detalhes_json"))) {
     await sql.unsafe("alter table omie_contratos add column detalhes_json jsonb");
   }
+  if (!(await columnExists("omie_contratos", "excluido_em"))) {
+    await sql.unsafe("alter table omie_contratos add column excluido_em timestamptz");
+  }
 
   if (!(await tableExists("omie_contrato_moni_contas"))) {
     await sql`
@@ -654,6 +657,9 @@ async function migrateSchema() {
     await sql.unsafe(
       "create unique index if not exists moni_contas_empresa_codigo_uidx on moni_contas (empresa, codigo)",
     );
+  }
+  if ((await tableExists("moni_contas")) && !(await columnExists("moni_contas", "excluido_em"))) {
+    await sql.unsafe("alter table moni_contas add column excluido_em timestamptz");
   }
   if ((await tableExists("moni_contas")) && !(await indexExists("moni_contas_empresa_idx"))) {
     await sql.unsafe("create index moni_contas_empresa_idx on moni_contas (empresa)");

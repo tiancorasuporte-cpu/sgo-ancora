@@ -101,6 +101,9 @@ async function garantirMoniVinculos(sql: ReturnType<typeof sgoSql>) {
   await sql.unsafe("alter table public.omie_contratos add column if not exists dados_adic_nf text");
   await sql.unsafe("alter table public.omie_contratos add column if not exists obs_lida_em timestamptz");
   await sql.unsafe("alter table public.moni_contas add column if not exists cidade varchar(80)");
+  // Conta que sumiu do Moni (excluída lá) e contrato que sumiu da Omie: marcados no sincronismo, nunca apagados.
+  await sql.unsafe("alter table public.moni_contas add column if not exists excluido_em timestamptz");
+  await sql.unsafe("alter table public.omie_contratos add column if not exists excluido_em timestamptz");
   await sql.unsafe(`
     create table if not exists sgo.moni_conta_dono (
       empresa smallint not null,
