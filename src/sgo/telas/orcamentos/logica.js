@@ -83,13 +83,14 @@ function menuOrc(b){
   var aberto=document.querySelector('.menu[data-dono="'+b.dataset.menu+'"]');fecharMenus();if(aberto)return;
   var o=S.lista.find(function(x){return x.id===b.dataset.menu});if(!o)return;
   var m=document.createElement("div");m.className="menu";m.setAttribute("role","menu");m.dataset.dono=b.dataset.menu;
-  var ac=[["abrir","Abrir / editar"],["doc","Visualizar · PDF · imprimir"],["dup","Duplicar como novo"],["opp",o.op_id?"Na oportunidade "+(o.op_cod||"")+" (CRM)":"Enviar para oportunidade (CRM)",!!o.op_id||!!o.os_num],["pedido",o.op_id?"Enviar ao pedido: pela oportunidade "+(o.op_cod||"")+" no CRM":"Enviar ao pedido (abre OS)",!!o.os_num||!!o.op_id],["del","Excluir",!!o.os_num,"del"]];
+  var ac=[["abrir","Abrir / editar"],["doc","Visualizar · PDF · imprimir"],["dup","Duplicar como novo"],["fun","Fundir com outros orçamentos"],["opp",o.op_id?"Na oportunidade "+(o.op_cod||"")+" (CRM)":"Enviar para oportunidade (CRM)",!!o.op_id||!!o.os_num],["pedido",o.op_id?"Enviar ao pedido: pela oportunidade "+(o.op_cod||"")+" no CRM":"Enviar ao pedido (abre OS)",!!o.os_num||!!o.op_id],["del","Excluir",!!o.os_num,"del"]];
   m.innerHTML=ac.map(function(a){return'<button type="button" role="menuitem" data-ac="'+a[0]+'"'+(a[2]?" disabled":"")+(a[3]?' class="'+a[3]+'"':"")+">"+a[1]+"</button>"}).join("");
   document.body.appendChild(m);posMenu(m,b);m.querySelector("button:not([disabled])").focus();
   m.onclick=function(e){var x=e.target.closest("[data-ac]");if(!x||x.disabled)return;fecharMenus();var ac=x.dataset.ac;
     if(ac==="abrir")abrirOrc(o.id);
     else if(ac==="doc")api("GET","/api/orcamentos/"+o.id).then(function(d){documento(edDe(d.item),true)}).catch(function(er){toast(er.message)});
     else if(ac==="dup")api("GET","/api/orcamentos/"+o.id).then(function(d){duplicar(d.item)}).catch(function(er){toast(er.message)});
+    else if(ac==="fun")fundir(o.id);
     else if(ac==="opp")enviarOportunidade(o);
     else if(ac==="pedido")enviarPedido(o);
     else if(ac==="del")excluir(o)};
@@ -189,6 +190,59 @@ function enriquecerItensCatalogo(E){
 }
 function abrirOrc(id){if(S.E&&S.E.id!==id&&!sairEditor())return;api("GET","/api/orcamentos/"+id).then(function(d){var E=edDe(d.item);return enriquecerItensCatalogo(E).then(function(){E.base=snap(E);S.E=E;desenhar();window.scrollTo(0,0)})}).catch(function(e){toast(e.message)})}
 function duplicar(it){var E=edDe(it);E.id=null;E.num=null;E.versao=0;E.status="salvo";E.os_num=null;E.lt=null;E.criado_nome="";E.criado_em=null;E.validade=hojeISO(15);E.base="";enriquecerItensCatalogo(E).then(function(){S.E=E;desenhar();window.scrollTo(0,0);toast("Cópia de "+it.num+": confira e clique em Salvar para gerar o número novo.",5000)})}
+/* ===================== FUSÃO DE ORÇAMENTOS ===================== */
+function fundirChave(i){if(ehSvc(i))return"s"+(i.mo_id!=null&&i.mo_id!==""?i.mo_id:norm(i.descricao).trim());return"p"+(i.produto_id?i.produto_id:norm((i.codigo||"")+"|"+(i.descricao||"")).trim())}
+function somaQtd(a,b){return Math.round((num(a)+num(b))*1000)/1000}
+function fundirEm(E,outros){var difPreco=[],mp={};
+  E.itens.forEach(function(i){mp[fundirChave(i)]=i});
+  outros.forEach(function(o){var D=edDe(o);
+    D.itens.forEach(function(i){var k=fundirChave(i),x=mp[k];
+      if(x){x.qtd=somaQtd(x.qtd,i.qtd);if(r2(num(x.preco))!==r2(num(i.preco))&&difPreco.indexOf(x.descricao)<0)difPreco.push(x.descricao||x.codigo||"item");if(i.obs&&String(x.obs||"").indexOf(i.obs)<0)x.obs=x.obs?x.obs+" · "+i.obs:i.obs}
+      else{var n=Object.assign({},i);mp[k]=n;E.itens.push(n)}});
+    if(D.mensal.ativo&&D.mensal.itens.length){var M=E.mensal;if(!M.ativo){M.ativo=true;M.prazo_meses=D.mensal.prazo_meses;M.inicio=D.mensal.inicio}
+      D.mensal.itens.forEach(function(i){var x=M.itens.find(function(y){return y.servico_id===i.servico_id});
+        if(x){x.qtd=somaQtd(x.qtd,i.qtd);if(r2(num(x.preco))!==r2(num(i.preco))&&difPreco.indexOf(x.descricao)<0)difPreco.push(x.descricao||"serviço mensal")}
+        else M.itens.push(Object.assign({},i))})}
+    E.desconto=r2(num(E.desconto)+num(D.desconto))});
+  ordenar(E);return difPreco}
+function fundir(baseId){
+  if(S.E&&S.E.id===baseId&&sujo()){toast("Salve as alterações deste orçamento antes de fundir.",5000);return}
+  var base=(S.lista||[]).find(function(x){return x.id===baseId});if(!base)return;
+  var trav=!!base.os_num,soCli=!!base.parceiro_id,q="",sel={};
+  var ov=document.createElement("div");ov.className="ov";ov.setAttribute("role","dialog");ov.setAttribute("aria-label","Fundir orçamentos");
+  ov.innerHTML='<div class="card" style="max-width:720px;margin:40px auto"><div class="card-h"><span class="card-t">Fundir orçamentos com '+esc(base.num)+'</span></div><div class="card-b" style="display:flex;flex-direction:column;gap:12px">'+
+    '<div>Escolha os orçamentos que vão entrar junto com o <b>'+esc(base.num)+'</b> ('+esc(base.cliente)+'). Produto ou serviço igual tem a quantidade somada; os diferentes entram na lista, primeiro os produtos e depois os serviços.</div>'+
+    '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><input class="field" type="search" id="fu-q" placeholder="Buscar por número ou cliente" style="flex:1;min-width:220px">'+(base.parceiro_id?'<label class="ck" style="margin:0"><input type="checkbox" id="fu-cli" checked><span>Só deste cliente</span></label>':"")+'</div>'+
+    '<div id="fu-lista" style="max-height:320px;overflow:auto;border:1px solid #e3e3dc;border-radius:8px"></div>'+
+    '<div class="f"><span class="flabel">Onde fica o resultado</span>'+
+      '<label class="ck" style="margin:0"><input type="radio" name="fu-dest" value="manter"'+(trav?" disabled":" checked")+'><span>Manter neste orçamento ('+esc(base.num)+')<small>'+(trav?"Não dá: ele já foi enviado ao pedido.":"Os itens entram no "+esc(base.num)+", que fica com o mesmo número.")+'</small></span></label>'+
+      '<label class="ck" style="margin:0"><input type="radio" name="fu-dest" value="novo"'+(trav?" checked":"")+'><span>Gerar um novo orçamento<small>Cria um orçamento novo com tudo junto; o '+esc(base.num)+' fica como está.</small></span></label></div>'+
+    '<div class="dica">Os outros orçamentos escolhidos não são alterados. O resultado abre no editor para você conferir e clicar em Salvar.</div>'+
+    '<div class="erro" id="fu-err"></div><div style="display:flex;gap:8px;justify-content:flex-end;align-items:center"><span class="dica" id="fu-n" style="margin-right:auto"></span><button class="btn ghost" type="button" id="fu-c">Cancelar</button><button class="btn adv" type="button" id="fu-ok" disabled>Fundir</button></div></div></div>';
+  document.body.appendChild(ov);
+  var fechar=function(){ov.remove()};$("#fu-c").onclick=fechar;ov.addEventListener("click",function(e){if(e.target===ov)fechar()});
+  var conta=function(){var n=Object.keys(sel).length;$("#fu-n").textContent=n?n+" selecionado"+(n>1?"s":""):"";$("#fu-ok").disabled=!n};
+  var lista=function(){var qq=norm(q).split(/\s+/).filter(Boolean);
+    var its=(S.lista||[]).filter(function(o){if(o.id===base.id)return false;if(soCli&&o.parceiro_id!==base.parceiro_id&&!sel[o.id])return false;var t=norm([o.num,o.cliente,o.criado_nome,o.cidade].join(" "));return qq.every(function(p){return t.indexOf(p)>=0})});
+    $("#fu-lista").innerHTML=its.length?its.slice(0,200).map(function(o){var st=ST[o.status]||ST.salvo;return'<label class="ck" style="margin:0;padding:8px 12px;border-bottom:1px solid #efefe9;display:flex;gap:10px;align-items:center"><input type="checkbox" data-fu="'+esc(o.id)+'"'+(sel[o.id]?" checked":"")+'><span style="flex:1"><b>'+esc(o.num)+"</b> · "+esc(o.cliente)+'<small>'+(o.n_itens||0)+" ite"+(o.n_itens===1?"m":"ns")+" · "+brl(o.total)+(o.mensal?" + "+brl(o.mensal)+"/mês":"")+" · "+esc(o.criado_nome||"")+" · "+dataHora(o.criado_em)+'</small></span><span class="pill '+st[1]+'">'+st[0]+"</span></label>"}).join(""):'<div class="vazio" style="padding:16px">'+(soCli?"Nenhum outro orçamento deste cliente. Desmarque “Só deste cliente” para ver todos.":"Nenhum orçamento encontrado.")+"</div>";
+    $$("[data-fu]").forEach(function(c){c.onchange=function(){if(c.checked)sel[c.dataset.fu]=1;else delete sel[c.dataset.fu];conta()}})};
+  $("#fu-q").oninput=function(){q=this.value;lista()};
+  var fc=$("#fu-cli");if(fc)fc.onchange=function(){soCli=fc.checked;lista()};
+  lista();conta();$("#fu-q").focus();
+  $("#fu-ok").onclick=function(){var b=this,ids=Object.keys(sel);if(!ids.length)return;var dest=(ov.querySelector('input[name="fu-dest"]:checked')||{}).value;if(!dest){$("#fu-err").textContent="Escolha onde fica o resultado.";return}
+    if(S.E&&S.E.id!==base.id&&!sairEditor())return;
+    b.disabled=true;$("#fu-err").textContent="";
+    var numDe=function(id){var o=S.lista.find(function(x){return x.id===id});return String(o&&o.num||"")};
+    var pedir=[base.id].concat(ids.sort(function(a,c){return numDe(a).localeCompare(numDe(c))}));
+    Promise.all(pedir.map(function(id){return api("GET","/api/orcamentos/"+id).then(function(d){return d.item})})).then(function(r){
+      var E=edDe(r[0]),nums=r.slice(1).map(function(o){return o.num});
+      if(dest==="novo"){E.id=null;E.num=null;E.versao=0;E.status="salvo";E.os_num=null;E.lt=null;E.op=null;E.autorizacao=null;E.criado_nome="";E.criado_em=null;E.validade=hojeISO(15);E.base=""}
+      else E.base=snap(E);
+      var dif=fundirEm(E,r.slice(1));
+      return enriquecerItensCatalogo(E).then(function(){fechar();S.E=E;desenhar();window.scrollTo(0,0);
+        toast((dest==="novo"?"Novo orçamento com "+base.num+", ":base.num+" + ")+nums.join(", ")+": "+E.itens.length+" ite"+(E.itens.length===1?"m":"ns")+". Confira e clique em Salvar."+(dif.length?" Preço diferente entre os orçamentos (ficou o do "+base.num+"): "+dif.slice(0,3).join(", ")+(dif.length>3?"…":"")+".":""),dif.length?12000:7000)})
+    }).catch(function(e){$("#fu-err").textContent=e.message;b.disabled=false})};
+}
 function carregarCliente(E,id){return api("GET","/api/cadastros/parceiros/"+id).then(function(d){var p=d.item;E.cli={id:p.id,razao:p.razao,fantasia:p.fantasia,documento:p.documento,endereco:p.endereco,bairro:p.bairro,cidade:p.cidade,uf:p.uf,cep:p.cep,telefone:p.telefone,email:p.email,contato:p.contato,ie:p.ie}})}
 function calc(E){var sub=0,sv=0;E.itens.forEach(function(i){i._t=r2(num(i.qtd)*num(i.preco)*(1-Math.min(100,Math.max(0,num(i.desc)))/100));sub+=i._t;if(ehSvc(i))sv+=i._t});sub=r2(sub);sv=r2(sv);var d=Math.min(sub,Math.max(0,r2(num(E.desconto))));return{sub:sub,desc:d,total:r2(sub-d),sv:sv,pr:r2(sub-sv)}}
 function ehSvc(i){return!!i&&i.tipo==="servico"}
@@ -284,7 +338,7 @@ function desenharEditor(){
   h+='<div class="barra"><div><div class="tt" id="b-tot">'+barraTot(E)+'</div><div class="st" id="b-st"></div></div><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">';
   if(E.id){
     h+='<label class="sub" for="e-st" style="color:#E6E6E0">Situação</label><select class="field" id="e-st" style="width:auto;min-height:40px"'+(tv?" disabled":"")+">"+Object.keys(ST).map(function(k){return'<option value="'+k+'"'+(E.status===k?" selected":"")+">"+ST[k][0]+"</option>"}).join("")+"</select>";
-    h+='<button class="btn bt-claro" type="button" id="bt-dup">Duplicar</button>';
+    h+='<button class="btn bt-claro" type="button" id="bt-dup">Duplicar</button><button class="btn bt-claro" type="button" id="bt-fun">Fundir orçamentos</button>';
     if(!tv&&!E.op)h+='<button class="btn bt-claro" type="button" id="bt-opp">Enviar para oportunidade</button><button class="btn bt-claro" type="button" id="bt-ped">Enviar ao pedido</button>';
     if(E.op)h+='<button class="btn bt-claro" type="button" id="bt-op2">Abrir oportunidade '+esc(E.op.cod||"")+'</button>';
   }
@@ -363,6 +417,7 @@ function ligarEditor(){
   (function(){var b=$("#bt-anl");if(!b)return;b.onclick=function(){analise(E)};if(ANL.pode){b.hidden=false;return}api("GET","/api/analise-lucro/config").then(function(){ANL.pode=true;var x=$("#bt-anl");if(x)x.hidden=false}).catch(function(){})})();
   var bs=$("#bt-salvar");if(bs)bs.onclick=salvar;
   var sel=$("#e-st");if(sel)sel.onchange=function(){if(sujo()){toast("Salve as alterações antes de mudar a situação.");sel.value=E.status;return}api("POST","/api/orcamentos/"+E.id+"/status",{status:sel.value}).then(function(d){var n=edDe(d.item);n.base=snap(n);S.E=n;desenharEditor();toast("Situação: "+ST[n.status][0]+".");carregarListaSilenciosa()}).catch(function(er){toast(er.message);sel.value=E.status})};
+  var bf=$("#bt-fun");if(bf)bf.onclick=function(){fundir(E.id)};
   var bd=$("#bt-dup");if(bd)bd.onclick=function(){if(!sairEditor())return;api("GET","/api/orcamentos/"+E.id).then(function(d){duplicar(d.item)})};
   [$("#bt-op"),$("#bt-op2")].forEach(function(b){if(b)b.onclick=function(){if(!sairEditor())return;irPara("/comercial/crm?op="+encodeURIComponent(E.op.id))}});
   var bo=$("#bt-opp");if(bo)bo.onclick=function(){if(sujo()){toast("Salve as alterações antes de enviar para oportunidade.");return}enviarOportunidade({id:E.id,num:E.num,cliente:(E.cli&&(E.cli.fantasia||E.cli.razao))||""})};
