@@ -885,7 +885,7 @@ function resumoHistorico(d, row) {
 }
 function detalheHistorico(d, row) {
   const rel = d.rel && typeof d.rel === "object" ? d.rel : {};
-  const fotos = (Array.isArray(rel.fotos) ? rel.fotos : []).filter((f) => typeof f === "string" && (f.startsWith("/api/fotos/") || f.startsWith("data:image"))).slice(0, 12);
+  const fotos = (Array.isArray(rel.fotos) ? rel.fotos : []).filter((f) => typeof f === "string" && (f.startsWith("/api/fotos/") || f.startsWith("data:image"))).slice(0, 30);
   const assinatura = typeof rel.assinatura === "string" && (rel.assinatura.startsWith("/api/fotos/") || rel.assinatura.startsWith("data:image")) ? rel.assinatura : "";
   return Object.assign(resumoHistorico(d, row), {
     obs: txt(d.obs, 2000),
@@ -893,10 +893,12 @@ function detalheHistorico(d, row) {
     rel: { texto: txt(rel.texto, 4000), fotos, assinatura, assinNome: txt(rel.assinNome, 120), por: txt(rel.por, 120), quando: txt(rel.quando, 40) },
     itens: (Array.isArray(d.itens) ? d.itens : []).slice(0, 80).map((i) => ({ qtd: txt(i.qtd, 20), nome: txt(i.nome, 160), st: txt(i.st, 20) })),
     checks: (Array.isArray(d.checks) ? d.checks : []).slice(0, 20).map((ch) => ({
+      id: String(ch.id || ""),
       nome: txt(ch.nome, 120),
       status: ch.status === "feito" ? "feito" : "pendente",
       obs: txt(ch.obs, 2000),
       itens: (Array.isArray(ch.itens) ? ch.itens : []).slice(0, 40).map((it) => ({
+        id: String(it.id || ""),
         rotulo: txt(it.rotulo, 200),
         resultado: it.resultado === "ok" || it.resultado === "nok" || it.resultado === "na" ? it.resultado : "",
         obs: txt(it.obs, 500),
@@ -1084,6 +1086,65 @@ async function osBonificarRota(request, env, usuario) {
   }
   return json({ erro: "A OS mudou agora há pouco. Tente de novo." }, 409);
 }
+/* Escritório inclui foto que o técnico esqueceu (resolução ou item do checklist). O app não usa esta rota. */
+async function osIncluirFotos(request, env, u) {
+  if (u && !ehAdmin(u) && !podeUsar(u, "at-os") && !podeUsar(u, "at-agenda")) return json({ erro: "Seu acesso é só consulta nesta área." }, 403);
+  let b = {};
+  try { b = await request.json(); } catch (e) { b = {}; }
+  const id = String(b.id || "");
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) return json({ erro: "OS inválida." }, 400);
+  const destino = b.destino === "check" ? "check" : "rel";
+  const checkId = String(b.checkId || "");
+  const itemId = String(b.itemId || "");
+  const urls = (Array.isArray(b.urls) ? b.urls : []).map(String).filter((url) => {
+    const m = url.match(/^\/api\/fotos\/([A-Za-z0-9_-]{1,40})\/([a-z0-9-]{8,40})\.jpg$/i);
+    return !!(m && m[1] === id);
+  }).slice(0, 8);
+  if (!urls.length) return json({ erro: "Nenhuma foto válida." }, 400);
+  const quem = u ? (u.nome || u.login) : "Assistência";
+  for (let tent = 0; tent < 3; tent++) {
+    const row = await env.DB.prepare("SELECT id, num, dados, versao FROM ordens_servico WHERE id = ?").bind(id).first();
+    if (!row) return json({ erro: "OS não encontrada." }, 404);
+    let d;
+    try { d = JSON.parse(row.dados || "{}"); } catch (e) { return json({ erro: "OS com dados inválidos." }, 400); }
+    if (destino === "rel") {
+      const rel = d.rel && typeof d.rel === "object" ? d.rel : { texto: "" };
+      const fotos = Array.isArray(rel.fotos) ? rel.fotos.slice() : [];
+      for (const url of urls) if (fotos.indexOf(url) < 0) fotos.push(url);
+      if (fotos.length > 30) return json({ erro: "Essa resolução já tem o máximo de fotos." }, 400);
+      d.rel = Object.assign({}, rel, { fotos: fotos });
+    } else {
+      let achou = false;
+      d.checks = (Array.isArray(d.checks) ? d.checks : []).map((ch) => {
+        if (String(ch.id) !== checkId) return ch;
+        return Object.assign({}, ch, {
+          itens: (Array.isArray(ch.itens) ? ch.itens : []).map((it) => {
+            if (String(it.id) !== itemId) return it;
+            achou = true;
+            const fotos = Array.isArray(it.fotos) ? it.fotos.slice() : [];
+            for (const url of urls) {
+              const m = url.match(/\/([a-z0-9-]{8,40})\.jpg$/i);
+              if (m && fotos.indexOf(m[1]) < 0) fotos.push(m[1]);
+            }
+            return Object.assign({}, it, { fotos: fotos.slice(0, 30) });
+          })
+        });
+      });
+      if (!achou) return json({ erro: "Item do checklist não encontrado." }, 404);
+    }
+    const agora = Date.now();
+    const p2 = (n) => (n < 10 ? "0" : "") + n;
+    const dt = new Date(agora - 3 * 36e5);
+    const quando = p2(dt.getUTCDate()) + "/" + p2(dt.getUTCMonth() + 1) + " " + p2(dt.getUTCHours()) + ":" + p2(dt.getUTCMinutes());
+    const acao = (destino === "rel" ? "Foto incluída na resolução pelo escritório" : "Foto incluída no checklist pelo escritório") + " (" + urls.length + ")";
+    d.hist = (Array.isArray(d.hist) ? d.hist : []).concat([{ quando: quando, quem: quem, acao: acao }]);
+    const r = await env.DB.prepare("UPDATE ordens_servico SET dados = ?, versao = versao + 1, atualizado_em = ?, atualizado_por = ? WHERE id = ? AND versao = ?").bind(JSON.stringify(d), agora, u ? u.login : "sistema", row.id, row.versao).run();
+    if (!r.meta.changes) continue;
+    await env.DB.prepare("INSERT INTO auditoria (quando, email, colecao, doc_id, num, acao) VALUES (?,?,?,?,?,?)").bind(agora, u ? u.login : "sistema", "os", row.id, row.num, acao.slice(0, 300)).run();
+    return json({ ok: true });
+  }
+  return json({ erro: "A OS mudou agora há pouco. Tente de novo." }, 409);
+}
 async function osFinalizadasRota(request, env, url, usuario) {
   const u = usuario && typeof usuario === "object" ? usuario : null;
   const pode = !u || ehAdmin(u) || podeVer(u, "at-os") || podeVer(u, "at-fin");
@@ -1244,6 +1305,10 @@ async function rotaDocs(request, env, url, usuario) {
   if (url.pathname === "/api/os/bonificar" && request.method === "POST") {
     try { return await osBonificarRota(request, env, usuario); }
     catch (e) { return json({ erro: "Falha na bonificação. Tente de novo." }, 500); }
+  }
+  if (url.pathname === "/api/os/fotos" && request.method === "POST") {
+    try { return await osIncluirFotos(request, env, usuario); }
+    catch (e) { return json({ erro: "Falha ao incluir a foto. Tente de novo." }, 500); }
   }
   if (url.pathname === "/api/os/finalizadas" || url.pathname === "/api/os/finalizadas/voltar" || url.pathname === "/api/os/finalizadas/faturamento") {
     try { return await osFinalizadasRota(request, env, url, usuario); }

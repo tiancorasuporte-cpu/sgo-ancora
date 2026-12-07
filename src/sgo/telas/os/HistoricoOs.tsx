@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { apiDc } from "@/sgo/lib/dc";
+import { gravarFotosOs, IncluirFoto } from "@/sgo/telas/os/IncluirFoto";
 import { ligarFinanceiroOs } from "@/sgo/telas/os/complementos";
 
 type FinOs = { abrir: (id: string) => void; pode: () => Promise<boolean> };
@@ -33,6 +34,7 @@ const SITUACOES: { v: Situacao; label: string }[] = [
 
 type Item = { qtd: string; nome: string; st: string };
 type CheckItem = {
+  id?: string;
   rotulo: string;
   resultado: string;
   obs: string;
@@ -40,7 +42,7 @@ type CheckItem = {
   fotos?: string[];
 };
 const RES: Record<string, string> = { ok: "OK", nok: "NÃO", na: "N/A" };
-type Check = { nome: string; status: string; obs: string; itens: CheckItem[] };
+type Check = { id?: string; nome: string; status: string; obs: string; itens: CheckItem[] };
 type Hist = { quando: string; quem: string; acao: string };
 type Detalhe = Resumo & {
   obs: string;
@@ -90,6 +92,7 @@ export function HistoricoOs() {
   const [ocupado, setOcupado] = useState(false);
   const [situacao, setSituacao] = useState<Situacao>("finalizadas");
   const [verFin, setVerFin] = useState(false);
+  const [fotoBusy, setFotoBusy] = useState("");
 
   // Análise financeira da OS: só para quem tem "Vê análise financeira" (ou administrador)
   useEffect(() => {
@@ -174,9 +177,9 @@ export function HistoricoOs() {
     setOs(null);
   }
 
-  async function abrir(id: string) {
+  async function abrir(id: string, silencioso?: boolean) {
     setAberta(id);
-    setOs(null);
+    if (!silencioso) setOs(null);
     setErro("");
     try {
       const r = await apiDc("GET", "/api/os/historico?id=" + encodeURIComponent(id));
@@ -189,6 +192,25 @@ export function HistoricoOs() {
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível abrir a OS.");
       setAberta(null);
+    }
+  }
+
+  async function incluirFoto(
+    destino: "rel" | "check",
+    files: File[],
+    alvo?: { checkId: string; itemId: string },
+  ) {
+    if (!os) return;
+    const id = os.id;
+    setFotoBusy(destino === "rel" ? "rel" : "check:" + (alvo?.itemId || ""));
+    setErro("");
+    try {
+      await gravarFotosOs(id, destino, files, alvo);
+      await abrir(id, true);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível incluir a foto.");
+    } finally {
+      setFotoBusy("");
     }
   }
 
@@ -454,6 +476,9 @@ export function HistoricoOs() {
                         ))}
                       </div>
                     ) : null}
+                    {!os.excluida ? (
+                      <IncluirFoto busy={fotoBusy === "rel"} onFiles={(files) => void incluirFoto("rel", files)} />
+                    ) : null}
                     {os.rel.assinatura ? (
                       <div className="hist-assin">
                         <img src={os.rel.assinatura} alt="Assinatura do cliente" />
@@ -515,6 +540,14 @@ export function HistoricoOs() {
                                     </a>
                                   ))}
                                 </div>
+                              ) : null}
+                              {ch.id && it.id ? (
+                                <IncluirFoto
+                                  busy={fotoBusy === "check:" + it.id}
+                                  onFiles={(files) =>
+                                    void incluirFoto("check", files, { checkId: ch.id || "", itemId: it.id || "" })
+                                  }
+                                />
                               ) : null}
                             </div>
                           ))}

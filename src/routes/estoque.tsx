@@ -333,7 +333,9 @@ function EstoquePage() {
       const rows = teamStock.filter((r) => r.teamId === t.id);
       const q = equipeQuery.trim().toLowerCase();
       const filtered = q
-        ? rows.filter((r) => r.nome.toLowerCase().includes(q))
+        ? rows.filter((r) =>
+            `${r.nome} ${r.codigoInterno || ""}`.toLowerCase().includes(q),
+          )
         : rows;
       const totalQty = filtered.reduce((s, r) => s + r.quantidade, 0);
       return {
@@ -1334,6 +1336,7 @@ function EstoquePage() {
                       <div className="min-w-0">
                         <p className="font-semibold text-on-surface">{row.nome}</p>
                         <p className="text-label-md text-on-surface-variant">
+                          {row.codigoInterno ? `Cód. ${row.codigoInterno} · ` : ""}
                           Saldo {formatQty(row.quantidade)} · atualizado{" "}
                           {formatDateTime(row.updatedAt)}
                         </p>

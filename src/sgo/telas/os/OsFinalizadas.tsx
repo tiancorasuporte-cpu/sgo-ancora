@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { apiDc } from "@/sgo/lib/dc";
+import { gravarFotosOs, IncluirFoto } from "@/sgo/telas/os/IncluirFoto";
 import { ligarFinanceiroOs, ligarOmieEnvio } from "@/sgo/telas/os/complementos";
 
 /* Assistência › OS finalizadas: OS que já passaram do passo 8 (fechamento com o cliente).
@@ -42,7 +43,7 @@ type Fat = {
   fonteMO: string;
   cobertura: string;
 };
-type CheckItem = { rotulo: string; resultado: string; obs: string; valor?: string };
+type CheckItem = { id?: string; rotulo: string; resultado: string; obs: string; valor?: string; fotos?: string[] };
 type Detalhe = {
   id: string;
   num: string;
@@ -56,7 +57,7 @@ type Detalhe = {
   subproblema: { nome: string; problema: string } | null;
   rel: { texto: string; fotos: string[]; assinatura: string; assinNome: string; por: string; quando: string };
   itens: { qtd: string; nome: string; st: string }[];
-  checks: { nome: string; status: string; obs: string; itens: CheckItem[] }[];
+  checks: { id?: string; nome: string; status: string; obs: string; itens: CheckItem[] }[];
   hist: { quando: string; quem: string; acao: string }[];
 };
 type Extra = {
@@ -164,6 +165,7 @@ export function OsFinalizadas() {
   const [sit, setSit] = useState<Record<string, Sit>>({});
   const [sitUltima, setSitUltima] = useState(0);
   const [sitRodando, setSitRodando] = useState(false);
+  const [fotoBusy, setFotoBusy] = useState("");
 
   async function carregarSit() {
     const r = await apiDc("GET", "/api/os/omie-situacao");
@@ -212,9 +214,9 @@ export function OsFinalizadas() {
       .catch(() => setVerFin(false));
   }, []);
 
-  async function abrir(id: string) {
+  async function abrir(id: string, silencioso?: boolean) {
     setAbertaId(id);
-    setAberta(null);
+    if (!silencioso) setAberta(null);
     setErro("");
     try {
       const r = await apiDc("GET", "/api/os/finalizadas?id=" + encodeURIComponent(id));
@@ -225,6 +227,27 @@ export function OsFinalizadas() {
       setAbertaId(null);
     }
   }
+  async function incluirFoto(
+    destino: "rel" | "check",
+    files: File[],
+    alvo?: { checkId: string; itemId: string },
+  ) {
+    if (!aberta) return;
+    const id = aberta.os.id;
+    setFotoBusy(destino === "rel" ? "rel" : "check:" + (alvo?.itemId || ""));
+    setErro("");
+    setAviso("");
+    try {
+      await gravarFotosOs(id, destino, files, alvo);
+      setAviso(files.length === 1 ? "Foto incluída." : "Fotos incluídas.");
+      await abrir(id, true);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível incluir a foto.");
+    } finally {
+      setFotoBusy("");
+    }
+  }
+
   function fechar() {
     setAbertaId(null);
     setAberta(null);
@@ -699,6 +722,7 @@ export function OsFinalizadas() {
                         ))}
                       </div>
                     ) : null}
+                    <IncluirFoto busy={fotoBusy === "rel"} onFiles={(files) => void incluirFoto("rel", files)} />
                     {d.rel.assinatura ? (
                       <div className="hist-assin">
                         <img src={d.rel.assinatura} alt="Assinatura do cliente" />
@@ -731,12 +755,31 @@ export function OsFinalizadas() {
                           </div>
                           {ch.obs ? <p className="z3m">{ch.obs}</p> : null}
                           {ch.itens.map((it, j) => (
-                            <p key={it.rotulo + j} className="os-mute">
-                              {it.resultado ? (RES[it.resultado] || it.resultado.toUpperCase()) + " · " : ""}
-                              {it.rotulo}
-                              {it.valor ? ": " + it.valor : ""}
-                              {it.obs ? " — " + it.obs : ""}
-                            </p>
+                            <div key={(it.id || it.rotulo) + j}>
+                              <p className="os-mute">
+                                {it.resultado ? (RES[it.resultado] || it.resultado.toUpperCase()) + " · " : ""}
+                                {it.rotulo}
+                                {it.valor ? ": " + it.valor : ""}
+                                {it.obs ? " — " + it.obs : ""}
+                              </p>
+                              {it.fotos && it.fotos.length ? (
+                                <div className="os-ck-fotos">
+                                  {it.fotos.map((f) => (
+                                    <a key={f} href={f} target="_blank" rel="noreferrer">
+                                      <img src={f} alt={"Foto: " + it.rotulo} />
+                                    </a>
+                                  ))}
+                                </div>
+                              ) : null}
+                              {ch.id && it.id ? (
+                                <IncluirFoto
+                                  busy={fotoBusy === "check:" + it.id}
+                                  onFiles={(files) =>
+                                    void incluirFoto("check", files, { checkId: ch.id || "", itemId: it.id || "" })
+                                  }
+                                />
+                              ) : null}
+                            </div>
                           ))}
                         </div>
                       ))}

@@ -1687,6 +1687,23 @@ export function QuadroOsView({ v }: { v: any }) {
                             </Fragment>
                           ))}
                         </div>
+                        {typeof v["open"]?.["addFotoRel"] === "function" ? (
+                          <label className={"os-foto-add"}>
+                            {v["open"]?.["fotoBusy"] === "rel" ? "Enviando foto…" : "Incluir foto"}
+                            <input
+                              type={"file"}
+                              accept={"image/*"}
+                              multiple
+                              disabled={!!v["open"]?.["fotoBusy"]}
+                              onChange={(ev) => {
+                                const files = ev.target.files;
+                                const add = v["open"]?.["addFotoRel"];
+                                if (files && files.length && typeof add === "function") add(files);
+                                ev.target.value = "";
+                              }}
+                            />
+                          </label>
+                        ) : null}
                       </div>
                     </>
                   ) : null}
@@ -1759,7 +1776,7 @@ export function QuadroOsView({ v }: { v: any }) {
                   ) : null}
                   {E(v["isAbaChecklist"]) ? (
                   <div className={"os-mod-pane"} role={"tabpanel"}>
-                  <OsCampo os={{ ...(v["open"] || {}), pausarCom: v["pausarCom"], retomar: v["retomar"], definirSub: v["definirSub"], anexarCheck: v["anexarCheck"], obsDoCheck: v["obsDoCheck"], tirarCheck: v["tirarCheck"], marcarCheck: v["marcarCheck"] }} />
+                  <OsCampo os={{ ...(v["open"] || {}), pausarCom: v["pausarCom"], retomar: v["retomar"], definirSub: v["definirSub"], anexarCheck: v["anexarCheck"], obsDoCheck: v["obsDoCheck"], tirarCheck: v["tirarCheck"], marcarCheck: v["marcarCheck"], addFotoCheck: v["addFotoCheck"], fotoBusy: v["fotoBusy"] }} />
                   </div>
                   ) : null}
                   {E(v["isAbaHistorico"]) ? (

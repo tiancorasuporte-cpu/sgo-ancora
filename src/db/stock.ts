@@ -185,7 +185,8 @@ export async function listProductStock(input?: {
     left join product_stock s on s.product_id = p.id
     where p.inactive = false
       and (
-        coalesce(p.estoque_fiscal, 0) > 0
+        ${like}::text is not null
+        or coalesce(p.estoque_fiscal, 0) > 0
         or coalesce(s.quantidade_fisica, 0) > 0
         or exists (select 1 from product_stock_moves m where m.product_id = p.id)
       )
@@ -207,7 +208,16 @@ export async function listProductStock(input?: {
           and coalesce(s.quantidade_fisica, 0) <= coalesce(s.estoque_minimo, 0)
         )
       )
-    order by p.descricao asc, p.codigo_produto asc
+    order by
+      case
+        when ${query}::text is not null and (
+          lower(coalesce(p.codigo_interno, '')) = lower(${query}::text)
+          or cast(p.codigo_produto as text) = ${query}::text
+        ) then 0
+        else 1
+      end,
+      p.descricao asc,
+      p.codigo_produto asc
     limit ${limit}
     offset ${offset}
   `;
@@ -234,7 +244,8 @@ export async function countProductStock(input?: {
     left join product_stock s on s.product_id = p.id
     where p.inactive = false
       and (
-        coalesce(p.estoque_fiscal, 0) > 0
+        ${like}::text is not null
+        or coalesce(p.estoque_fiscal, 0) > 0
         or coalesce(s.quantidade_fisica, 0) > 0
         or exists (select 1 from product_stock_moves m where m.product_id = p.id)
       )

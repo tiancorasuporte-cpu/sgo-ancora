@@ -3035,6 +3035,75 @@ export function montar(__EU) {
         return Object.assign({}, r, { checks: checks, hist: hist });
       });
     }
+    /* Foto que o técnico esqueceu: o escritório inclui na resolução ou no item do checklist. */
+    incluirFotos(id, destino, fileList) {
+      var self = this;
+      if (self.soConsulta && self.soConsulta()) return self.avisoConsulta();
+      var files = fileList ? Array.prototype.slice.call(fileList, 0, 8) : [];
+      if (!files.length || self._fotoBusy) return;
+      var c = this.find(id);
+      if (!c) return;
+      var chave = destino && destino.tipo === "check" ? "check:" + destino.ckId + ":" + destino.itemId : "rel";
+      self._fotoBusy = true;
+      self.setState({ fotoBusy: chave });
+      function fim() {
+        self._fotoBusy = false;
+        self.setState({ fotoBusy: "" });
+      }
+      self.filesToAnexos(files, function (ok, recusados) {
+        if (!ok.length) {
+          fim();
+          self.showToast("err", recusados ? "Só imagens podem ser incluídas." : "Nenhuma foto para incluir.");
+          return;
+        }
+        self
+          .enviarAnexosOs(id, ok)
+          .then(function (anexos) {
+            var quem = (EU && EU.nome) || "Assistência";
+            self.patch(id, function (r) {
+              if (!destino || destino.tipo !== "check") {
+                var rel = r.rel && typeof r.rel === "object" ? Object.assign({}, r.rel) : { texto: "" };
+                var fotos = Array.isArray(rel.fotos) ? rel.fotos.slice() : [];
+                anexos.forEach(function (a) {
+                  if (fotos.indexOf(a.url) < 0) fotos.push(a.url);
+                });
+                rel.fotos = fotos.slice(0, 30);
+                return Object.assign({}, r, {
+                  rel: rel,
+                  hist: (r.hist || []).concat([
+                    h(nowLabel(), quem, "Foto incluída na resolução pelo escritório (" + anexos.length + ")"),
+                  ]),
+                });
+              }
+              var checks = (r.checks || []).map(function (ch) {
+                if (ch.id !== destino.ckId) return ch;
+                return Object.assign({}, ch, {
+                  itens: (ch.itens || []).map(function (it) {
+                    if (it.id !== destino.itemId) return it;
+                    var fotos = Array.isArray(it.fotos) ? it.fotos.slice() : [];
+                    anexos.forEach(function (a) {
+                      var m = String(a.url).match(/\/([a-z0-9-]{8,40})\.jpg$/i);
+                      if (m && fotos.indexOf(m[1]) < 0) fotos.push(m[1]);
+                    });
+                    return Object.assign({}, it, { fotos: fotos.slice(0, 30) });
+                  }),
+                });
+              });
+              return Object.assign({}, r, {
+                checks: checks,
+                hist: (r.hist || []).concat([
+                  h(nowLabel(), quem, "Foto incluída no checklist pelo escritório (" + anexos.length + ")"),
+                ]),
+              });
+            });
+            self.showToast("ok", anexos.length === 1 ? "Foto incluída." : anexos.length + " fotos incluídas.");
+          })
+          .catch(function (err) {
+            self.showToast("err", (err && err.message) || "Não foi possível enviar a foto.");
+          })
+          .then(fim);
+      });
+    }
     renderVals() {
       var e = this,
         a = this.state.role,
@@ -3343,6 +3412,13 @@ export function montar(__EU) {
               e.showToast("ok", "Problema da OS " + n.num + " salvo. O t\xE9cnico v\xEA no app."));
           },
           hasRel: !!n.rel,
+          addFotoRel:
+            (n.rel || n.co) && !(e.soConsulta && e.soConsulta())
+              ? function (files) {
+                  e.incluirFotos(n.id, { tipo: "rel" }, files);
+                }
+              : null,
+          fotoBusy: e.state.fotoBusy || "",
           relTexto: n.rel ? n.rel.texto : "",
           relFotos: n.rel && Array.isArray(n.rel.fotos)
             ? n.rel.fotos.filter(function (t) {
@@ -4833,6 +4909,13 @@ export function montar(__EU) {
         marcarCheck: function (ck, item, res, obs) {
           e.marcarCheck(n.id, ck, item, res, obs);
         },
+        addFotoCheck:
+          n && !(e.soConsulta && e.soConsulta())
+            ? function (ck, item, files) {
+                e.incluirFotos(n.id, { tipo: "check", ckId: ck, itemId: item }, files);
+              }
+            : null,
+        fotoBusy: e.state.fotoBusy || "",
         hasVincM: !!this.state.vincM,
         vincM: (function () {
           var m = e.state.vincM,

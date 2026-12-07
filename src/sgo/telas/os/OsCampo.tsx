@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { apiDc } from "@/sgo/lib/dc";
+import { IncluirFoto } from "@/sgo/telas/os/IncluirFoto";
 
 type Item = {
   id: string;
@@ -33,7 +34,15 @@ function foraDaFaixa(it: Item) {
 }
 
 /** Resposta de um item que o técnico preenche no app (foto, número, texto ou escolha). */
-function RespostaApp({ it, osId }: { it: Item; osId: string }) {
+function RespostaApp({
+  it,
+  osId,
+  incluir,
+}: {
+  it: Item;
+  osId: string;
+  incluir?: ReactNode;
+}) {
   const fotos = Array.isArray(it.fotos) ? it.fotos : [];
   const tipo = it.tipo || "check";
   const valor = String(it.valor ?? "").trim();
@@ -54,8 +63,7 @@ function RespostaApp({ it, osId }: { it: Item; osId: string }) {
       ) : null}
       {tipo === "foto" && fotos.length < Math.max(1, Number(it.fotoMin) || 1) ? (
         <span className="os-mute">
-          {fotos.length} de {Math.max(1, Number(it.fotoMin) || 1)} foto(s) · o técnico tira pelo
-          aplicativo.
+          {fotos.length} de {Math.max(1, Number(it.fotoMin) || 1)} foto(s).
         </span>
       ) : null}
       {fotos.length ? (
@@ -77,6 +85,7 @@ function RespostaApp({ it, osId }: { it: Item; osId: string }) {
           })}
         </div>
       ) : null}
+      {incluir}
     </div>
   );
 }
@@ -121,6 +130,8 @@ type Os = {
   obsDoCheck?: (id: string, obs: string) => void;
   tirarCheck?: (id: string) => void;
   marcarCheck?: (ck: string, item: string, res: "ok" | "nok" | "na", obs?: string) => void;
+  addFotoCheck?: (ck: string, item: string, files: File[]) => void;
+  fotoBusy?: string;
 };
 
 function chamado<T>(v: unknown): T | null {
@@ -213,6 +224,11 @@ export function OsCampo({ os }: { os: Os | null | undefined }) {
   const marcar = chamado<
     (ck: string, item: string, res: "ok" | "nok" | "na", obs?: string) => void
   >(os.marcarCheck);
+  const addFoto = chamado<(ck: string, item: string, files: File[]) => void>(os.addFotoCheck);
+  const fotoDe = (ck: string, item: string) =>
+    addFoto ? (
+      <IncluirFoto busy={!!os.fotoBusy} onFiles={(files) => addFoto(ck, item, files)} />
+    ) : null;
 
   return (
     <div className="os-extra">
@@ -252,14 +268,18 @@ export function OsCampo({ os }: { os: Os | null | undefined }) {
         </div>
       ) : null}
 
-      {aberta ? (
+      {aberta || checks.length ? (
         <div className="os-check">
           <div className="os-head">
             <h3 className="z36">Checklist</h3>
-            <a className="btn-ghost" href="/assistencia/checklists">
-              Configurar
-            </a>
+            {aberta ? (
+              <a className="btn-ghost" href="/assistencia/checklists">
+                Configurar
+              </a>
+            ) : null}
           </div>
+          {aberta ? (
+          <>
           <p className="os-mute">
             Escolha o problema e o subproblema. Se houver um checklist vinculado, ele entra sozinho.
             Se houver mais de um, escolha qual vai na OS.
@@ -374,6 +394,8 @@ export function OsCampo({ os }: { os: Os | null | undefined }) {
               </select>
             </label>
           ) : null}
+          </>
+          ) : null}
           {checks.length === 0 ? <div className="os-mute">Nenhum checklist nesta OS.</div> : null}
           {checks.map((ch) => (
             <div key={ch.id} className="os-bloco">
@@ -382,12 +404,13 @@ export function OsCampo({ os }: { os: Os | null | undefined }) {
                 <span className={ch.status === "feito" ? "chip chip-ok" : "chip chip-warn"}>
                   {ch.status === "feito" ? "Preenchido" : "Pendente"}
                 </span>
-                {tirar && ch.status !== "feito" ? (
+                {aberta && tirar && ch.status !== "feito" ? (
                   <button type="button" className="btn-ghost os-mini" onClick={() => tirar(ch.id)}>
                     Remover
                   </button>
                 ) : null}
               </div>
+              {aberta ? (
               <label className="os-mute">
                 Observação
                 <textarea
@@ -398,6 +421,9 @@ export function OsCampo({ os }: { os: Os | null | undefined }) {
                   onBlur={(e) => obsCheck?.(ch.id, e.target.value)}
                 />
               </label>
+              ) : ch.obs ? (
+                <p className="z3m">{ch.obs}</p>
+              ) : null}
               {(ch.itens || [])
                 .filter((it) => ckAplica(it, os))
                 .map((it, n, lista) => {
@@ -415,7 +441,7 @@ export function OsCampo({ os }: { os: Os | null | undefined }) {
                               <em className="os-mute"> · opcional</em>
                             ) : null}
                           </span>
-                          {ehCheck ? (
+                          {ehCheck && aberta ? (
                             <span className="os-row">
                               <button
                                 type="button"
@@ -441,7 +467,7 @@ export function OsCampo({ os }: { os: Os | null | undefined }) {
                             </span>
                           ) : null}
                         </div>
-                        {ehCheck ? (
+                        {ehCheck && aberta ? (
                           <>
                             <input
                               className="field"
@@ -455,14 +481,15 @@ export function OsCampo({ os }: { os: Os | null | undefined }) {
                                   marcar?.(ch.id, it.id, res, e.target.value);
                               }}
                             />
-                            {(it.fotos || []).length ? (
-                              <RespostaApp it={it} osId={String(os.id)} />
-                            ) : null}
+                            <RespostaApp it={it} osId={String(os.id)} incluir={fotoDe(ch.id, it.id)} />
                           </>
                         ) : (
                           <>
-                            <RespostaApp it={it} osId={String(os.id)} />
-                            {it.obs ? <span className="os-mute">Obs.: {it.obs}</span> : null}
+                            {ehCheck && res ? (
+                              <span className="os-mute">{res === "ok" ? "OK" : res === "nok" ? "NOK" : "N/A"}{it.obs ? " — " + it.obs : ""}</span>
+                            ) : null}
+                            <RespostaApp it={it} osId={String(os.id)} incluir={fotoDe(ch.id, it.id)} />
+                            {!ehCheck && it.obs ? <span className="os-mute">Obs.: {it.obs}</span> : null}
                           </>
                         )}
                       </div>

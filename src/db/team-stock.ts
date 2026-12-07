@@ -9,6 +9,7 @@ export type TeamStockRow = {
   teamName: string;
   productId: number;
   nome: string;
+  codigoInterno: string;
   quantidade: number;
   updatedAt: string;
 };
@@ -64,15 +65,19 @@ export async function listTeamStock(input?: {
       s.product_id,
       s.nome,
       s.quantidade,
-      s.updated_at
+      s.updated_at,
+      p.codigo_interno
     from team_stock s
     join assist_teams t on t.id = s.team_id
+    left join omie_products p on p.id = s.product_id
     where s.quantidade > 0
       and (${teamId}::int is null or s.team_id = ${teamId})
       and (
         ${like}::text is null
         or s.nome ilike ${like}
         or t.name ilike ${like}
+        or coalesce(p.codigo_interno, '') ilike ${like}
+        or cast(p.codigo_produto as text) ilike ${like}
       )
     order by t.name asc, s.nome asc
   `;
@@ -81,6 +86,7 @@ export async function listTeamStock(input?: {
     teamName: str(row["team_name"]),
     productId: num(row["product_id"]),
     nome: str(row["nome"]),
+    codigoInterno: str(row["codigo_interno"]),
     quantidade: num(row["quantidade"]),
     updatedAt: iso(row["updated_at"]),
   })) satisfies TeamStockRow[];
