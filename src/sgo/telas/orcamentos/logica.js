@@ -36,6 +36,7 @@ var S={aba:"orc",lista:null,lts:null,q:"",fst:"todos",ltf:"pendente",E:null};
 
 /* ===================== LISTA ===================== */
 function carregar(){
+  if(S.admin==null)api("GET","/api/eu").then(function(e){S.admin=!!(e&&e.admin);if(S.E&&S.E.comodato&&S.E.comodato.ativo)desenharEditor()}).catch(function(){S.admin=false});
   return Promise.all([api("GET","/api/orcamentos"),api("GET","/api/levantamentos")]).then(function(r){S.lista=r[0].itens||[];S.lts=r[1].itens||[];desenhar()})
   .catch(function(e){$("#pag").innerHTML='<div class="card vazio erro">Não foi possível carregar: '+esc(e.message)+'</div>'})}
 function desenharTabs(){
@@ -165,7 +166,9 @@ function converter(id,bt){
 /* ===================== EDITOR ===================== */
 function novoE(){return{id:null,num:null,versao:0,status:"salvo",os_num:null,lt:null,cli:null,cliSug:[],itens:[],desconto:0,validade:hojeISO(15),pagamento:"",prazo:"",garantia:"",obs:"",ref:"",ocultarItens:false,ocultarTotal:false,criado_nome:"",criado_em:null,mensal:novoM(),comodato:novoC(),empresaDoc:"ancora",op:null,base:""}}
 function novoM(){return{ativo:false,itens:[],prazo_meses:"",inicio:""}}
-function novoC(){return{ativo:false,pct_mes:"1,5",meses:"36",pct_depreciacao:"20"}}
+function novoC(){return{ativo:false,pct_mes:"1,5",meses:"36",pct_depreciacao:"20",desc_pct:""}}
+/** Número do campo; vazio usa o padrão (0 é válido: administrador pode zerar). */
+function pv(v,def){return String(v==null?"":v).trim()===""?def:num(v)}
 function edDe(it){var D=it.dados||{},c=D.cliente||{},Co=D.comodato&&D.comodato.ativo?D.comodato:null;
   return{id:it.id,num:it.num,versao:it.versao,status:it.status,os_num:it.os_num,criado_nome:it.criado_nome,criado_em:it.criado_em,
     lt:it.lt_num?{id:it.lt_id,num:it.lt_num}:null,cliSug:[],op:it.op_id?{id:it.op_id,cod:it.op_cod||""}:null,
@@ -174,9 +177,9 @@ function edDe(it){var D=it.dados||{},c=D.cliente||{},Co=D.comodato&&D.comodato.a
     autorizacao:D.autorizacao&&D.autorizacao.por?D.autorizacao:null,
     desconto:D.desconto||0,validade:D.validade||"",pagamento:D.pagamento||"",prazo:D.prazo||"",garantia:D.garantia||"",obs:D.obs||"",ref:D.ref||"",ocultarItens:!!D.ocultarItens,ocultarTotal:!!D.ocultarTotal,
     mensal:D.mensal&&D.mensal.ativo?{ativo:true,itens:(D.mensal.itens||[]).map(function(i){return{servico_id:i.servico_id,codigo:i.codigo,descricao:i.descricao,unidade:i.unidade,qtd:i.qtd,preco:i.preco,desc:i.desc||0,obs:i.obs||""}}),prazo_meses:D.mensal.prazo_meses||"",inicio:D.mensal.inicio||""}:novoM(),
-    comodato:Co?{ativo:true,pct_mes:n2(Math.max(1,num(Co.pct_mes)||1)),meses:String(Co.meses||""),pct_depreciacao:n2(Math.max(10,num(Co.pct_depreciacao)||10))}:novoC(),
+    comodato:Co?{ativo:true,pct_mes:n2(pv(Co.pct_mes,1)),meses:String(Co.meses||""),pct_depreciacao:n2(pv(Co.pct_depreciacao,10)),desc_pct:num(Co.desc_pct)>0?n2(Co.desc_pct):"",orig:{p:pv(Co.pct_mes,1),d:pv(Co.pct_depreciacao,10),x:num(Co.desc_pct)}}:novoC(),
     empresaDoc:Co?"angela":(D.empresaDoc||"ancora"),base:""}}
-function snap(E){return JSON.stringify({c:E.cli&&E.cli.id,i:E.itens.map(function(i){return[i.tipo==="servico"?"s"+i.mo_id:i.produto_id,r2(num(i.qtd)),r2(num(i.preco)),r2(num(i.desc)),i.obs]}),d:r2(num(E.desconto)),v:E.validade,p:E.pagamento,z:E.prazo,g:E.garantia,o:E.obs,r:E.ref,oi:E.ocultarItens,ot:E.ocultarTotal,m:E.mensal.ativo?[E.mensal.itens.map(function(i){return[i.servico_id,r2(num(i.qtd)),r2(num(i.preco)),r2(num(i.desc)),i.obs]}),String(E.mensal.prazo_meses||""),E.mensal.inicio]:0,co:E.comodato&&E.comodato.ativo?[String(E.comodato.pct_mes||""),String(E.comodato.meses||""),String(E.comodato.pct_depreciacao||"")]:0})}
+function snap(E){return JSON.stringify({c:E.cli&&E.cli.id,i:E.itens.map(function(i){return[i.tipo==="servico"?"s"+i.mo_id:i.produto_id,r2(num(i.qtd)),r2(num(i.preco)),r2(num(i.desc)),i.obs]}),d:r2(num(E.desconto)),v:E.validade,p:E.pagamento,z:E.prazo,g:E.garantia,o:E.obs,r:E.ref,oi:E.ocultarItens,ot:E.ocultarTotal,m:E.mensal.ativo?[E.mensal.itens.map(function(i){return[i.servico_id,r2(num(i.qtd)),r2(num(i.preco)),r2(num(i.desc)),i.obs]}),String(E.mensal.prazo_meses||""),E.mensal.inicio]:0,co:E.comodato&&E.comodato.ativo?[String(E.comodato.pct_mes||""),String(E.comodato.meses||""),String(E.comodato.pct_depreciacao||""),String(E.comodato.desc_pct||"")]:0})}
 function sujo(){var E=S.E;if(!E||E.os_num)return false;return E.id?snap(E)!==E.base:!!(E.itens.length||E.cli||E.mensal.itens.length||(E.comodato&&E.comodato.ativo))}
 function sairEditor(){return!sujo()||confirm("Há alterações não salvas neste orçamento. Sair mesmo assim?")}
 function enriquecerItensCatalogo(E){
@@ -189,7 +192,7 @@ function enriquecerItensCatalogo(E){
   }).catch(function(){return E});
 }
 function abrirOrc(id){if(S.E&&S.E.id!==id&&!sairEditor())return;api("GET","/api/orcamentos/"+id).then(function(d){var E=edDe(d.item);return enriquecerItensCatalogo(E).then(function(){E.base=snap(E);S.E=E;desenhar();window.scrollTo(0,0)})}).catch(function(e){toast(e.message)})}
-function duplicar(it){var E=edDe(it);E.id=null;E.num=null;E.versao=0;E.status="salvo";E.os_num=null;E.lt=null;E.criado_nome="";E.criado_em=null;E.validade=hojeISO(15);E.base="";enriquecerItensCatalogo(E).then(function(){S.E=E;desenhar();window.scrollTo(0,0);toast("Cópia de "+it.num+": confira e clique em Salvar para gerar o número novo.",5000)})}
+function duplicar(it){var E=edDe(it);E.id=null;E.num=null;E.versao=0;E.status="salvo";E.os_num=null;E.lt=null;E.criado_nome="";E.criado_em=null;E.validade=hojeISO(15);E.base="";cCopia(E);enriquecerItensCatalogo(E).then(function(){S.E=E;desenhar();window.scrollTo(0,0);toast("Cópia de "+it.num+": confira e clique em Salvar para gerar o número novo.",5000)})}
 /* ===================== FUSÃO DE ORÇAMENTOS ===================== */
 function fundirChave(i){if(ehSvc(i))return"s"+(i.mo_id!=null&&i.mo_id!==""?i.mo_id:norm(i.descricao).trim());return"p"+(i.produto_id?i.produto_id:norm((i.codigo||"")+"|"+(i.descricao||"")).trim())}
 function somaQtd(a,b){return Math.round((num(a)+num(b))*1000)/1000}
@@ -236,7 +239,7 @@ function fundir(baseId){
     var pedir=[base.id].concat(ids.sort(function(a,c){return numDe(a).localeCompare(numDe(c))}));
     Promise.all(pedir.map(function(id){return api("GET","/api/orcamentos/"+id).then(function(d){return d.item})})).then(function(r){
       var E=edDe(r[0]),nums=r.slice(1).map(function(o){return o.num});
-      if(dest==="novo"){E.id=null;E.num=null;E.versao=0;E.status="salvo";E.os_num=null;E.lt=null;E.op=null;E.autorizacao=null;E.criado_nome="";E.criado_em=null;E.validade=hojeISO(15);E.base=""}
+      if(dest==="novo"){E.id=null;E.num=null;E.versao=0;E.status="salvo";E.os_num=null;E.lt=null;E.op=null;E.autorizacao=null;E.criado_nome="";E.criado_em=null;E.validade=hojeISO(15);E.base="";cCopia(E)}
       else E.base=snap(E);
       var dif=fundirEm(E,r.slice(1));
       return enriquecerItensCatalogo(E).then(function(){fechar();S.E=E;desenhar();window.scrollTo(0,0);
@@ -253,12 +256,17 @@ function calcM(E){var t=0;E.mensal.itens.forEach(function(i){i._t=r2(num(i.qtd)*
 /** Comodato: taxa = valor×%×meses; parcela = ceil((valor+taxa)/meses); mensalidade = round(parcela×(1+dep%)). */
 function calcC(E){
   var C=E.comodato||novoC();
-  if(!C.ativo)return{valor:0,taxa:0,parcela:0,mensalidade:0,meses:0,pct:0,dep:0};
-  var valor=calc(E).total,pct=Math.min(100,Math.max(1,num(C.pct_mes)||1)),meses=Math.min(240,Math.max(0,parseInt(String(C.meses).replace(/\D+/g,""),10)||0)),dep=Math.min(100,Math.max(10,num(C.pct_depreciacao)||10));
-  if(!meses)return{valor:valor,taxa:0,parcela:0,mensalidade:0,meses:0,pct:pct,dep:dep};
-  var taxa=r2(valor*(pct/100)*meses),parcela=Math.ceil((valor+taxa)/meses),mensalidade=Math.round(parcela*(1+dep/100));
-  return{valor:valor,taxa:taxa,parcela:parcela,mensalidade:mensalidade,meses:meses,pct:pct,dep:dep};
+  if(!C.ativo)return{valor:0,taxa:0,parcela:0,cheia:0,descPct:0,descValor:0,mensalidade:0,meses:0,pct:0,dep:0};
+  var valor=calc(E).total,pct=Math.min(100,Math.max(0,pv(C.pct_mes,1))),meses=Math.min(240,Math.max(0,parseInt(String(C.meses).replace(/\D+/g,""),10)||0)),dep=Math.min(100,Math.max(0,pv(C.pct_depreciacao,10))),dp=Math.min(100,Math.max(0,num(C.desc_pct)));
+  if(!meses)return{valor:valor,taxa:0,parcela:0,cheia:0,descPct:dp,descValor:0,mensalidade:0,meses:0,pct:pct,dep:dep};
+  var taxa=r2(valor*(pct/100)*meses),parcela=Math.ceil((valor+taxa)/meses),cheia=Math.round(parcela*(1+dep/100)),dv=r2(cheia*dp/100);
+  return{valor:valor,taxa:taxa,parcela:parcela,cheia:cheia,descPct:dp,descValor:dv,mensalidade:r2(cheia-dv),meses:meses,pct:pct,dep:dep};
 }
+/** Comodato: valor abaixo do limite só passa para administrador ou se já estava gravado assim (por um administrador). */
+function cLivre(){return!!S.admin}
+/** Cópia (duplicar/fundir em novo) feita por quem não é administrador volta aos limites normais e sem desconto. */
+function cCopia(E){var C=E.comodato;if(!C||!C.ativo)return;C.orig=null;if(cLivre())return;if(pv(C.pct_mes,1)<1)C.pct_mes=n2(1);if(pv(C.pct_depreciacao,10)<10)C.pct_depreciacao=n2(10);C.desc_pct=""}
+function cMantido(C,k,v){return!!(C.orig&&Math.abs(C.orig[k]-v)<0.0001)}
 function carregarSvcs(){if(S.svcs)return Promise.resolve(S.svcs);return api("GET","/api/cadastros/servicos").then(function(d){S.svcs=d.itens||[];return S.svcs})}
 function barraTot(E){
   var T=calc(E),M=calcM(E),C=calcC(E),parts=[];
@@ -314,10 +322,11 @@ function desenharEditor(){
   h+='<section class="card m-card c-card'+(C.ativo?" on":"")+'"><div class="card-h"><label class="m-flag"><input type="checkbox" id="c-ativo"'+(C.ativo?" checked":"")+dis0+'><span>Comodato</span></label><span class="dica">'+(C.ativo?"Empresa Angela · mensalidade sobre o total do orçamento":"Marque para gerar contrato de comodato (OS e faturamento na Angela)")+"</span></div>";
   if(C.ativo){
     h+='<div class="card-b">';
-    h+='<div class="grid2"><div class="f"><label class="flabel" for="c-pct">Porcentagem ao mês (%) · mín. 1%</label><input class="field" id="c-pct" inputmode="decimal" value="'+esc(C.pct_mes)+'" placeholder="Ex.: 1,5" min="1"'+dis0+'></div>';
+    h+='<div class="grid2"><div class="f"><label class="flabel" for="c-pct">Porcentagem ao mês (%)'+(cLivre()?" · administrador: sem mínimo":" · mín. 1%")+'</label><input class="field" id="c-pct" inputmode="decimal" value="'+esc(C.pct_mes)+'" placeholder="Ex.: 1,5" min="1"'+dis0+'></div>';
     h+='<div class="f"><label class="flabel" for="c-meses">Meses do contrato</label><input class="field" id="c-meses" inputmode="numeric" value="'+esc(C.meses)+'" placeholder="Ex.: 36"'+dis0+'></div>';
-    h+='<div class="f"><label class="flabel" for="c-dep">Depreciação (%) · mín. 10%</label><input class="field" id="c-dep" inputmode="decimal" value="'+esc(C.pct_depreciacao)+'" placeholder="Ex.: 20" min="10"'+dis0+"></div></div>";
-    h+='<div class="tot" style="margin-top:14px"><div class="tot-box m-tot"><div class="tot-l g"><span>Mensalidade comodato</span><span id="c-men">'+brl(CC.mensalidade)+"</span></div></div></div>";
+    h+='<div class="f"><label class="flabel" for="c-dep">Depreciação (%)'+(cLivre()?" · administrador: sem mínimo":" · mín. 10%")+'</label><input class="field" id="c-dep" inputmode="decimal" value="'+esc(C.pct_depreciacao)+'" placeholder="Ex.: 20" min="10"'+dis0+"></div></div>";
+    if(cLivre()||num(C.desc_pct)>0)h+='<div class="grid2" style="margin-top:12px"><div class="f"><label class="flabel" for="c-desc">Desconto na mensalidade (%)'+(cLivre()?" · só administrador":" · dado pelo administrador")+'</label><input class="field" id="c-desc" inputmode="decimal" value="'+esc(C.desc_pct)+'" placeholder="0"'+(cLivre()?dis0:" disabled")+"></div></div>";
+    h+='<div class="tot" style="margin-top:14px"><div class="tot-box m-tot"><div class="tot-l" id="c-cheia-l"'+(CC.descValor>0?"":" hidden")+'><span>Mensalidade sem desconto</span><span id="c-cheia">'+brl(CC.cheia)+'</span></div><div class="tot-l" id="c-desc-l"'+(CC.descValor>0?"":" hidden")+'><span>Desconto (<span id="c-desc-p">'+n2(CC.descPct)+'</span>%)</span><span id="c-desc-v">– '+brl(CC.descValor)+'</span></div><div class="tot-l g"><span>Mensalidade comodato</span><span id="c-men">'+brl(CC.mensalidade)+"</span></div></div></div>";
     h+="</div>";
   }
   h+="</section>";
@@ -373,7 +382,7 @@ function linhasItens(){
     prod+=tv?(i.obs?'<div class="sub">'+esc(i.obs)+"</div>":""):'<input class="obs-in" data-obs="'+k+'" value="'+esc(i.obs)+'" placeholder="Complemento (opcional) · ex.: Portão social" aria-label="Complemento do item '+(k+1)+'">';
     var precoCell='<td class="p'+(baixo?" abaixo-sug":"")+'"><input class="num'+(baixo?" abaixo-sug":"")+'" data-p="'+k+'" inputmode="decimal" value="'+n2(i.preco)+'" aria-label="Preço item '+(k+1)+'"'+dis+'>'+(sug>0?'<div class="sug-preco'+(baixo?" abaixo":"")+'">Sugestão '+brl(sug)+(baixo?" · abaixo":"")+"</div>":"")+"</td>";
     return'<tr class="'+(falta?"falta":"")+(sv?" sv-row":"")+(baixo?" abaixo-sug-row":"")+'"><td>'+(k+1)+"</td><td>"+prod+"</td><td>"+esc(i.unidade||"")+'</td><td class="q"><input class="num" data-q="'+k+'" inputmode="decimal" value="'+qtdTxt(i.qtd)+'" aria-label="Quantidade item '+(k+1)+'"'+dis+'></td>'+precoCell+'<td class="d"><input class="num" data-d="'+k+'" inputmode="decimal" value="'+(i.desc?n2(i.desc):"")+'" placeholder="0" aria-label="Desconto % item '+(k+1)+'"'+dis+'></td><td class="r" style="white-space:nowrap;font-weight:700" data-t="'+k+'">'+brl(r2(num(i.qtd)*num(i.preco)*(1-num(i.desc)/100)))+"</td>"+(tv?"":'<td class="r" style="white-space:nowrap"><button class="ico" type="button" data-up="'+k+'" aria-label="Subir item '+(k+1)+'"'+(k===0||ehSvc(E.itens[k-1])!==sv?" disabled":"")+'>↑</button> <button class="ico" type="button" data-dn="'+k+'" aria-label="Descer item '+(k+1)+'"'+(k===E.itens.length-1||ehSvc(E.itens[k+1])!==sv?" disabled":"")+'>↓</button> <button class="ico del" type="button" data-rm="'+k+'" aria-label="Remover item '+(k+1)+'">✕</button></td>')+"</tr>"}).join("")}
-function totais(){var E=S.E,T=calc(E),M=calcM(E),C=calcC(E);$("#t-sub").textContent=brl(T.sub);var dp=$("#t-descp");if(dp&&document.activeElement!==dp)dp.value=T.sub>0&&T.desc?n2(r2(T.desc/T.sub*100)):"";var dn=$("#t-desc-nota");if(dn)dn.hidden=!T.desc;var tp=$("#t-pr"),ts=$("#t-sv");if(tp){tp.textContent=brl(T.pr);ts.textContent=brl(T.sv);$$(".sv-l").forEach(function(x){x.hidden=!T.sv})}$("#t-tot").textContent=brl(T.total);$("#b-tot").innerHTML=barraTot(E);E.itens.forEach(function(i,k){var c=$('[data-t="'+k+'"]');if(c)c.textContent=brl(i._t);var sug=ehSvc(i)?null:(i.preco_sug!=null?Number(i.preco_sug):sugPreco(i.custo,i.markup));var baixo=!ehSvc(i)&&abaixoSug(i.preco,sug);var inp=$('[data-p="'+k+'"]');if(inp){inp.classList.toggle("abaixo-sug",!!baixo);var cell=inp.closest("td");if(cell)cell.classList.toggle("abaixo-sug",!!baixo);var row=inp.closest("tr");if(row)row.classList.toggle("abaixo-sug-row",!!baixo);var lab=cell&&cell.querySelector(".sug-preco");if(lab&&sug>0){lab.textContent="Sugestão "+brl(sug)+(baixo?" · abaixo":"");lab.classList.toggle("abaixo",!!baixo)}}});var mt=$("#m-tot");if(mt)mt.textContent=brl(M);E.mensal.itens.forEach(function(i,k){var c=$('[data-mt="'+k+'"]');if(c)c.textContent=brl(i._t)});var cm=$("#c-men");if(cm)cm.textContent=brl(C.mensalidade);marcar()}
+function totais(){var E=S.E,T=calc(E),M=calcM(E),C=calcC(E);$("#t-sub").textContent=brl(T.sub);var dp=$("#t-descp");if(dp&&document.activeElement!==dp)dp.value=T.sub>0&&T.desc?n2(r2(T.desc/T.sub*100)):"";var dn=$("#t-desc-nota");if(dn)dn.hidden=!T.desc;var tp=$("#t-pr"),ts=$("#t-sv");if(tp){tp.textContent=brl(T.pr);ts.textContent=brl(T.sv);$$(".sv-l").forEach(function(x){x.hidden=!T.sv})}$("#t-tot").textContent=brl(T.total);$("#b-tot").innerHTML=barraTot(E);E.itens.forEach(function(i,k){var c=$('[data-t="'+k+'"]');if(c)c.textContent=brl(i._t);var sug=ehSvc(i)?null:(i.preco_sug!=null?Number(i.preco_sug):sugPreco(i.custo,i.markup));var baixo=!ehSvc(i)&&abaixoSug(i.preco,sug);var inp=$('[data-p="'+k+'"]');if(inp){inp.classList.toggle("abaixo-sug",!!baixo);var cell=inp.closest("td");if(cell)cell.classList.toggle("abaixo-sug",!!baixo);var row=inp.closest("tr");if(row)row.classList.toggle("abaixo-sug-row",!!baixo);var lab=cell&&cell.querySelector(".sug-preco");if(lab&&sug>0){lab.textContent="Sugestão "+brl(sug)+(baixo?" · abaixo":"");lab.classList.toggle("abaixo",!!baixo)}}});var mt=$("#m-tot");if(mt)mt.textContent=brl(M);E.mensal.itens.forEach(function(i,k){var c=$('[data-mt="'+k+'"]');if(c)c.textContent=brl(i._t)});var cm=$("#c-men");if(cm)cm.textContent=brl(C.mensalidade);var cdl=$("#c-desc-l");if(cdl){cdl.hidden=!(C.descValor>0);$("#c-cheia-l").hidden=cdl.hidden;$("#c-cheia").textContent=brl(C.cheia);$("#c-desc-p").textContent=n2(C.descPct);$("#c-desc-v").textContent="– "+brl(C.descValor)}marcar()}
 function marcar(){var E=S.E,el=$("#b-st");if(!el)return;var falta=E.itens.filter(faltaProd).length;
   el.textContent=E.os_num?"Enviado ao pedido · OS "+E.os_num:!E.id?"Ainda não salvo"+(falta?" · "+falta+" item(ns) sem produto":""):sujo()?"Alterações não salvas"+(falta?" · "+falta+" item(ns) sem produto":""):"Salvo";
   var bs=$("#bt-salvar");if(bs)bs.disabled=!!(E.id&&!sujo())}
@@ -404,9 +413,10 @@ function ligarEditor(){
   var mpz=$("#m-prazo");if(mpz)mpz.oninput=function(){E.mensal.prazo_meses=mpz.value.replace(/\D+/g,"").slice(0,3);marcar()};
   var mini=$("#m-ini");if(mini)mini.oninput=function(){E.mensal.inicio=mini.value;marcar()};
   var ca=$("#c-ativo");if(ca)ca.onchange=function(){E.comodato.ativo=ca.checked;if(ca.checked){E.empresaDoc="angela";E.ocultarItens=true;E.ocultarTotal=false}desenharEditor()};
-  var cpct=$("#c-pct");if(cpct){cpct.oninput=function(){E.comodato.pct_mes=cpct.value;totais()};cpct.onblur=function(){E.comodato.pct_mes=n2(Math.max(1,num(cpct.value)||1));cpct.value=E.comodato.pct_mes;totais()}};
+  var cpct=$("#c-pct");if(cpct){cpct.oninput=function(){E.comodato.pct_mes=cpct.value;totais()};cpct.onblur=function(){var v=pv(cpct.value,1);if(!cLivre()&&v<1&&!cMantido(E.comodato,"p",v))v=1;E.comodato.pct_mes=n2(Math.max(0,v));cpct.value=E.comodato.pct_mes;totais()}};
   var cmes=$("#c-meses");if(cmes)cmes.oninput=function(){E.comodato.meses=cmes.value.replace(/\D+/g,"").slice(0,3);totais()};
-  var cdep=$("#c-dep");if(cdep){cdep.oninput=function(){E.comodato.pct_depreciacao=cdep.value;totais()};cdep.onblur=function(){E.comodato.pct_depreciacao=n2(Math.max(10,num(cdep.value)||10));cdep.value=E.comodato.pct_depreciacao;totais()}};
+  var cdep=$("#c-dep");if(cdep){cdep.oninput=function(){E.comodato.pct_depreciacao=cdep.value;totais()};cdep.onblur=function(){var v=pv(cdep.value,10);if(!cLivre()&&v<10&&!cMantido(E.comodato,"d",v))v=10;E.comodato.pct_depreciacao=n2(Math.max(0,v));cdep.value=E.comodato.pct_depreciacao;totais()}};
+  var cdsc=$("#c-desc");if(cdsc){cdsc.oninput=function(){E.comodato.desc_pct=cdsc.value;totais()};cdsc.onblur=function(){var v=Math.min(100,Math.max(0,num(cdsc.value)));E.comodato.desc_pct=v>0?n2(v):"";cdsc.value=E.comodato.desc_pct;totais()}};
   var td=$("#t-desc"),tdp=$("#t-descp");
   if(td){td.oninput=function(){E.desconto=num(td.value);var s=calc(E).sub;if(tdp)tdp.value=s>0&&E.desconto?n2(r2(Math.min(E.desconto,s)/s*100)):"";totais()};td.onblur=function(){td.value=E.desconto?n2(E.desconto):""}}
   if(tdp){tdp.oninput=function(){var p=Math.min(100,Math.max(0,num(tdp.value))),s=calc(E).sub;E.desconto=r2(s*p/100);if(td)td.value=E.desconto?n2(E.desconto):"";totais()};tdp.onblur=function(){var s=calc(E).sub;tdp.value=s>0&&E.desconto?n2(r2(Math.min(E.desconto,s)/s*100)):""}}
@@ -430,8 +440,8 @@ function salvar(){
   var M=E.mensal,C=E.comodato||novoC();
   if(M.ativo&&!M.itens.length){er.textContent="Inclua pelo menos um serviço mensal ou desmarque “Incluir serviço mensal”.";var ms=$("#m-add");if(ms)ms.focus();return}
   if(C.ativo&&!E.itens.length){er.textContent="Comodato exige produtos/serviços de execução (base do valor).";$("#add-prod").focus();return}
-  if(C.ativo&&!(num(C.pct_mes)>=1)){er.textContent="A porcentagem ao mês do comodato não pode ser menor que 1%.";var xp=$("#c-pct");if(xp)xp.focus();return}
-  if(C.ativo&&!(num(C.pct_depreciacao)>=10)){er.textContent="A depreciação do comodato não pode ser menor que 10%.";var xd=$("#c-dep");if(xd)xd.focus();return}
+  if(C.ativo&&!cLivre()&&!(pv(C.pct_mes,1)>=1)&&!cMantido(C,"p",pv(C.pct_mes,1))){er.textContent="A porcentagem ao mês do comodato não pode ser menor que 1%.";var xp=$("#c-pct");if(xp)xp.focus();return}
+  if(C.ativo&&!cLivre()&&!(pv(C.pct_depreciacao,10)>=10)&&!cMantido(C,"d",pv(C.pct_depreciacao,10))){er.textContent="A depreciação do comodato não pode ser menor que 10%.";var xd=$("#c-dep");if(xd)xd.focus();return}
   if(C.ativo&&!(parseInt(String(C.meses).replace(/\D+/g,""),10)>0)){er.textContent="Informe a quantidade de meses do contrato de comodato.";var xm=$("#c-meses");if(xm)xm.focus();return}
   if(!E.itens.length&&!M.ativo){er.textContent="Inclua pelo menos um produto ou serviço (ou marque “Incluir serviço mensal”).";$("#add-prod").focus();return}
   ordenar(E);var falta=E.itens.findIndex(faltaProd);
@@ -440,7 +450,7 @@ function salvar(){
   if(zero&&!confirm(zero+(zero===1?" item está":" itens estão")+" com preço zero. Salvar mesmo assim?"))return;
   if(C.ativo)E.empresaDoc="angela";
   var CC=calcC(E);
-  var body={parceiro_id:E.cli.id,lt_id:!E.id&&E.lt?E.lt.id:undefined,op_id:!E.id&&E.op?E.op.id:undefined,versao:E.versao,dados:{itens:E.itens.map(function(i){return ehSvc(i)?{tipo:"servico",mo_id:i.mo_id,qtd:num(i.qtd),preco:num(i.preco),desc:num(i.desc),obs:i.obs}:{produto_id:i.produto_id,qtd:num(i.qtd),preco:num(i.preco),desc:num(i.desc),obs:i.obs,lt_nome:i.lt_nome}}),desconto:num(E.desconto),validade:E.validade,pagamento:E.pagamento,prazo:E.prazo,garantia:E.garantia,obs:E.obs,ref:E.ref,ocultarItens:E.ocultarItens,ocultarTotal:E.ocultarTotal,empresaDoc:E.empresaDoc||null,mensal:M.ativo?{ativo:true,itens:M.itens.map(function(i){return{servico_id:i.servico_id,qtd:num(i.qtd),preco:num(i.preco),desc:num(i.desc),obs:i.obs}}),prazo_meses:parseInt(M.prazo_meses,10)||null,inicio:M.inicio}:null,comodato:C.ativo?{ativo:true,pct_mes:CC.pct,meses:CC.meses,pct_depreciacao:CC.dep,valor_base:CC.valor,taxa:CC.taxa,parcela:CC.parcela,mensalidade:CC.mensalidade,empresa:"angela"}:null}};
+  var body={parceiro_id:E.cli.id,lt_id:!E.id&&E.lt?E.lt.id:undefined,op_id:!E.id&&E.op?E.op.id:undefined,versao:E.versao,dados:{itens:E.itens.map(function(i){return ehSvc(i)?{tipo:"servico",mo_id:i.mo_id,qtd:num(i.qtd),preco:num(i.preco),desc:num(i.desc),obs:i.obs}:{produto_id:i.produto_id,qtd:num(i.qtd),preco:num(i.preco),desc:num(i.desc),obs:i.obs,lt_nome:i.lt_nome}}),desconto:num(E.desconto),validade:E.validade,pagamento:E.pagamento,prazo:E.prazo,garantia:E.garantia,obs:E.obs,ref:E.ref,ocultarItens:E.ocultarItens,ocultarTotal:E.ocultarTotal,empresaDoc:E.empresaDoc||null,mensal:M.ativo?{ativo:true,itens:M.itens.map(function(i){return{servico_id:i.servico_id,qtd:num(i.qtd),preco:num(i.preco),desc:num(i.desc),obs:i.obs}}),prazo_meses:parseInt(M.prazo_meses,10)||null,inicio:M.inicio}:null,comodato:C.ativo?{ativo:true,pct_mes:CC.pct,meses:CC.meses,pct_depreciacao:CC.dep,valor_base:CC.valor,taxa:CC.taxa,parcela:CC.parcela,desc_pct:CC.descPct,mensalidade:CC.mensalidade,empresa:"angela"}:null}};
   var bs=$("#bt-salvar");bs.disabled=true;
   api(E.id?"PUT":"POST",E.id?"/api/orcamentos/"+E.id:"/api/orcamentos",body).then(function(d){var n=edDe(d.item);n.base=snap(n);var novo=!E.id;S.E=n;desenhar();toast((novo?"Salvo como "+n.num:"Alterações salvas")+(n.op?" · oportunidade "+(n.op.cod||"")+" atualizada.":"."));return carregar().then(function(){S.E=n;desenhar()})})
   .catch(function(e){er.textContent=e.message;bs.disabled=false})}

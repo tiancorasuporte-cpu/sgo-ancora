@@ -5833,7 +5833,7 @@ function orcSaida(r, completo) {
 var ORC_SEL = "SELECT o.*, l.num AS lt_num, c.cod AS op_cod FROM orcamentos o LEFT JOIN levantamentos l ON l.id = o.lt_id LEFT JOIN crm_oportunidades c ON c.id = o.op_id";
 
 // Valida e completa o orçamento com os dados do banco (cliente e produtos) — o total é sempre calculado aqui
-async function orcMontar(env, d) {
+async function orcMontar(env, d, u, anterior) {
   const pid = parseInt(d.parceiro_id, 10);
   if (!pid) return { erro: "Escolha o cliente no cadastro de clientes." };
   const p = await env.DB.prepare("SELECT * FROM parceiros WHERE id = ?").bind(pid).first();
@@ -5909,12 +5909,18 @@ async function orcMontar(env, d) {
     const pctMes = Math.min(100, Math.max(0, +String(Cs.pct_mes).replace(",", ".") || 0));
     const meses = Math.min(240, Math.max(1, parseInt(Cs.meses, 10) || 0));
     const pctDep = Math.min(100, Math.max(0, +String(Cs.pct_depreciacao).replace(",", ".") || 0));
-    if (!(pctMes >= 1)) return { erro: "A porcentagem ao mês do comodato não pode ser menor que 1%." };
-    if (!(pctDep >= 10)) return { erro: "A depreciação do comodato não pode ser menor que 10%." };
+    const descPct = Math.min(100, Math.max(0, +String(Cs.desc_pct == null ? 0 : Cs.desc_pct).replace(",", ".") || 0));
+    // Administrador não tem limite (taxa, depreciação e desconto na mensalidade). Os demais podem manter o que o administrador já gravou.
+    const adm = ehAdmin(u), A = anterior && anterior.ativo ? anterior : null, igual = (a, b) => Math.abs((+a || 0) - (+b || 0)) < 0.0001;
+    if (!adm && !(pctMes >= 1) && !(A && igual(A.pct_mes, pctMes))) return { erro: "A porcentagem ao mês do comodato não pode ser menor que 1% (só administrador pode)." };
+    if (!adm && !(pctDep >= 10) && !(A && igual(A.pct_depreciacao, pctDep))) return { erro: "A depreciação do comodato não pode ser menor que 10% (só administrador pode)." };
+    if (!adm && descPct > 0 && !(A && igual(A.desc_pct, descPct))) return { erro: "Só administrador pode dar desconto na mensalidade do comodato." };
     if (!(meses > 0)) return { erro: "Informe a quantidade de meses do contrato de comodato." };
     const taxa = orcR2(total * (pctMes / 100) * meses);
     const parcela = Math.ceil((total + taxa) / meses);
-    const mensalidade = Math.round(parcela * (1 + pctDep / 100));
+    const mensalCheia = Math.round(parcela * (1 + pctDep / 100));
+    const descValor = orcR2(mensalCheia * descPct / 100);
+    const mensalidade = orcR2(mensalCheia - descValor);
     comodato = {
       ativo: true,
       pct_mes: pctMes,
@@ -5923,6 +5929,10 @@ async function orcMontar(env, d) {
       valor_base: total,
       taxa,
       parcela,
+      mensal_cheia: mensalCheia,
+      desc_pct: descPct,
+      desc_valor: descValor,
+      desc_por: descPct > 0 ? (A && igual(A.desc_pct, descPct) && A.desc_por ? A.desc_por : (u && u.nome) || null) : null,
       mensalidade,
       empresa: "angela",
     };
@@ -5978,7 +5988,7 @@ async function orcAtualizarOp(env, opId, num, m, u, texto) {
 var orcValTxt = (m) => "R$ " + m.total.toLocaleString("pt-BR", { minimumFractionDigits: 2 }) + (m.mensal ? " + R$ " + m.mensal.toLocaleString("pt-BR", { minimumFractionDigits: 2 }) + "/mês" : "");
 async function orcCriar(env, request, u) {
   let d; try { d = await lerJson(request, 3e5); } catch { return json({ erro: "Dados inválidos" }, 400); }
-  const m = await orcMontar(env, d);
+  const m = await orcMontar(env, d, u, null);
   if (m.erro) return json({ erro: m.erro }, 400);
   let lt = null;
   if (d.lt_id) {
@@ -6050,7 +6060,8 @@ async function orcRotas(request, env, url, u) {
   if (!r[2] && m === "PUT") {
     if (atual.os_id) return json({ erro: "Este orçamento já foi enviado ao pedido (OS " + atual.os_num + "). Para mudar, duplique o orçamento." }, 409);
     let d; try { d = await lerJson(request, 3e5); } catch { return json({ erro: "Dados inválidos" }, 400); }
-    const mm = await orcMontar(env, d);
+    let ant = null; try { ant = JSON.parse(atual.dados || "{}").comodato || null; } catch {}
+    const mm = await orcMontar(env, d, u, ant);
     if (mm.erro) return json({ erro: mm.erro }, 400);
     const res = await env.DB.prepare("UPDATE orcamentos SET parceiro_id = ?, cliente = ?, total = ?, mensal = ?, dados = ?, versao = versao + 1, atualizado_em = ?, atualizado_por = ? WHERE id = ? AND versao = ? AND excluido = 0 AND os_id IS NULL")
       .bind(mm.pid, mm.nome, mm.total, mm.mensal, JSON.stringify(mm.dados), agora, u.login, id, parseInt(d.versao, 10) || 0).run();
