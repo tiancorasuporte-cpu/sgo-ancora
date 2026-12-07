@@ -50,6 +50,7 @@ async function instalar() {
   await garantirPreventivas(sql);
   const { garantirTicketRecorrencias } = await import("./ticket-recorrencias");
   await garantirTicketRecorrencias(sql);
+  await garantirTicketEmTeste(sql);
   const { garantirPostosServico } = await import("./postos-servico");
   await garantirPostosServico(sql);
   await copiarArquivosIniciais();
@@ -198,6 +199,35 @@ async function garantirMoniVinculos(sql: ReturnType<typeof sgoSql>) {
  * O preço de venda é do SGO; a Omie só preenche produto novo. Limpa "[object Object]" das características.
  * Um comando por unsafe() (o driver pode executar só o 1º statement).
  */
+/** Status "teste" para ticket com o setor TI envolvido. */
+async function garantirTicketEmTeste(sql: ReturnType<typeof sgoSql>) {
+  await sql.unsafe(`
+    do $$
+    declare r record;
+    begin
+      if exists (
+        select 1 from pg_constraint
+        where conrelid = 'sgo.tickets'::regclass
+          and contype = 'c'
+          and pg_get_constraintdef(oid) ilike '%aberto%'
+          and pg_get_constraintdef(oid) not ilike '%''teste''%'
+      ) then
+        for r in
+          select conname from pg_constraint
+          where conrelid = 'sgo.tickets'::regclass
+            and contype = 'c'
+            and pg_get_constraintdef(oid) ilike '%aberto%'
+            and pg_get_constraintdef(oid) not ilike '%''teste''%'
+        loop
+          execute format('alter table sgo.tickets drop constraint %I', r.conname);
+        end loop;
+        alter table sgo.tickets add constraint tickets_status_check
+          check (status in ('aberto','andamento','encaminhado','teste','resolvido','os'));
+      end if;
+    end $$;
+  `);
+}
+
 /** Vários levantamentos na mesma visita: cada pedido distinto do cliente vira um L.T. */
 async function garantirLevantamentosVarios(sql: ReturnType<typeof sgoSql>) {
   await sql.unsafe("alter table sgo.levantamentos add column if not exists titulo text");

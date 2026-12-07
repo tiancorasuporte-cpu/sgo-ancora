@@ -780,6 +780,7 @@ export async function handleMobileFrotaKm(request: Request) {
     }>(request);
     const vehicle = await requireDefaultVehicle(auth.user);
     const driver = await ensureFleetDriverForUser(auth.user);
+    if (!driver) throw new Error("Seu usuário foi removido da lista de motoristas.");
     const kindRaw = String(body?.kind ?? "daily_km").trim().toLowerCase();
     const kind =
       kindRaw === "entrada" || kindRaw === "saida" || kindRaw === "saída"
@@ -832,6 +833,7 @@ export async function handleMobileFrotaAbastecimento(request: Request) {
     }>(request);
     const vehicle = await requireDefaultVehicle(auth.user);
     const driver = await ensureFleetDriverForUser(auth.user);
+    if (!driver) throw new Error("Seu usuário foi removido da lista de motoristas.");
     const liters = Number(body?.liters);
     const totalAmount = Number(body?.totalAmount);
     const pricePerLiter =
@@ -895,6 +897,7 @@ export async function handleMobileFrotaServico(request: Request) {
     }>(request);
     const vehicle = await requireDefaultVehicle(auth.user);
     const driver = await ensureFleetDriverForUser(auth.user);
+    if (!driver) throw new Error("Seu usuário foi removido da lista de motoristas.");
     const id = await createService({
       vehicleId: vehicle.id,
       driverId: driver.id,
@@ -1142,6 +1145,7 @@ async function applySyncAction(
   if (action.type === "frota_km" || action.type === "frota_abastecimento" || action.type === "frota_servico") {
     const vehicle = await requireDefaultVehicle(user);
     const driver = await ensureFleetDriverForUser(user);
+    if (!driver) throw new Error("Seu usuário foi removido da lista de motoristas.");
     if (action.type === "frota_km") {
       const kindRaw = String(payload.kind ?? "daily_km").trim().toLowerCase();
       const kind =

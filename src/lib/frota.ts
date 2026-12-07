@@ -26,7 +26,9 @@ import {
   listVehicleDriverLinks,
   listVehicleHistory,
   resolveFleetDriverId,
+  emptyFleetDriverTrash,
   saveFleetDriver,
+  setFleetDriverTrash,
   saveFleetVehicle,
   saveReminder,
   updateReading,
@@ -71,7 +73,7 @@ export const getFrotaBootstrapFn = createServerFn({ method: "GET" }).handler(asy
 
   return {
     user: { id: user.id, name: user.name, defaultVehicleId: user.defaultVehicleId },
-    currentDriverId: currentDriver.id,
+    currentDriverId: currentDriver?.id ?? null,
     defaultVehicleId,
     vehicles,
     drivers,
@@ -251,6 +253,29 @@ export const saveFleetDriverFn = createServerFn({ method: "POST" })
     return { ok: true as const, id };
   });
 
+export const setFleetDriverTrashFn = createServerFn({ method: "POST" })
+  .validator((input) =>
+    z
+      .object({
+        id: z.number().int().positive(),
+        trash: z.boolean(),
+      })
+      .parse(input ?? {}),
+  )
+  .handler(async ({ data }) => {
+    await auth();
+    await boot();
+    return setFleetDriverTrash(data.id, data.trash);
+  });
+
+export const emptyFleetDriverTrashFn = createServerFn({ method: "POST" })
+  .validator((input) => z.object({}).parse(input ?? {}))
+  .handler(async () => {
+    await auth();
+    await boot();
+    return emptyFleetDriverTrash();
+  });
+
 export const saveFleetReminderFn = createServerFn({ method: "POST" })
   .validator((input) =>
     z
@@ -323,7 +348,7 @@ export const createRefuelingFn = createServerFn({ method: "POST" })
     const me = await ensureFleetDriverForUser({ id: user.id, name: user.name });
     const id = await createRefueling({
       vehicleId: data.vehicleId,
-      driverId: data.driverId ?? me.id,
+      driverId: data.driverId ?? me?.id ?? null,
       occurredAt: data.occurredAt,
       odometer: data.odometer,
       fuelType: data.fuelType,

@@ -107,3 +107,25 @@
 .tela-tickets .tk-rec-on .tk-rec-mark{background:#141414;color:#FFD200}
 .tela-tickets .tk-rec-fields{margin-top:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
 .tela-tickets .tk-rec-fields .z2f{grid-column:1/-1}
+.tela-tickets .s-teste{background:#EDE7F6;color:#4A148C;box-shadow:inset 0 0 0 1.5px #4A148C}
+.tela-tickets .tk-hide{display:none!important}
+.tela-tickets .tk-ordem-h{cursor:default}
+.tela-tickets .tk-ordem{display:inline-flex;gap:4px;margin-left:8px;padding:3px;border-radius:9px;background:#E3E3DD}
+.tela-tickets .tk-ordem-btn{all:unset;box-sizing:border-box;cursor:pointer;min-height:32px;padding:0 12px;border-radius:7px;font:600 13px Inter,sans-serif;color:#3D3D3D}
+.tela-tickets .tk-ordem-on{background:#141414;color:#FFD200}
+.tela-tickets .tk-subnav{display:flex;gap:8px;margin:0 0 12px}
+.tela-tickets .tk-subtab{all:unset;box-sizing:border-box;cursor:pointer;min-height:36px;padding:0 14px;border-radius:8px;font:700 13px Inter,sans-serif;color:#3D3D3D;background:#E3E3DD}
+.tela-tickets .tk-subtab-on{background:#141414;color:#FFD200}
+.tela-tickets .tk-rec-manage{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
+.tela-tickets .tk-rec-manage-h{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.tela-tickets .tk-rec-item{display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;grid-template-areas:"main act" "det det";align-items:center;gap:10px 12px;padding:12px 14px;border-radius:12px;background:#fff;border:1px solid #E3E3DD}
+.tela-tickets .tk-rec-item-on{border-color:#141414;box-shadow:inset 0 0 0 2px #FFD200}
+.tela-tickets .tk-rec-open{grid-area:main;display:flex!important;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;margin:0;padding:0;border:0;background:transparent;text-align:left;cursor:pointer;font:inherit;color:inherit}
+.tela-tickets .tk-rec-act{grid-area:act;justify-self:end;width:auto!important}
+.tela-tickets .tk-rec-det{grid-area:det;padding:14px 4px 4px;border-top:1px solid #E3E3DD;display:grid;gap:12px}
+.tela-tickets .tk-rec-det-title{font:700 18px 'Barlow Semi Condensed',sans-serif;text-transform:uppercase;letter-spacing:.3px}
+.tela-tickets .tk-rec-det-cli{font:600 14px Inter,sans-serif}
+.tela-tickets .tk-rec-det-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px 16px}
+.tela-tickets .tk-rec-desc{margin:4px 0 0;white-space:pre-wrap;font:400 14px Inter,sans-serif}
+.tela-tickets .tk-rec-row-main{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.tela-tickets .tk-rec-meta{font:500 13px Inter,sans-serif;color:#4A4A4A}

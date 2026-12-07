@@ -33,9 +33,6 @@ export function TicketsView({ v }: { v: any }) {
                 </label>
                 <input id={"tk-busca"} className={"search"} type={"search"} placeholder={"Buscar nº, cliente, código ou assunto"} onChange={fn(v["onSearch"])} />
               </div>
-              <span className={"z8"}>
-                {"Gravando no banco de teste"}
-              </span>
             </div>
           </div>
         </header>
@@ -104,6 +101,14 @@ export function TicketsView({ v }: { v: any }) {
               </Fragment>
             ))}
           </div>
+          <div className={"tk-subnav"} role={"tablist"} aria-label={"Tickets"}>
+            <button type={"button"} className={a(v["abaTicketsCls"])} aria-selected={a(v["abaTickets"] ? "true" : "false")} onClick={fn(v["onAbaTickets"])}>
+              {"Tickets"}
+            </button>
+            <button type={"button"} className={a(v["abaRecCls"])} aria-selected={a(v["abaRec"] ? "true" : "false")} onClick={fn(v["onAbaRec"])}>
+              {"Recorrentes"}
+            </button>
+          </div>
           <div className={"zi"}>
             <div className={"zj"}>
               <button type={"button"} className={"btn-ghost tk-filt-btn"} onClick={fn(v["openFiltros"])}>
@@ -120,6 +125,15 @@ export function TicketsView({ v }: { v: any }) {
               <span className={"zo"}>
                 {t(v["listTitle"])}
               </span>
+              <div className={"tk-ordem"} role={"group"} aria-label={"Ordem da lista"}>
+                {arr(v["ordemOpts"]).map((_oo: any, _io: number) => (
+                  <Fragment key={chave(_oo, _io)}>
+                    <button type={"button"} className={a(_oo?.["cls"])} aria-pressed={a(_oo?.["on"])} onClick={fn(_oo?.["pick"])}>
+                      {t(_oo?.["label"])}
+                    </button>
+                  </Fragment>
+                ))}
+              </div>
             </div>
             <div style={css("display:flex;gap:8px;flex-wrap:wrap;align-items:center")}>
               <button className={"btn-ghost"} disabled={E(v["syncingOmie"])} onClick={fn(v["onSyncCli"])}>
@@ -166,7 +180,7 @@ export function TicketsView({ v }: { v: any }) {
               {E(v["listEmpty"]) ? (
                 <>
                   <div className={"zv"}>
-                    {"Nenhum ticket nesta fila."}
+                    {t(v["abaRec"] ? "Nenhum ticket recorrente nesta fila." : "Nenhum ticket nesta fila.")}
                   </div>
                 </>
               ) : null}
@@ -890,6 +904,22 @@ export function TicketsView({ v }: { v: any }) {
                 </div>
                 <div className={"tk-filt-search"}>
                   <input className={"field"} type={"search"} placeholder={"Pesquisar nº, cliente, código…"} onChange={fn(v["onSearch"])} />
+                </div>
+
+                <div className={"tk-filt-card"}>
+                  <div className={"tk-filt-card-h tk-ordem-h"}>
+                    <span>{"Por ordem"}</span>
+                  </div>
+                  <div className={"tk-filt-card-b"}>
+                    {arr(v["ordemOpts"]).map((_oo2: any, _io2: number) => (
+                      <Fragment key={chave(_oo2, _io2)}>
+                        <button type={"button"} className={a(_oo2?.["clsFilt"])} aria-pressed={a(_oo2?.["on"])} onClick={fn(_oo2?.["pick"])}>
+                          <span className={"tk-filt-box"} aria-hidden={"true"} />
+                          {t(_oo2?.["label"])}
+                        </button>
+                      </Fragment>
+                    ))}
+                  </div>
                 </div>
 
                 <div className={"tk-filt-card"}>

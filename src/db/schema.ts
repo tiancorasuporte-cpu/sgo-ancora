@@ -66,7 +66,7 @@ let ready: Promise<void> | undefined;
 let readyForVersion: number | undefined;
 
 /** Bump quando adicionar migração real em migrateSchema. Evita ~200 roundtrips a cada boot. */
-const SCHEMA_VERSION = 17;
+const SCHEMA_VERSION = 19;
 
 export function resetSchemaReady() {
   ready = undefined;
@@ -166,6 +166,8 @@ async function migrateSchema() {
     (await tableExists("assist_lt_items")) &&
     (await tableExists("user_vehicles")) &&
     (await tableExists("fleet_drivers")) &&
+    (await columnExists("fleet_drivers", "deleted_at")) &&
+    (await tableExists("fleet_driver_dismissed")) &&
     (await columnExists("facilities_substitutions", "horas_desconto")) &&
     (await columnExists("facilities_substitutions", "intervalo_refeicao"))
   ) {
@@ -1295,6 +1297,17 @@ async function migrateSchema() {
   }
   if (!(await columnExists("fleet_drivers", "user_id"))) {
     await sql`alter table fleet_drivers add column user_id integer references users(id) on delete set null`;
+  }
+  if (!(await columnExists("fleet_drivers", "deleted_at"))) {
+    await sql`alter table fleet_drivers add column deleted_at timestamptz`;
+  }
+  if (!(await tableExists("fleet_driver_dismissed"))) {
+    await sql`
+      create table fleet_driver_dismissed (
+        user_id integer primary key references users(id) on delete cascade,
+        dismissed_at timestamptz not null default now()
+      )
+    `;
   }
   if (!(await indexExists("fleet_drivers_user_uidx"))) {
     await sql.unsafe(

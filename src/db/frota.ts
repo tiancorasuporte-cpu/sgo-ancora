@@ -46,6 +46,7 @@ export type FleetDriver = {
   cnh: string | null;
   userId: number | null;
   active: boolean;
+  deletedAt: string | null;
 };
 
 export type FleetRefuelingPhoto = { foto: string; thumb: string };
@@ -91,6 +92,7 @@ function mapDriver(row: Record<string, unknown>): FleetDriver {
     cnh: row["cnh"] == null ? null : str(row["cnh"]),
     userId: row["user_id"] == null ? null : num(row["user_id"]),
     active: Boolean(row["active"]),
+    deletedAt: row["deleted_at"] == null ? null : String(row["deleted_at"]),
   };
 }
 
@@ -145,13 +147,18 @@ function decodeAttachmentPhotos(raw: string | null | undefined): FleetRefuelingP
 export async function ensureFleetDriverForUser(user: {
   id: number;
   name: string;
-}) {
+}): Promise<FleetDriver | null> {
   const db = await getDb();
   const name = user.name.trim() || `Usuário #${user.id}`;
+  const [blocked] = (await db`
+    select user_id from fleet_driver_dismissed where user_id = ${user.id} limit 1
+  `) as Array<{ user_id: number }>;
   const [linked] = (await db`
     select * from fleet_drivers where user_id = ${user.id} limit 1
   `) as Array<Record<string, unknown>>;
+  if (blocked && !linked) return null;
   if (linked) {
+    if (linked["deleted_at"]) return mapDriver(linked);
     await db`
       update fleet_drivers
       set name = ${name}, active = true
@@ -165,7 +172,7 @@ export async function ensureFleetDriverForUser(user: {
     order by id asc
     limit 1
   `) as Array<Record<string, unknown>>;
-  if (orphan) {
+  if (orphan && !orphan["deleted_at"]) {
     await db`
       update fleet_drivers
       set user_id = ${user.id}, active = true, name = ${name}
@@ -280,6 +287,7 @@ export async function listVehicleDriverLinks() {
           id: userId,
           name: str(r["user_name"]),
         });
+        if (!d) continue;
         driverId = d.id;
         ensured.set(userId, driverId);
       }
@@ -303,6 +311,9 @@ export async function ensureFleetDriverByName(name: string) {
     limit 1
   `) as Array<Record<string, unknown>>;
   if (existing) {
+    if (existing["deleted_at"]) {
+      throw new Error("Este motorista está na lixeira. Restaure em Motoristas.");
+    }
     const id = num(existing["id"]);
     if (!existing["active"]) {
       await db`update fleet_drivers set active = true where id = ${id}`;
@@ -508,6 +519,47 @@ export async function saveFleetDriver(input: {
     returning id
   `) as Array<{ id: number }>;
   return row!.id;
+}
+
+/** Lixeira: some da lista de ativos e pode ser restaurado. O histórico de KM continua no motorista. */
+export async function setFleetDriverTrash(id: number, trash: boolean) {
+  const db = await getDb();
+  await db`alter table fleet_drivers add column if not exists deleted_at timestamptz`;
+  const [row] = (await db`
+    update fleet_drivers
+    set deleted_at = case when ${trash} then now() else null end,
+        active = ${!trash}
+    where id = ${id}
+    returning id
+  `) as Array<{ id: number }>;
+  if (!row) throw new Error("Motorista não encontrado.");
+  return { ok: true as const, id: num(row.id), trash };
+}
+
+/** Apaga de vez quem está na lixeira. O KM antigo fica, sem o nome do motorista. */
+export async function emptyFleetDriverTrash() {
+  const db = await getDb();
+  await db`alter table fleet_drivers add column if not exists deleted_at timestamptz`;
+  await db`
+    create table if not exists fleet_driver_dismissed (
+      user_id integer primary key references users(id) on delete cascade,
+      dismissed_at timestamptz not null default now()
+    )
+  `;
+  const rows = (await db`
+    delete from fleet_drivers
+    where deleted_at is not null
+    returning id, user_id
+  `) as Array<{ id: number; user_id: number | null }>;
+  for (const row of rows) {
+    if (row.user_id == null) continue;
+    await db`
+      insert into fleet_driver_dismissed (user_id)
+      values (${row.user_id})
+      on conflict (user_id) do nothing
+    `;
+  }
+  return { ok: true as const, removed: rows.length };
 }
 
 async function bumpVehicleOdometer(vehicleId: number, odometer: number | null | undefined) {

@@ -20,6 +20,8 @@ type Props = {
   required?: boolean;
   /** Se true, aceita texto livre (não precisa existir na lista). */
   freeText?: boolean;
+  /** Rótulo da ação quando o texto não existe na lista. Sem isto, o texto livre entra na hora. */
+  createLabel?: string;
   emptyLabel?: string;
   leading?: React.ReactNode;
 };
@@ -34,6 +36,7 @@ export function SuggestInput({
   disabled,
   required,
   freeText = true,
+  createLabel,
   emptyLabel = "Nenhuma opção encontrada",
   leading,
 }: Props) {
@@ -89,7 +92,13 @@ export function SuggestInput({
     setQuery(next);
     setOpen(true);
     if (freeText) {
-      onChange(next);
+      const typed = next.trim().toLowerCase();
+      const match = options.find(
+        (o) => o.value !== "" && o.label.toLowerCase() === typed,
+      );
+      if (match) onChange(match.value);
+      else if (!createLabel) onChange(next);
+      else if (!typed) onChange("");
       return;
     }
     const match = options.find(
@@ -145,9 +154,14 @@ export function SuggestInput({
           tabIndex={-1}
           disabled={disabled}
           className="shrink-0 text-on-surface-variant"
-          aria-label={open ? "Fechar lista" : "Abrir lista"}
+          aria-label={open && typing ? "Mostrar todos" : open ? "Fechar lista" : "Abrir lista"}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
+            if (open && typing) {
+              setTyping(false);
+              setQuery("");
+              return;
+            }
             if (open) {
               setOpen(false);
               setTyping(false);
@@ -205,7 +219,7 @@ export function SuggestInput({
                   setOpen(false);
                 }}
               >
-                Usar “{query.trim()}”
+                {createLabel ?? "Usar"} “{query.trim()}”
               </button>
             </li>
           ) : null}

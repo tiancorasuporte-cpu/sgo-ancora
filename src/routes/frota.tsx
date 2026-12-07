@@ -42,8 +42,10 @@ import {
   getFrotaReportFn,
   getRefuelingAttachmentsFn,
   listOpenReadingsFn,
+  emptyFleetDriverTrashFn,
   resolveFleetDriverFn,
   saveFleetDriverFn,
+  setFleetDriverTrashFn,
   saveFleetReminderFn,
   saveFleetVehicleFn,
   updateReadingFn,
@@ -756,6 +758,7 @@ function DailyKmPanel({
             {drivers.map((d) => (
               <option key={d.id} value={d.id}>
                 {d.name}
+                {d.deletedAt ? " (lixeira)" : ""}
               </option>
             ))}
           </select>
@@ -1859,55 +1862,160 @@ function DriversPanel({
   onNew: () => void;
   onRefresh: () => Promise<void>;
 }) {
+  const [lixeira, setLixeira] = useState(false);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const ativos = drivers.filter((d) => !d.deletedAt);
+  const excluidos = drivers.filter((d) => d.deletedAt);
+  const lista = lixeira ? excluidos : ativos;
+
+  async function esvaziar() {
+    const n = excluidos.length;
+    if (!n) return;
+    if (
+      !window.confirm(
+        n === 1
+          ? "Esvaziar a lixeira? Este motorista será apagado de vez. O histórico de KM permanece, sem o nome."
+          : `Esvaziar a lixeira? ${n} motoristas serão apagados de vez. O histórico de KM permanece, sem o nome.`,
+      )
+    ) {
+      return;
+    }
+    setBusyId(-1);
+    setErr(null);
+    try {
+      await emptyFleetDriverTrashFn({ data: {} });
+      await onRefresh();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Não foi possível esvaziar a lixeira.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function mover(d: Driver, trash: boolean) {
+    if (trash && !window.confirm(`Mover ${d.name} para a lixeira?`)) return;
+    setBusyId(d.id);
+    setErr(null);
+    try {
+      await setFleetDriverTrashFn({ data: { id: d.id, trash } });
+      await onRefresh();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Não foi possível atualizar o motorista.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="space-y-md">
-      <div className="flex justify-end gap-sm">
-        <button
-          type="button"
-          className="rounded-xl border border-outline-variant px-md py-sm text-label-md"
-          onClick={() => void onRefresh()}
-        >
-          Atualizar
-        </button>
-        <button
-          type="button"
-          className="rounded-lg bg-secondary-container px-md py-sm text-label-md font-semibold text-on-secondary-container"
-          onClick={onNew}
-        >
-          Novo motorista
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-sm">
+        <div className="inline-flex rounded-xl bg-surface-container-low p-2xs">
+          <button
+            type="button"
+            className={
+              "rounded-lg px-md py-2xs text-label-md font-semibold " +
+              (!lixeira ? "bg-surface text-on-surface shadow-sm" : "text-on-surface-variant")
+            }
+            onClick={() => setLixeira(false)}
+          >
+            Motoristas ({ativos.length})
+          </button>
+          <button
+            type="button"
+            className={
+              "rounded-lg px-md py-2xs text-label-md font-semibold " +
+              (lixeira ? "bg-surface text-on-surface shadow-sm" : "text-on-surface-variant")
+            }
+            onClick={() => setLixeira(true)}
+          >
+            Lixeira ({excluidos.length})
+          </button>
+        </div>
+        <div className="flex gap-sm">
+          <button
+            type="button"
+            className="rounded-xl border border-outline-variant px-md py-sm text-label-md"
+            onClick={() => void onRefresh()}
+          >
+            Atualizar
+          </button>
+          {lixeira && excluidos.length ? (
+            <button
+              type="button"
+              disabled={busyId != null}
+              className="inline-flex items-center gap-2xs rounded-lg border border-error/30 px-md py-sm text-label-md font-semibold text-error disabled:opacity-60"
+              onClick={() => void esvaziar()}
+            >
+              <Icon name="delete" className="text-[18px]" />
+              Esvaziar lixeira
+            </button>
+          ) : !lixeira ? (
+            <button
+              type="button"
+              className="rounded-lg bg-secondary-container px-md py-sm text-label-md font-semibold text-on-secondary-container"
+              onClick={onNew}
+            >
+              Novo motorista
+            </button>
+          ) : null}
+        </div>
       </div>
-      {!drivers.length ? (
+      {err ? <p className="text-body-sm text-error">{err}</p> : null}
+      {!lista.length ? (
         <div className="flex min-h-[10rem] items-center justify-center text-body-sm text-on-surface-variant">
-          Nenhum motorista cadastrado.
+          {lixeira ? "A lixeira está vazia." : "Nenhum motorista cadastrado."}
         </div>
       ) : (
         <div className="grid gap-sm sm:grid-cols-2">
-          {drivers.map((d) => (
+          {lista.map((d) => (
             <div
               key={d.id}
               className="rounded-xl border border-outline-variant bg-surface px-md py-md"
             >
-              <div className="flex items-start gap-md">
-                <span className="inline-flex size-10 items-center justify-center rounded-xl bg-surface-container-low text-on-surface">
-                  <Icon name="person" className="text-xl" />
-                </span>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-xs font-semibold text-on-surface">
-                    <span>{d.name}</span>
-                    {d.userId ? (
-                      <span className="rounded-md bg-primary/10 px-xs py-2xs text-label-sm font-medium text-primary">
-                        Usuário do sistema
-                      </span>
-                    ) : null}
-                    {!d.active ? (
-                      <span className="text-label-sm font-medium text-on-surface-variant">inativo</span>
-                    ) : null}
-                  </div>
-                  <div className="mt-2xs text-body-sm text-on-surface-variant">
-                    {[d.phone, d.email, d.cnh].filter(Boolean).join(" · ") || "Sem contatos"}
+              <div className="flex items-start justify-between gap-md">
+                <div className="flex min-w-0 items-start gap-md">
+                  <span className="inline-flex size-10 items-center justify-center rounded-xl bg-surface-container-low text-on-surface">
+                    <Icon name="person" className="text-xl" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-xs font-semibold text-on-surface">
+                      <span>{d.name}</span>
+                      {d.userId ? (
+                        <span className="rounded-md bg-primary/10 px-xs py-2xs text-label-sm font-medium text-primary">
+                          Usuário do sistema
+                        </span>
+                      ) : null}
+                      {!d.active && !d.deletedAt ? (
+                        <span className="text-label-sm font-medium text-on-surface-variant">inativo</span>
+                      ) : null}
+                    </div>
+                    <div className="mt-2xs text-body-sm text-on-surface-variant">
+                      {[d.phone, d.email, d.cnh].filter(Boolean).join(" · ") || "Sem contatos"}
+                    </div>
                   </div>
                 </div>
+                {lixeira ? (
+                  <button
+                    type="button"
+                    disabled={busyId === d.id}
+                    className="inline-flex shrink-0 items-center gap-2xs rounded-lg border border-outline-variant px-sm py-2xs text-label-sm font-semibold"
+                    onClick={() => void mover(d, false)}
+                  >
+                    <Icon name="restore" className="text-[16px]" />
+                    Restaurar
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busyId === d.id}
+                    className="inline-flex shrink-0 items-center gap-2xs rounded-lg border border-error/30 px-sm py-2xs text-label-sm font-semibold text-error"
+                    onClick={() => void mover(d, true)}
+                  >
+                    <Icon name="delete" className="text-[16px]" />
+                    Excluir
+                  </button>
+                )}
               </div>
             </div>
           ))}
@@ -2295,6 +2403,8 @@ function EntryFormDialog({
                 value={driverValue}
                 onChange={setDriverValue}
                 freeText
+                createLabel="Adicionar"
+                required={false}
                 placeholder="Técnico do veículo ou digite o nome…"
                 emptyLabel="Digite o nome do motorista"
                 options={(() => {
@@ -2303,8 +2413,8 @@ function EntryFormDialog({
                       .filter((l) => l.vehicleId === vehicleId)
                       .map((l) => l.driverId),
                   );
-                  const linked = drivers.filter((d) => linkedIds.has(d.id) && d.active);
-                  const others = drivers.filter((d) => d.active && !linkedIds.has(d.id));
+                  const linked = drivers.filter((d) => linkedIds.has(d.id) && d.active && !d.deletedAt);
+                  const others = drivers.filter((d) => d.active && !d.deletedAt && !linkedIds.has(d.id));
                   return [
                     { value: "", label: "— sem motorista —" },
                     ...linked.map((d) => ({

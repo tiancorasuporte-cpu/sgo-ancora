@@ -4,7 +4,6 @@ import { getDb } from "@/db/schema";
 import { getSetting, setSetting } from "@/db/settings";
 import {
   TICKET_ATIVOS,
-  TICKET_PRIO_ORD,
   type TicketCatId,
   type TicketPrio,
   type TicketSetorId,
@@ -418,13 +417,9 @@ export async function listTickets(input: {
   const tickets = rows.map((r) => mapTicket(r, setoresMap.get(num(r["id"])) ?? []));
 
   tickets.sort((a, b) => {
-    const aActive = TICKET_ATIVOS.includes(a.status) ? 0 : 1;
-    const bActive = TICKET_ATIVOS.includes(b.status) ? 0 : 1;
-    if (aActive !== bActive) return aActive - bActive;
-    const pa = TICKET_PRIO_ORD[a.prioridade] ?? 9;
-    const pb = TICKET_PRIO_ORD[b.prioridade] ?? 9;
-    if (pa !== pb) return pa - pb;
-    return b.createdAt.localeCompare(a.createdAt);
+    const byDate = b.createdAt.localeCompare(a.createdAt);
+    if (byDate !== 0) return byDate;
+    return b.num.localeCompare(a.num);
   });
 
   await Promise.all(tickets.map((t) => attachMoniDetalhe(t)));

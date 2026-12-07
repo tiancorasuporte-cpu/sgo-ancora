@@ -735,7 +735,7 @@ var COLECOES = {
     parse: (num) => parseInt(String(num).replace(/\D/g, ""), 10) || 0
   }
 };
-var STATUS_TK = ["aberto", "andamento", "encaminhado", "resolvido", "os"];
+var STATUS_TK = ["aberto", "andamento", "encaminhado", "teste", "resolvido", "os"];
 async function listarDocs(env, col, desde) {
   const c = COLECOES[col];
   const stmt = desde ? env.DB.prepare(`SELECT id, versao, dados FROM ${c.tabela} WHERE atualizado_em > ? ORDER BY atualizado_em`).bind(desde) : env.DB.prepare(`SELECT id, versao, dados FROM ${c.tabela} ORDER BY num`);
@@ -7261,7 +7261,7 @@ async function painelDados(env) {
   });
 
   // Tickets
-  const abertos = tkR.filter((t) => ["aberto", "andamento", "encaminhado"].includes(t.status)).map((t) => Object.assign(js(t.dados, {}), { _id: t.id, _st: t.status, _set: js(t.setores, []), _cri: t.criado_em }));
+  const abertos = tkR.filter((t) => ["aberto", "andamento", "encaminhado", "teste"].includes(t.status)).map((t) => Object.assign(js(t.dados, {}), { _id: t.id, _st: t.status, _set: js(t.setores, []), _cri: t.criado_em }));
   const mais24 = abertos.filter((t) => agora - t._cri > 864e5).length;
   const urg = abertos.filter((t) => t.prio === "Urgente").length;
   const porSetor = setR.map((s) => ({ id: s.id, nome: s.nome_curto, n: abertos.filter((t) => t._set.includes(s.id)).length }));
@@ -7468,7 +7468,7 @@ var worker_default = {
     if (caminho === "/api/contadores") {
       try {
         if (!u.permissoes.includes("tickets")) return json({ tickets_abertos: null });
-        const row = await env.DB.prepare(`SELECT COUNT(*) AS n FROM tickets WHERE status IN ('aberto','andamento','encaminhado')`).first();
+        const row = await env.DB.prepare(`SELECT COUNT(*) AS n FROM tickets WHERE status IN ('aberto','andamento','encaminhado','teste')`).first();
         return json({ tickets_abertos: row ? row.n : 0 });
       } catch (e) {
         return json({ tickets_abertos: null });

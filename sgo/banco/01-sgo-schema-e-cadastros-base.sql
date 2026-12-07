@@ -275,7 +275,7 @@ CREATE TABLE ticket_assuntos (
 CREATE TABLE tickets (
   id TEXT PRIMARY KEY,
   num TEXT NOT NULL UNIQUE,                 
-  status TEXT NOT NULL CHECK (status IN ('aberto','andamento','encaminhado','resolvido','os')),
+  status TEXT NOT NULL CHECK (status IN ('aberto','andamento','encaminhado','teste','resolvido','os')),
   setores TEXT NOT NULL DEFAULT '[]',       
   dados TEXT NOT NULL,                      
   versao BIGINT NOT NULL DEFAULT 1,

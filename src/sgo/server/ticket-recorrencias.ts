@@ -204,9 +204,12 @@ function regraJson(r: RegraRow, abertos = 0) {
     modelo: {
       cat: r.modelo.cat,
       cli: r.modelo.cli,
+      contato: r.modelo.contato,
       setores: r.modelo.setores,
       prio: r.modelo.prio,
-      desc: r.modelo.desc.slice(0, 120),
+      desc: r.modelo.desc,
+      end: r.modelo.end,
+      tel: r.modelo.tel,
     },
   };
 }
@@ -524,16 +527,17 @@ export async function atenderTicketRecorrencias(request: Request): Promise<Respo
       return json(r);
     }
 
-    const des = /^\/(\d+)\/desativar$/.exec(rota);
-    if (request.method === "POST" && des) {
-      const id = Number(des[1]);
+    const st = /^\/(\d+)\/(desativar|reativar)$/.exec(rota);
+    if (request.method === "POST" && st) {
+      const id = Number(st[1]);
+      const ativo = st[2] === "reativar";
       const upd = await sql`
         update sgo.ticket_recorrencias
-        set ativo = false, atualizado_por = ${quem}, atualizado_em = now()
+        set ativo = ${ativo}, atualizado_por = ${quem}, atualizado_em = now()
         where id = ${id}
         returning id, ativo`;
       if (!upd.length) return json({ erro: "Recorrência não encontrada." }, 404);
-      return json({ ok: true, id, ativo: false });
+      return json({ ok: true, id, ativo });
     }
 
     if (request.method === "POST" && rota === "/") {
