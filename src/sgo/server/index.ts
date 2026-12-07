@@ -384,6 +384,11 @@ export async function atenderSgo(request: Request): Promise<Response> {
   const buscaOmie = await atenderBuscaCadastrosOmie(request);
   if (buscaOmie) return buscaOmie;
 
+  if (new URL(request.url).pathname.startsWith("/api/portal")) {
+    const { atenderPortalTi } = await import("./portal-ti");
+    return atenderPortalTi(request);
+  }
+
   const empresasDoc = await atenderOrcamentosEmpresasDoc(request);
   if (empresasDoc) return empresasDoc;
 

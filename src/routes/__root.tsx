@@ -157,7 +157,7 @@ function RootShell({ children }: { children: ReactNode }) {
 }
 
 /** Páginas que abrem sem a casca do SGO (login e configuração inicial do banco). */
-const SEM_CASCA = /^\/(login|setup)(\/|$)/;
+const SEM_CASCA = /^\/(login|setup|chamado)(\/|$)/;
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();

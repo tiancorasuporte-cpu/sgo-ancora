@@ -769,7 +769,7 @@ async function salvarDoc(env, request, col, id, email, usuario) {
     col === "os"
       ? `SELECT versao, num, stage FROM ${c.tabela} WHERE id = ?`
       : col === "tickets"
-      ? `SELECT versao, num, status, setores FROM ${c.tabela} WHERE id = ?`
+      ? `SELECT versao, num, status, setores, dados FROM ${c.tabela} WHERE id = ?`
       : `SELECT versao, num FROM ${c.tabela} WHERE id = ?`,
   ).bind(id).first();
   if (col === "os" && usuario && atual && Number.isInteger(Number(dados.stage)) && Number(dados.stage) !== Number(atual.stage)) {
@@ -857,6 +857,16 @@ async function salvarDoc(env, request, col, id, email, usuario) {
   if (!r[0].meta.changes) return json({ erro: "conflito" }, 409);
   if (col === "os" && Number(dados.stage) >= 7) { try { await crmLiberarDaOS(env, dados, email); } catch (e) {} }
   if (col === "os") { try { await crmDaOS(env, dados, email); } catch (e) {} try { await cmpSyncDaOS(env, dados, email); } catch (e) {} try { await estReconciliarOS(env, dados, email); } catch (e) {} if (avisoPush) { try { await avisarTecnicoPush(env, avisoPush, dados); } catch (e) {} } }
+  if (col === "tickets") {
+    try {
+      const bruto = atual.dados;
+      const antes = typeof bruto === "string" ? JSON.parse(bruto) : bruto || {};
+      const { avisarChamadoWhatsApp } = await import("./ticket-whatsapp.ts");
+      await avisarChamadoWhatsApp(antes, dados);
+    } catch (e) {
+      console.error("[ticket-whatsapp]", e);
+    }
+  }
   return json({ id, versao: atual.versao + 1, dados });
 }
 function diaOs(ms) {

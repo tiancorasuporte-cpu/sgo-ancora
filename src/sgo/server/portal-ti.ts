@@ -1,0 +1,734 @@
+/**
+ * Portal público de chamados de TI.
+ * A pessoa cria a conta com CPF ou CNPJ, o cadastro da Âncora identifica o cliente,
+ * e o ticket abre no setor TI com esse cliente gravado.
+ */
+import "@tanstack/react-start/server-only";
+
+import { sgoSql } from "./d1";
+
+type Sql = ReturnType<typeof sgoSql>;
+type Row = Record<string, unknown>;
+
+const COOKIE = "sgo_portal";
+const SESSAO_MS = 14 * 24 * 3600 * 1000;
+const PRIOS = ["Baixa", "Normal", "Alta", "Urgente"] as const;
+
+const STATUS_NOME: Record<string, string> = {
+  aberto: "Aberto",
+  andamento: "Em atendimento",
+  encaminhado: "Encaminhado",
+  teste: "Em teste",
+  resolvido: "Resolvido",
+  os: "Virou ordem de serviço",
+};
+
+let tabelas: Promise<void> | null = null;
+
+function json(data: unknown, status = 200, cookie?: string) {
+  const headers: Record<string, string> = {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+  };
+  if (cookie) headers["set-cookie"] = cookie;
+  return new Response(JSON.stringify(data), { status, headers });
+}
+
+function digitos(v: unknown) {
+  return String(v ?? "").replace(/\D/g, "");
+}
+
+function formatarDoc(d: string) {
+  if (d.length === 11) return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4");
+  if (d.length === 14) return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+  return d;
+}
+
+function cpfValido(d: string) {
+  if (d.length !== 11 || /^(\d)\1+$/.test(d)) return false;
+  const dv = (n: number) => {
+    let s = 0;
+    for (let i = 0; i < n; i++) s += Number(d[i]) * (n + 1 - i);
+    const r = (s * 10) % 11;
+    return r === 10 ? 0 : r;
+  };
+  return dv(9) === Number(d[9]) && dv(10) === Number(d[10]);
+}
+
+function cnpjValido(d: string) {
+  if (d.length !== 14 || /^(\d)\1+$/.test(d)) return false;
+  const dv = (n: number) => {
+    let s = 0;
+    let p = n - 7;
+    for (let i = 0; i < n; i++) {
+      s += Number(d[i]) * p--;
+      if (p < 2) p = 9;
+    }
+    const r = s % 11;
+    return r < 2 ? 0 : 11 - r;
+  };
+  return dv(12) === Number(d[12]) && dv(13) === Number(d[13]);
+}
+
+function docInfo(raw: unknown) {
+  const d = digitos(raw);
+  if (d.length === 11 && cpfValido(d)) return { digitos: d, tipo: "cpf" as const, formatado: formatarDoc(d) };
+  if (d.length === 14 && cnpjValido(d)) return { digitos: d, tipo: "cnpj" as const, formatado: formatarDoc(d) };
+  return null;
+}
+
+function txt(v: unknown, n: number) {
+  return String(v ?? "")
+    .replace(/[\u0000-\u001f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, n);
+}
+
+function emailOk(v: unknown) {
+  const e = String(v ?? "").trim().toLowerCase();
+  if (e.length < 6 || e.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return null;
+  return e;
+}
+
+function hex(bytes: Uint8Array) {
+  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function hexRandom(n = 16) {
+  const u = new Uint8Array(n);
+  crypto.getRandomValues(u);
+  return hex(u);
+}
+
+async function sha256(texto: string) {
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(texto))));
+}
+
+async function hashSenha(senha: string, saltHex: string) {
+  const chave = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(senha),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const salt = new Uint8Array(saltHex.match(/.{2}/g)!.map((b) => parseInt(b, 16)));
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations: 100000 },
+    chave,
+    256,
+  );
+  return hex(new Uint8Array(bits));
+}
+
+function iguais(a: string, b: string) {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+function cookiePortal(valor: string, maxAge: number, request: Request) {
+  const https =
+    new URL(request.url).protocol === "https:" || request.headers.get("x-forwarded-proto") === "https";
+  return `${COOKIE}=${valor}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${https ? "; Secure" : ""}`;
+}
+
+function tokenDoCookie(request: Request) {
+  const c = request.headers.get("cookie") || "";
+  const m = c.match(new RegExp("(?:^|;\\s*)" + COOKIE + "=([0-9a-f]{64})"));
+  return m ? m[1] : null;
+}
+
+function ipDe(request: Request) {
+  return (
+    request.headers.get("cf-connecting-ip") ||
+    (request.headers.get("x-forwarded-for") || "").split(",")[0]?.trim() ||
+    "local"
+  ).slice(0, 80);
+}
+
+const freio = new Map<string, { n: number; ate: number }>();
+function limitado(chave: string, max: number, janelaMs: number) {
+  const agora = Date.now();
+  const r = freio.get(chave);
+  if (!r || r.ate < agora) {
+    freio.set(chave, { n: 1, ate: agora + janelaMs });
+    return false;
+  }
+  r.n += 1;
+  return r.n > max;
+}
+
+async function garantir(sql: Sql) {
+  if (!tabelas) {
+    tabelas = (async () => {
+      await sql.unsafe(`
+        create table if not exists sgo.portal_contas (
+          id integer generated by default as identity primary key,
+          nome varchar(120) not null,
+          email varchar(160) not null,
+          telefone varchar(40),
+          senha_hash text not null,
+          senha_salt text not null,
+          documento varchar(20) not null,
+          doc_tipo varchar(8) not null,
+          cliente_nome varchar(255) not null,
+          cliente_doc varchar(32),
+          omie_app_id varchar(64),
+          codigo_cliente bigint,
+          endereco text,
+          criado_em timestamptz not null default now(),
+          ativo boolean not null default true
+        )
+      `);
+      await sql.unsafe(
+        "create unique index if not exists portal_contas_email_idx on sgo.portal_contas (lower(email))",
+      );
+      await sql.unsafe(`
+        create table if not exists sgo.portal_sessoes (
+          id text primary key,
+          conta_id integer not null references sgo.portal_contas(id) on delete cascade,
+          expira_em bigint not null,
+          criado_em bigint not null
+        )
+      `);
+    })().catch((e) => {
+      tabelas = null;
+      throw e;
+    });
+  }
+  await tabelas;
+}
+
+type ClienteHit = {
+  chave: string;
+  nome: string;
+  fantasia: string | null;
+  documento: string;
+  endereco: string | null;
+  omieAppId: string;
+  codigoCliente: number;
+};
+
+function hitDe(r: Row, documento: string): ClienteHit | null {
+  const nome = txt(r["razao_social"] || r["cliente_nome"], 255);
+  const codigo = Number(r["codigo_cliente"]);
+  const app = txt(r["omie_app_id"], 64);
+  if (!nome || !app || !(codigo > 0)) return null;
+  const fantasia = txt(r["nome_fantasia"], 255);
+  return {
+    chave: app + ":" + codigo,
+    nome,
+    fantasia: fantasia && fantasia.toLowerCase() !== nome.toLowerCase() ? fantasia : null,
+    documento,
+    endereco: txt(r["endereco"], 300) || null,
+    omieAppId: app,
+    codigoCliente: codigo,
+  };
+}
+
+async function buscarClientes(sql: Sql, doc: { digitos: string; formatado: string }) {
+  const rows = (await sql`
+    select omie_app_id, codigo_cliente, razao_social, nome_fantasia, endereco
+    from public.omie_clients
+    where regexp_replace(coalesce(cnpj_cpf, ''), '[^0-9]', '', 'g') = ${doc.digitos}
+      and inactive = false
+    order by razao_social
+    limit 12
+  `) as Row[];
+  const vistos = new Set<string>();
+  const out: ClienteHit[] = [];
+  for (const r of rows) {
+    const h = hitDe(r, doc.formatado);
+    if (!h || vistos.has(h.chave)) continue;
+    vistos.add(h.chave);
+    out.push(h);
+  }
+  if (!out.length) {
+  const contratos = (await sql`
+    select distinct on (omie_app_id, codigo_cliente)
+      omie_app_id, codigo_cliente, cliente_nome as razao_social, null::text as nome_fantasia, null::text as endereco
+    from public.omie_contratos
+    where regexp_replace(coalesce(cnpj_cpf, ''), '[^0-9]', '', 'g') = ${doc.digitos}
+    order by omie_app_id, codigo_cliente, cliente_nome
+    limit 12
+  `) as Row[];
+  for (const r of contratos) {
+    const h = hitDe(r, doc.formatado);
+    if (!h || vistos.has(h.chave)) continue;
+    vistos.add(h.chave);
+    out.push(h);
+  }
+  }
+  const unicos = new Map<string, ClienteHit>();
+  for (const h of out) {
+    const k = h.nome.toLowerCase() + "|" + h.documento;
+    const prev = unicos.get(k);
+    if (!prev || (!prev.endereco && h.endereco)) unicos.set(k, h);
+  }
+  return [...unicos.values()];
+}
+
+function publico(h: ClienteHit) {
+  return {
+    chave: h.chave,
+    nome: h.fantasia || h.nome,
+    razao: h.nome,
+    documento: h.documento,
+    endereco: h.endereco,
+  };
+}
+
+async function contaDaSessao(sql: Sql, request: Request) {
+  const token = tokenDoCookie(request);
+  if (!token) return null;
+  const id = await sha256(token);
+  const [row] = (await sql`
+    select c.id, c.nome, c.email, c.telefone, c.documento, c.doc_tipo, c.cliente_nome,
+           c.cliente_doc, c.omie_app_id, c.codigo_cliente, c.endereco
+    from sgo.portal_sessoes s
+    join sgo.portal_contas c on c.id = s.conta_id
+    where s.id = ${id} and s.expira_em > ${Date.now()} and c.ativo = true
+    limit 1
+  `) as Row[];
+  return row || null;
+}
+
+function contaPublica(c: Row) {
+  return {
+    nome: String(c["nome"] || ""),
+    email: String(c["email"] || ""),
+    telefone: String(c["telefone"] || ""),
+    documento: formatarDoc(String(c["documento"] || "")),
+    tipo: String(c["doc_tipo"] || ""),
+    cliente: String(c["cliente_nome"] || ""),
+    endereco: String(c["endereco"] || ""),
+  };
+}
+
+async function abrirSessao(sql: Sql, request: Request, contaId: number) {
+  const token = hexRandom(32);
+  const agora = Date.now();
+  await sql`
+    insert into sgo.portal_sessoes (id, conta_id, expira_em, criado_em)
+    values (${await sha256(token)}, ${contaId}, ${agora + SESSAO_MS}, ${agora})
+  `;
+  return cookiePortal(token, Math.floor(SESSAO_MS / 1000), request);
+}
+
+async function lerBody(request: Request, limite = 20000) {
+  const t = await request.text();
+  if (t.length > limite) throw new Error("grande");
+  return t ? (JSON.parse(t) as Record<string, unknown>) : {};
+}
+
+const MIMES_ANEXO = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"]);
+const ABERTOS = new Set(["aberto", "andamento", "encaminhado", "teste"]);
+const FECHADOS = new Set(["resolvido", "os"]);
+
+function parseDados(raw: unknown): Row {
+  try {
+    if (typeof raw === "string") return JSON.parse(raw) as Row;
+    if (raw && typeof raw === "object") return raw as Row;
+  } catch {
+    /* json inválido */
+  }
+  return {};
+}
+
+function lerAnexos(raw: unknown) {
+  if (raw == null || raw === "") return [] as Array<{ name: string; mime: string; data: string }>;
+  if (!Array.isArray(raw) || raw.length > 4) throw new Error("anexo");
+  let total = 0;
+  return raw.map((item) => {
+    if (!item || typeof item !== "object") throw new Error("anexo");
+    const o = item as Record<string, unknown>;
+    const mime = String(o["mime"] || "").toLowerCase().split(";")[0]!.trim();
+    const data = String(o["data"] || "").replace(/\s/g, "");
+    const name = txt(o["name"], 120) || (mime === "application/pdf" ? "anexo.pdf" : "anexo.jpg");
+    if (!MIMES_ANEXO.has(mime) || !/^[A-Za-z0-9+/=]+$/.test(data) || data.length < 16 || data.length > 700000) {
+      throw new Error("anexo");
+    }
+    total += data.length;
+    if (total > 1600000) throw new Error("anexo");
+    return { name, mime, data };
+  });
+}
+
+function anexoPublico(a: Row) {
+  const mime = String(a["mime"] || "");
+  const data = String(a["data"] || "");
+  const url = a["url"] ? String(a["url"]) : data && mime ? "data:" + mime + ";base64," + data : "";
+  return { name: String(a["name"] || "anexo"), mime, url, imagem: mime.startsWith("image/") };
+}
+
+function eventosDe(d: Row) {
+  const tl = Array.isArray(d["tl"]) ? (d["tl"] as Row[]) : [];
+  return tl.map((ev) => ({
+    quando: String(ev["t"] || ""),
+    quem: String(ev["quem"] || ""),
+    titulo: String(ev["titulo"] || "Atualização"),
+    texto: String(ev["texto"] || ""),
+    anexos: (Array.isArray(ev["anexos"]) ? (ev["anexos"] as Row[]) : []).map(anexoPublico).filter((a) => a.url),
+  }));
+}
+
+function resumoTicket(r: Row) {
+  const d = parseDados(r["dados"]);
+  const st = String(r["status"] || d["status"] || "aberto");
+  const tl = Array.isArray(d["tl"]) ? (d["tl"] as Row[]) : [];
+  const nAnexos = tl.reduce((s, ev) => s + (Array.isArray(ev["anexos"]) ? ev["anexos"].length : 0), 0);
+  return {
+    num: String(r["num"] || ""),
+    status: st,
+    statusNome: STATUS_NOME[st] || st,
+    assunto: String(d["assunto"] || String(d["desc"] || "").split("\n")[0] || ""),
+    preview: String(d["desc"] || "").replace(/\s+/g, " ").trim().slice(0, 160),
+    prio: String(d["prio"] || "Normal"),
+    criado: String(d["criado"] || ""),
+    nComentarios: tl.length,
+    nAnexos,
+  };
+}
+
+function passaFiltro(t: ReturnType<typeof resumoTicket>, filtro: string, q: string) {
+  if (filtro === "abertos" && !ABERTOS.has(t.status)) return false;
+  if (filtro === "aguardando" && t.status !== "aberto") return false;
+  if (filtro === "andamento" && !["andamento", "encaminhado", "teste"].includes(t.status)) return false;
+  if (filtro === "resolvidos" && !FECHADOS.has(t.status)) return false;
+  if (!q) return true;
+  return (t.num + " " + t.assunto + " " + t.preview).toLowerCase().includes(q);
+}
+
+async function ticketDoPortal(sql: Sql, num: string, contaId: number) {
+  const [row] = (await sql`
+    select id, num, status, versao, dados
+    from sgo.tickets
+    where upper(num) = ${num} and dados::jsonb->>'portalContaId' = ${String(contaId)}
+    limit 1
+  `) as Row[];
+  return row || null;
+}
+
+async function proximoNumTk(sql: Sql) {
+  const [r] = await sql`
+    select coalesce(max(nullif(regexp_replace(num, '\\D', '', 'g'), '')::bigint), 0) + 1 as n
+    from sgo.tickets`;
+  return "TK-" + String(Number(r?.["n"]) || 1).padStart(4, "0");
+}
+
+function idTk() {
+  const c = "abcdefghijklmnopqrstuvwxyz0123456789";
+  let s = "";
+  const u = new Uint8Array(12);
+  crypto.getRandomValues(u);
+  for (let i = 0; i < u.length; i++) s += c[u[i]! % c.length];
+  return "tk-" + s;
+}
+
+export async function atenderPortalTi(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const caminho = url.pathname.replace(/\/$/, "");
+  if (!caminho.startsWith("/api/portal")) return json({ erro: "Não encontrado" }, 404);
+  const sql = sgoSql();
+  try {
+    await garantir(sql);
+  } catch (e) {
+    console.error("[portal-ti] tabelas", e);
+    return json({ erro: "O portal não está disponível agora. Tente de novo em instantes." }, 500);
+  }
+
+  try {
+    if (caminho === "/api/portal/buscar" && request.method === "POST") {
+      if (limitado("busca:" + ipDe(request), 30, 10 * 60 * 1000)) {
+        return json({ erro: "Muitas consultas. Espere um pouco e tente de novo." }, 429);
+      }
+      const body = await lerBody(request);
+      const doc = docInfo(body["documento"]);
+      if (!doc) return json({ erro: "Informe um CPF ou CNPJ válido." }, 400);
+      const hits = await buscarClientes(sql, doc);
+      if (!hits.length) {
+        return json({
+          encontrado: false,
+          erro: "Não encontramos esse CPF ou CNPJ no cadastro da Âncora. Confira os números ou fale com o atendimento.",
+        });
+      }
+      return json({ encontrado: true, tipo: doc.tipo, clientes: hits.map(publico) });
+    }
+
+    if (caminho === "/api/portal/cadastrar" && request.method === "POST") {
+      if (limitado("cad:" + ipDe(request), 12, 30 * 60 * 1000)) {
+        return json({ erro: "Muitas tentativas. Espere um pouco e tente de novo." }, 429);
+      }
+      const body = await lerBody(request);
+      const nome = txt(body["nome"], 120);
+      const email = emailOk(body["email"]);
+      const senha = String(body["senha"] ?? "");
+      const telefone = digitos(body["telefone"]).slice(0, 20);
+      const doc = docInfo(body["documento"]);
+      const chave = txt(body["chave"], 80);
+      if (nome.length < 3) return json({ erro: "Informe seu nome completo." }, 400);
+      if (!email) return json({ erro: "Informe um e-mail válido." }, 400);
+      if (senha.length < 8 || senha.length > 80) return json({ erro: "A senha precisa ter pelo menos 8 caracteres." }, 400);
+      if (!doc) return json({ erro: "Informe um CPF ou CNPJ válido." }, 400);
+      const hits = await buscarClientes(sql, doc);
+      const hit = hits.find((h) => h.chave === chave) || (hits.length === 1 ? hits[0] : null);
+      if (!hit) {
+        return json(
+          {
+            erro: hits.length
+              ? "Escolha a empresa encontrada para esse CPF ou CNPJ."
+              : "Não encontramos esse CPF ou CNPJ no cadastro da Âncora.",
+          },
+          400,
+        );
+      }
+      const [existe] = (await sql`
+        select id from sgo.portal_contas where lower(email) = ${email} limit 1
+      `) as Row[];
+      if (existe) return json({ erro: "Já existe uma conta com esse e-mail. Entre ou use outro e-mail." }, 409);
+      const salt = hexRandom(16);
+      const hash = await hashSenha(senha, salt);
+      const [criada] = (await sql`
+        insert into sgo.portal_contas (
+          nome, email, telefone, senha_hash, senha_salt, documento, doc_tipo,
+          cliente_nome, cliente_doc, omie_app_id, codigo_cliente, endereco
+        ) values (
+          ${nome}, ${email}, ${telefone || null}, ${hash}, ${salt}, ${doc.digitos}, ${doc.tipo},
+          ${hit.nome}, ${doc.formatado}, ${hit.omieAppId}, ${hit.codigoCliente}, ${hit.endereco}
+        )
+        returning id, nome, email, telefone, documento, doc_tipo, cliente_nome, cliente_doc, endereco
+      `) as Row[];
+      if (!criada) return json({ erro: "Não foi possível criar a conta." }, 500);
+      const cookie = await abrirSessao(sql, request, Number(criada["id"]));
+      return json({ ok: true, conta: contaPublica(criada) }, 200, cookie);
+    }
+
+    if (caminho === "/api/portal/entrar" && request.method === "POST") {
+      const body = await lerBody(request);
+      const email = emailOk(body["email"]);
+      const senha = String(body["senha"] ?? "");
+      const recusa = json({ erro: "E-mail ou senha incorretos." }, 401);
+      if (!email || !senha) return recusa;
+      if (limitado("login:" + email, 8, 15 * 60 * 1000)) {
+        return json({ erro: "Muitas tentativas. Espere alguns minutos e tente de novo." }, 429);
+      }
+      const [conta] = (await sql`
+        select id, nome, email, telefone, documento, doc_tipo, cliente_nome, cliente_doc,
+               endereco, senha_hash, senha_salt, ativo
+        from sgo.portal_contas
+        where lower(email) = ${email}
+        limit 1
+      `) as Row[];
+      if (!conta || conta["ativo"] === false) return recusa;
+      const hash = await hashSenha(senha, String(conta["senha_salt"] || ""));
+      if (!iguais(hash, String(conta["senha_hash"] || ""))) return recusa;
+      const cookie = await abrirSessao(sql, request, Number(conta["id"]));
+      return json({ ok: true, conta: contaPublica(conta) }, 200, cookie);
+    }
+
+    if (caminho === "/api/portal/sair" && request.method === "POST") {
+      const token = tokenDoCookie(request);
+      if (token) {
+        const id = await sha256(token);
+        await sql`delete from sgo.portal_sessoes where id = ${id}`;
+      }
+      return json({ ok: true }, 200, cookiePortal("", 0, request));
+    }
+
+    const conta = await contaDaSessao(sql, request);
+
+    if (caminho === "/api/portal/eu" && request.method === "GET") {
+      if (!conta) return json({ erro: "Entre para continuar." }, 401);
+      return json({ conta: contaPublica(conta) });
+    }
+
+    const numRota = caminho.match(/^\/api\/portal\/tickets\/(TK-\d{1,8})(?:\/comentarios)?$/i);
+    const numTk = numRota ? numRota[1]!.toUpperCase() : "";
+
+    if (numTk && caminho.endsWith("/comentarios") && request.method === "POST") {
+      if (!conta) return json({ erro: "Entre para continuar." }, 401);
+      if (limitado("com:" + conta["id"], 40, 60 * 60 * 1000)) {
+        return json({ erro: "Muitos comentários agora. Espere um pouco." }, 429);
+      }
+      const body = await lerBody(request, 2_200_000);
+      const texto = String(body["texto"] ?? "").replace(/\u0000/g, "").trim().slice(0, 4000);
+      let anexos: Array<{ name: string; mime: string; data: string }>;
+      try {
+        anexos = lerAnexos(body["anexos"]);
+      } catch {
+        return json({ erro: "Anexo inválido. Use imagem ou PDF, até 4 arquivos." }, 400);
+      }
+      if (texto.length < 2 && !anexos.length) return json({ erro: "Escreva um comentário ou anexe um arquivo." }, 400);
+      const row = await ticketDoPortal(sql, numTk, Number(conta["id"]));
+      if (!row) return json({ erro: "Chamado não encontrado." }, 404);
+      const d = parseDados(row["dados"]);
+      const tl = Array.isArray(d["tl"]) ? (d["tl"] as Row[]) : [];
+      const nome = String(conta["nome"] || "");
+      const agoraIso = new Date().toISOString();
+      tl.push({
+        t: agoraIso,
+        quem: nome + " (portal)",
+        tipo: "comentario",
+        titulo: "Comentário do cliente",
+        texto,
+        anexos,
+      });
+      d["tl"] = tl;
+      const versao = Number(row["versao"]) || 1;
+      const upd = (await sql`
+        update sgo.tickets
+        set dados = ${JSON.stringify(d)},
+            versao = ${versao + 1},
+            atualizado_em = ${Date.now()},
+            atualizado_por = ${"portal:" + String(conta["email"] || "")}
+        where id = ${row["id"]} and versao = ${versao}
+      `) as unknown as { count: number };
+      if (!upd.count) return json({ erro: "O chamado foi atualizado agora. Abra de novo e tente comentar." }, 409);
+      return json({ ok: true, eventos: eventosDe(d) });
+    }
+
+    if (numTk && request.method === "GET") {
+      if (!conta) return json({ erro: "Entre para continuar." }, 401);
+      const row = await ticketDoPortal(sql, numTk, Number(conta["id"]));
+      if (!row) return json({ erro: "Chamado não encontrado." }, 404);
+      const d = parseDados(row["dados"]);
+      const base = resumoTicket(row);
+      return json({
+        ticket: {
+          ...base,
+          desc: String(d["desc"] || ""),
+          eventos: eventosDe(d),
+        },
+      });
+    }
+
+    if (caminho === "/api/portal/tickets" && request.method === "GET") {
+      if (!conta) return json({ erro: "Entre para continuar." }, 401);
+      const rows = (await sql`
+        select num, status, dados, atualizado_em
+        from sgo.tickets
+        where dados::jsonb->>'portalContaId' = ${String(conta["id"])}
+        order by atualizado_em desc
+        limit 300
+      `) as Row[];
+      const q = (url.searchParams.get("q") || "").trim().toLowerCase().slice(0, 80);
+      const filtro = ["abertos", "aguardando", "andamento", "resolvidos", "todos"].includes(url.searchParams.get("filtro") || "")
+        ? url.searchParams.get("filtro")!
+        : "abertos";
+      const lista = rows.map(resumoTicket).filter((t) => passaFiltro(t, filtro, q));
+      const porPagina = Math.min(20, Math.max(5, Number(url.searchParams.get("porPagina")) || 8));
+      const paginas = Math.max(1, Math.ceil(lista.length / porPagina) || 1);
+      const pagina = Math.min(paginas, Math.max(1, Number(url.searchParams.get("pagina")) || 1));
+      const ini = (pagina - 1) * porPagina;
+      return json({
+        tickets: lista.slice(ini, ini + porPagina),
+        total: lista.length,
+        pagina,
+        paginas,
+        filtro,
+      });
+    }
+
+    if (caminho === "/api/portal/tickets" && request.method === "POST") {
+      if (!conta) return json({ erro: "Entre para continuar." }, 401);
+      if (limitado("tk:" + conta["id"], 20, 60 * 60 * 1000)) {
+        return json({ erro: "Você abriu muitos chamados agora. Espere um pouco." }, 429);
+      }
+      const body = await lerBody(request, 2_200_000);
+      let anexos: Array<{ name: string; mime: string; data: string }> = [];
+      try {
+        anexos = lerAnexos(body["anexos"]);
+      } catch {
+        return json({ erro: "Anexo inválido. Use imagem ou PDF, até 4 arquivos." }, 400);
+      }
+      const assunto = txt(body["assunto"], 140);
+      const descricao = String(body["descricao"] ?? "")
+        .replace(/\u0000/g, "")
+        .trim()
+        .slice(0, 4000);
+      const prio = PRIOS.includes(body["prio"] as (typeof PRIOS)[number]) ? String(body["prio"]) : "Normal";
+      if (assunto.length < 4) return json({ erro: "Resuma o problema em pelo menos algumas palavras." }, 400);
+      if (descricao.length < 10) return json({ erro: "Conte o que está acontecendo, para a TI conseguir ajudar." }, 400);
+      const nome = String(conta["nome"] || "");
+      const cliente = String(conta["cliente_nome"] || "");
+      const agoraIso = new Date().toISOString();
+      const desc = assunto + "\n\n" + descricao;
+      let gravado: { id: string; num: string } | null = null;
+      for (let tent = 0; tent < 4 && !gravado; tent++) {
+        const num = await proximoNumTk(sql);
+        const id = idTk();
+        const dados = {
+          id,
+          num,
+          cat: "ti",
+          cod: String(conta["cliente_doc"] || "—"),
+          cli: cliente,
+          moni: null,
+          vinc: null,
+          end: String(conta["endereco"] || ""),
+          tel: String(conta["telefone"] || ""),
+          cidCli: "",
+          contato: nome,
+          prio,
+          status: "aberto",
+          setores: ["ti"],
+          por: nome + " (portal)",
+          porLogin: "portal:" + String(conta["email"] || ""),
+          criado: agoraIso,
+          resp: null,
+          os: null,
+          assunto,
+          desc,
+          portal: true,
+          portalContaId: Number(conta["id"]),
+          omieAppId: conta["omie_app_id"] || null,
+          codigoCliente: conta["codigo_cliente"] == null ? null : Number(conta["codigo_cliente"]),
+          tl: [
+            {
+              t: agoraIso,
+              quem: nome + " (portal)",
+              tipo: "abertura",
+              titulo: "Chamado aberto pelo portal do cliente para TI",
+              texto: desc,
+              anexos,
+            },
+          ],
+        };
+        try {
+          await sql.begin(async (tx) => {
+            await tx`
+              insert into sgo.tickets (id, num, status, setores, dados, versao, atualizado_em, atualizado_por)
+              values (
+                ${id}, ${num}, ${"aberto"}, ${JSON.stringify(["ti"])}, ${JSON.stringify(dados)},
+                1, ${Date.now()}, ${"portal:" + String(conta["email"] || "")}
+              )`;
+            await tx`
+              insert into sgo.auditoria (quando, email, colecao, doc_id, num, acao)
+              values (
+                ${Date.now()}, ${"portal:" + String(conta["email"] || "")}, ${"tickets"}, ${id}, ${num},
+                ${"Chamado de TI aberto pelo portal · " + cliente}
+              )
+            `;
+          });
+          gravado = { id, num };
+        } catch (e) {
+          if (!/unique/i.test(String(e))) throw e;
+        }
+      }
+      if (!gravado) return json({ erro: "Não foi possível abrir o chamado. Tente de novo." }, 409);
+      return json({
+        ok: true,
+        ticket: { num: gravado.num, status: "aberto", statusNome: "Aberto", assunto, prio },
+      });
+    }
+
+    return json({ erro: "Não encontrado" }, 404);
+  } catch (e) {
+    if (String(e).includes("grande")) return json({ erro: "Os anexos passaram do tamanho permitido." }, 413);
+    console.error("[portal-ti]", e);
+    return json({ erro: "Não foi possível concluir. Tente de novo." }, 500);
+  }
+}

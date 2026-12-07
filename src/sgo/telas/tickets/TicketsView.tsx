@@ -4,7 +4,7 @@
  */
 /* eslint-disable */
 // @ts-nocheck
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 
 import { E, a, arr, chave, css, fn, s, t } from "@/sgo/lib/dc";
 
@@ -139,6 +139,7 @@ export function TicketsView({ v }: { v: any }) {
               <button className={"btn-ghost"} disabled={E(v["syncingOmie"])} onClick={fn(v["onSyncCli"])}>
                 {t(v["syncCliLabel"] || "Sync clientes")}
               </button>
+              <LinkPortal />
               <button className={"btn-adv"} onClick={fn(v["openNew"])}>
                 <svg aria-hidden={"true"} width={"16"} height={"16"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"2.6"} strokeLinecap={"round"}>
                   <path d={"M12 5v14M5 12h14"} />
@@ -206,6 +207,11 @@ export function TicketsView({ v }: { v: any }) {
                       <span className={a(v["sel"]?.["prioCls"])}>
                         {t(("Prioridade " + s(v["sel"]?.["prio"])))}
                       </span>
+                      {E(v["sel"]?.["portal"]) ? (
+                        <span className={"badge tk-portal-chip"}>
+                          {"Portal"}
+                        </span>
+                      ) : null}
                       {E(v["sel"]?.["hasRec"]) ? (
                         <span className={"badge tk-rec-chip"}>
                           {t(v["sel"]?.["recChip"])}
@@ -228,6 +234,12 @@ export function TicketsView({ v }: { v: any }) {
                     <div className={"z10"}>
                       {t(v["sel"]?.["cliente"])}
                     </div>
+                    {E(v["sel"]?.["portal"]) ? (
+                      <div className={"tk-portal-note"}>
+                        {"Aberto pelo portal do cliente"}
+                        {s(v["sel"]?.["portalDoc"]) ? " · " + s(v["sel"]?.["portalDoc"]) : ""}
+                      </div>
+                    ) : null}
                     <ContaMoniResumo moni={v["sel"]?.["moni"]} />
                     <EnderecoResumo end={s(v["sel"]?.["endCli"])} tel={s(v["sel"]?.["telCli"])} />
                     <VincResumo vinc={v["sel"]?.["vinc"]} />
@@ -1035,5 +1047,29 @@ export function TicketsView({ v }: { v: any }) {
         ) : null}
       </div>
     </div>
+  );
+}
+
+function LinkPortal() {
+  const [ok, setOk] = useState(false);
+  return (
+    <button
+      type="button"
+      className="btn-ghost tk-portal-link"
+      onClick={() => {
+        const url = location.origin + "/chamado";
+        const pronto = () => {
+          setOk(true);
+          setTimeout(() => setOk(false), 2000);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(url).then(pronto).catch(() => window.prompt("Link do portal de chamados de TI", url));
+        } else {
+          window.prompt("Link do portal de chamados de TI", url);
+        }
+      }}
+    >
+      {ok ? "Link copiado" : "Link do portal TI"}
+    </button>
   );
 }

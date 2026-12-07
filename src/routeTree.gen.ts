@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SplatRouteImport } from './routes/$'
+import { Route as ChamadoRouteImport } from './routes/chamado'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as ContratosRouteImport } from './routes/contratos'
 import { Route as ConversasRouteImport } from './routes/conversas'
@@ -103,6 +104,11 @@ const IndexRoute = IndexRouteImport.update({
 const SplatRoute = SplatRouteImport.update({
   id: '/$',
   path: '/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChamadoRoute = ChamadoRouteImport.update({
+  id: '/chamado',
+  path: '/chamado',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConfiguracoesRoute = ConfiguracoesRouteImport.update({
@@ -532,6 +538,7 @@ const ApiMobileOsIdUsarEstoqueRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
+  '/chamado': typeof ChamadoRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/contratos': typeof ContratosRoute
   '/conversas': typeof ConversasRoute
@@ -619,6 +626,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
+  '/chamado': typeof ChamadoRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/contratos': typeof ContratosRoute
   '/conversas': typeof ConversasRoute
@@ -707,6 +715,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
+  '/chamado': typeof ChamadoRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/contratos': typeof ContratosRoute
   '/conversas': typeof ConversasRoute
@@ -796,6 +805,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/$'
+    | '/chamado'
     | '/configuracoes'
     | '/contratos'
     | '/conversas'
@@ -883,6 +893,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/$'
+    | '/chamado'
     | '/configuracoes'
     | '/contratos'
     | '/conversas'
@@ -970,6 +981,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/$'
+    | '/chamado'
     | '/configuracoes'
     | '/contratos'
     | '/conversas'
@@ -1058,6 +1070,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   SplatRoute: typeof SplatRoute
+  ChamadoRoute: typeof ChamadoRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
   ContratosRoute: typeof ContratosRoute
   ConversasRoute: typeof ConversasRoute
@@ -1157,6 +1170,13 @@ declare module '@tanstack/react-router' {
       path: '/$'
       fullPath: '/$'
       preLoaderRoute: typeof SplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/chamado': {
+      id: '/chamado'
+      path: '/chamado'
+      fullPath: '/chamado'
+      preLoaderRoute: typeof ChamadoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/configuracoes': {
@@ -1746,6 +1766,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SplatRoute: SplatRoute,
+  ChamadoRoute: ChamadoRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,
   ContratosRoute: ContratosRoute,
   ConversasRoute: ConversasRoute,

@@ -129,3 +129,6 @@
 .tela-tickets .tk-rec-desc{margin:4px 0 0;white-space:pre-wrap;font:400 14px Inter,sans-serif}
 .tela-tickets .tk-rec-row-main{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
 .tela-tickets .tk-rec-meta{font:500 13px Inter,sans-serif;color:#4A4A4A}
+.tela-tickets .tk-portal-link{font-size:13px!important;min-height:36px!important}
+.tela-tickets .tk-portal-chip{background:#141414!important;color:#FFD200!important}
+.tela-tickets .tk-portal-note{margin-top:4px;font:600 12.5px Inter,sans-serif;color:#3d3d3d}
