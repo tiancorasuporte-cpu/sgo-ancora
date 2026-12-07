@@ -2704,6 +2704,12 @@ async function estSaldoLocal(env, local) {
   for (const r of results) m[r.produto_id] = estQ(r.s);
   return m;
 }
+async function estSaldoPonto(env, produtoId, local) {
+  const row = await env.DB.prepare(
+    "SELECT COALESCE(SUM(CASE WHEN para = ?1 THEN qtd ELSE -qtd END), 0) AS s FROM estoque_mov WHERE produto_id = ?2 AND (para = ?1 OR de = ?1)"
+  ).bind(local, produtoId).first();
+  return estQ(row && row.s);
+}
 // material de OS em execução, escolhido do estoque do técnico (eq), que ainda não saiu (sai quando a OS é executada)
 async function estReservado(env, eqId) {
   const { results } = await env.DB.prepare("SELECT dados FROM ordens_servico WHERE stage = 5").all();
@@ -2799,34 +2805,36 @@ async function baixaBolsaDaOS(env, card, por) {
     ).bind(card.id, pid, teamId).first();
     if (ja) continue;
     const nome = String(i.nome || "Produto").slice(0, 160);
-    await env.DB.batch([
-      env.DB.prepare(
-        `INSERT INTO public.team_stock (team_id, product_id, nome, quantidade, updated_at)
-         VALUES (?, ?, ?, 0, now())
-         ON CONFLICT (team_id, product_id) DO UPDATE SET nome = EXCLUDED.nome`
-      ).bind(teamId, pid, nome),
-      env.DB.prepare(
+    await env.DB.prepare(
+      `INSERT INTO public.team_stock (team_id, product_id, nome, quantidade, updated_at)
+       VALUES (?, ?, ?, 0, now())
+       ON CONFLICT (team_id, product_id) DO UPDATE SET nome = EXCLUDED.nome`
+    ).bind(teamId, pid, nome).run();
+    const antes = await env.DB.prepare(
+      "SELECT quantidade FROM public.team_stock WHERE team_id = ? AND product_id = ?"
+    ).bind(teamId, pid).first();
+    const atual = Number(antes && antes.quantidade) || 0;
+    const debit = Math.min(q, Math.max(0, atual));
+    if (debit > 0) {
+      await env.DB.prepare(
         `UPDATE public.team_stock
             SET quantidade = quantidade - ?, updated_at = now()
           WHERE team_id = ? AND product_id = ?`
-      ).bind(q, teamId, pid),
-    ]);
-    const saldo = await env.DB.prepare(
-      "SELECT quantidade FROM public.team_stock WHERE team_id = ? AND product_id = ?"
-    ).bind(teamId, pid).first();
-    await env.DB.prepare(
-      `INSERT INTO public.team_stock_moves (team_id, product_id, tipo, quantidade, saldo_apos, tecnico_nome, os_id, motivo, user_name)
-       VALUES (?, ?, 'uso_os', ?, ?, ?, ?, ?, ?)`
-    ).bind(
-      teamId,
-      pid,
-      q,
-      Number(saldo && saldo.quantidade) || 0,
-      quem,
-      card.id,
-      "Uso na OS " + (card.num || "") + " · " + nome,
-      quem
-    ).run();
+      ).bind(debit, teamId, pid).run();
+      await env.DB.prepare(
+        `INSERT INTO public.team_stock_moves (team_id, product_id, tipo, quantidade, saldo_apos, tecnico_nome, os_id, motivo, user_name)
+         VALUES (?, ?, 'uso_os', ?, ?, ?, ?, ?, ?)`
+      ).bind(
+        teamId,
+        pid,
+        debit,
+        Math.max(0, atual - debit),
+        quem,
+        card.id,
+        "Uso na OS " + (card.num || "") + " · " + nome,
+        quem
+      ).run();
+    }
     n++;
   }
   return n;
@@ -2872,15 +2880,26 @@ async function estReconciliarOS(env, card, por) {
     const [pid, local] = [k.slice(0, k.indexOf("|")), k.slice(k.indexOf("|") + 1)];
     (porProd[pid] = porProd[pid] || []).push({ local, d });
   }
-  const agora = Date.now(), ops = [];
+  const agora = Date.now(), ops = [], gastoNesta = {};
   const tipoDe = (de, para) => para === "cliente" ? "os_cliente" : de === "cliente" ? "os_estorno" : de === "empresa" ? "os_saida" : para === "empresa" ? "os_retorno" : "os_transfer";
   for (const pid of Object.keys(porProd)) {
     const sai = porProd[pid].filter((x) => x.d < 0).map((x) => ({ local: x.local, q: -x.d }));
     const entra = porProd[pid].filter((x) => x.d > 0).map((x) => ({ local: x.local, q: x.d }));
     let a = 0, b = 0;
     while (a < sai.length && b < entra.length) {
-      const q = estQ(Math.min(sai[a].q, entra[b].q));
-      if (q > 0) ops.push(env.DB.prepare("INSERT INTO estoque_mov (quando, produto_id, qtd, de, para, tipo, os_id, os_num, doc_id, por, obs) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+      let q = estQ(Math.min(sai[a].q, entra[b].q));
+      if (q > 0 && String(sai[a].local).startsWith("eq:")) {
+        const chave = pid + "|" + sai[a].local;
+        const livre = (await estSaldoPonto(env, parseInt(pid, 10), sai[a].local)) - (gastoNesta[chave] || 0);
+        if (!(livre > 1e-9)) { sai[a].q = 0; a++; continue; }
+        if (livre + 1e-9 < q) q = estQ(livre);
+      }
+      if (!(q > 0)) { sai[a].q = 0; a++; continue; }
+      if (String(sai[a].local).startsWith("eq:")) {
+        const chave = pid + "|" + sai[a].local;
+        gastoNesta[chave] = estQ((gastoNesta[chave] || 0) + q);
+      }
+      ops.push(env.DB.prepare("INSERT INTO estoque_mov (quando, produto_id, qtd, de, para, tipo, os_id, os_num, doc_id, por, obs) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
         .bind(agora, parseInt(pid, 10), q, sai[a].local, entra[b].local, tipoDe(sai[a].local, entra[b].local), card.id, String(card.num || ""), null, String(por || "sistema").slice(0, 80), estTxt("OS " + (card.num || "") + " · " + (card.cliente || ""), 160)));
       sai[a].q = estQ(sai[a].q - q); entra[b].q = estQ(entra[b].q - q);
       if (sai[a].q < 1e-3) a++;
@@ -3188,7 +3207,7 @@ async function bolsaAssist(env, u, times) {
     `SELECT ts.team_id, ts.product_id, ts.nome, ts.quantidade, p.unidade, p.codigo_interno
        FROM public.team_stock ts
        LEFT JOIN public.omie_products p ON p.id = ts.product_id
-      WHERE ts.quantidade <> 0 AND (${onde})`
+      WHERE ts.quantidade > 0 AND (${onde})`
   ).bind(...args).all();
   const teamIds = [...new Set((results || []).map((r) => Number(r.team_id)).filter((id) => id > 0))];
   const reservado = await estReservadoBolsa(env, teamIds.length ? teamIds : ids);
@@ -3200,7 +3219,7 @@ async function bolsaAssist(env, u, times) {
       codigo: r.codigo_interno || "",
       descricao: r.nome,
       unidade: r.unidade || "UN",
-      saldo: Number(r.quantidade),
+      saldo: Math.max(0, Number(r.quantidade) || 0),
       reservado: rv ? rv.qtd : 0,
       reservado_os: rv ? rv.os : [],
       fonte: "bolsa",
@@ -3535,10 +3554,10 @@ async function estoqueTecnico(request, env, url, u) {
     let docs = [];
     if (eq) {
       const saldo = await estSaldoLocal(env, local), res = await estReservado(env, eq.id);
-      const ids = [...new Set([...Object.keys(saldo), ...Object.keys(res)].map(Number))].filter((id) => (saldo[id] || 0) !== 0 || res[id]);
+      const ids = [...new Set([...Object.keys(saldo), ...Object.keys(res)].map(Number))].filter((id) => Math.max(0, saldo[id] || 0) !== 0 || res[id]);
       let prods = [];
       if (ids.length) ({ results: prods } = await env.DB.prepare("SELECT id, codigo, descricao, unidade, preco_venda FROM produtos WHERE id IN (" + ids.map(() => "?").join(",") + ")").bind(...ids).all());
-      itens = prods.map((p) => ({ produto_id: p.id, codigo: p.codigo, descricao: p.descricao, unidade: p.unidade, saldo: saldo[p.id] || 0, reservado: res[p.id] ? res[p.id].qtd : 0, reservado_os: res[p.id] ? res[p.id].os : [], fonte: "eq", local_id: eq.id }));
+      itens = prods.map((p) => ({ produto_id: p.id, codigo: p.codigo, descricao: p.descricao, unidade: p.unidade, saldo: Math.max(0, Number(saldo[p.id]) || 0), reservado: res[p.id] ? res[p.id].qtd : 0, reservado_os: res[p.id] ? res[p.id].os : [], fonte: "eq", local_id: eq.id }));
       const nomes = { ["eq:" + eq.id]: eq.nome };
       const { results: antigos } = await env.DB.prepare("SELECT * FROM estoque_docs WHERE equipe_id = ? AND (status IN ('aguardando','divergencia') OR fechado_em > ?) ORDER BY criado_em DESC LIMIT 30").bind(eq.id, Date.now() - 7 * 864e5).all();
       docs = (antigos || []).map((r) => estDocSaida(r, nomes));
