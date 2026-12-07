@@ -44,7 +44,7 @@ type Dados = {
   estoque: { comSaldo: number; produtos: number; aComprar: number; paraSeparar: number; confPend: number; comEquipes: number; docsPend: number };
   compras: { atrasadas: number; aguardando: number };
   equipes: Equipe[];
-  atencao: { cor: string; t: string; s: string; link: string }[];
+  atencao: { cor: string; t: string; s: string; link: string; g?: string }[];
   atencaoTotal: number;
   levantamentos: number;
 };
@@ -100,6 +100,9 @@ function Painel() {
   const [d, setD] = useState<Dados | null>(null);
   const [moni, setMoni] = useState<Moni | null>(null);
   const [erro, setErro] = useState("");
+  /* Precisa de atenção: mostra 10; "Ver todos" abre a lista inteira, com filtro por tipo */
+  const [attTodos, setAttTodos] = useState(false);
+  const [attTipo, setAttTipo] = useState("");
   useEffect(() => {
     let vivo = true;
     const carregar = (primeira: boolean) => {
@@ -153,7 +156,7 @@ function Painel() {
             <div className="pn-k">Visão geral da operação</div>
             <div className="pn-data">{dataLonga.charAt(0).toUpperCase() + dataLonga.slice(1)}</div>
           </div>
-          <a className={"pn-att-badge" + (d.atencaoTotal ? " on" : "")} href="#pn-atencao">
+          <a className={"pn-att-badge" + (d.atencaoTotal ? " on" : "")} href="#pn-atencao" onClick={() => setAttTodos(true)}>
             {d.atencaoTotal ? plural(d.atencaoTotal, "item precisa de atenção", "itens precisam de atenção") : "Nada pendente agora"}
           </a>
         </div>
@@ -170,15 +173,43 @@ function Painel() {
       {d.atencao.length ? (
         <section className="pn-atencao" id="pn-atencao" aria-label="Precisa de atenção">
           <h2 className="pn-h">Precisa de atenção</h2>
+          {attTodos ? (
+            <div className="pn-att-tipos" role="group" aria-label="Filtrar por tipo">
+              {[["", d.atencao.length] as [string, number]]
+                .concat(
+                  Object.entries(
+                    d.atencao.reduce<Record<string, number>>((m, a) => {
+                      const g = a.g || "Outros";
+                      m[g] = (m[g] || 0) + 1;
+                      return m;
+                    }, {}),
+                  ).sort((x, y) => y[1] - x[1]),
+                )
+                .map(([g, q]) => (
+                  <button key={g || "todos"} type="button" className="pn-att-tipo" aria-pressed={attTipo === g} onClick={() => setAttTipo(g)}>
+                    {g || "Todos"} <b>{q}</b>
+                  </button>
+                ))}
+            </div>
+          ) : null}
           <div className="pn-att-lista">
-            {d.atencao.map((a, i) => (
+            {(attTodos ? d.atencao.filter((a) => !attTipo || (a.g || "Outros") === attTipo) : d.atencao.slice(0, 10)).map((a, i) => (
               <a key={i} className={"pn-att " + (a.cor === "red" ? "c-red" : a.cor === "yel" ? "c-yel" : "c-blue")} href={a.link} data-link="">
                 <b>{a.t}</b>
                 <span>{a.s}</span>
               </a>
             ))}
-            {d.atencaoTotal > d.atencao.length ? <span className="pn-mais">+ {d.atencaoTotal - d.atencao.length} outros itens</span> : null}
+            {!attTodos && d.atencao.length > 10 ? (
+              <button type="button" className="pn-mais" onClick={() => setAttTodos(true)}>
+                Ver todos ({d.atencao.length})
+              </button>
+            ) : null}
           </div>
+          {attTodos ? (
+            <button type="button" className="pn-mais pn-menos" onClick={() => { setAttTodos(false); setAttTipo(""); }}>
+              Mostrar só os 10 primeiros
+            </button>
+          ) : null}
         </section>
       ) : null}
 
@@ -428,7 +459,13 @@ const CSS_PAINEL = `
 .pn-att{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:10px;background:#F6F6F2;border-left:4px solid #1D3F6E}
 .pn-att:hover{background:#FFFBEA}.pn-att b{font:600 13.5px Inter,sans-serif}.pn-att span{font:500 12px Inter,sans-serif;color:#4A4A4A}
 .pn-att.c-red{border-left-color:#B3261E}.pn-att.c-yel{border-left-color:#E0A800}
-.pn-mais{align-self:center;font:600 12.5px Inter,sans-serif;color:#4A4A4A}
+.pn-mais{align-self:center;justify-self:start;font:700 13px Inter,sans-serif;color:#141414;background:#FFD200;border:0;border-radius:9px;min-height:40px;padding:0 16px;cursor:pointer}
+.pn-mais:hover{background:#F2C500}.pn-mais:focus-visible,.pn-att-tipo:focus-visible{outline:2px solid #141414;outline-offset:2px}
+.pn-menos{margin-top:10px;background:#fff;box-shadow:inset 0 0 0 1.5px #C9C9C2}.pn-menos:hover{background:#F6F6F2}
+.pn-att-tipos{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.pn-att-tipo{font:600 12.5px Inter,sans-serif;min-height:34px;padding:0 12px;border-radius:17px;border:1.5px solid #D6D6CF;background:#fff;color:#141414;cursor:pointer}
+.pn-att-tipo b{font-weight:800;margin-left:4px}
+.pn-att-tipo[aria-pressed=true]{background:#141414;border-color:#141414;color:#FFD200}
 .pn-setores{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:18px;align-items:start}
 .pn-setor{background:#fff;border-radius:18px;box-shadow:0 0 0 1px #0000000f,0 6px 20px #0000000a;overflow:hidden;display:flex;flex-direction:column}
 .pn-sh{display:flex;align-items:center;gap:12px;padding:14px 18px;color:#fff}
