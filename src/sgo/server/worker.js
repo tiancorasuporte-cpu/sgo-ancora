@@ -7313,7 +7313,8 @@ async function painelDados(env) {
     orcamentos: orc,
     levantamentos: ltR.length,
     estoque: { produtos: prodR[0] ? prodR[0].n : 0, comSaldo: prodR[0] ? prodR[0].comsaldo || 0 : 0, paraSeparar: etapas[1], aComprar, comEquipes, confPend, docsPend: docR.length },
-    atencao: att.slice(0, 10),
+    /* a lista inteira (o Painel mostra 10 e abre o resto em "Ver todos"); g = tipo do item, para filtrar */
+    atencao: att.slice(0, 1000).map((a) => Object.assign({}, a, { g: String(a.t || "").split(" · ")[0].replace(/ há \d+ dias?$/, "").trim() })),
     atencaoTotal: att.length
   };
 }
