@@ -4,7 +4,7 @@
  */
 /* eslint-disable */
 // @ts-nocheck
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 
 import { E, a, arr, chave, css, fn, s, t } from "@/sgo/lib/dc";
 
@@ -12,8 +12,26 @@ import { CampoLocal } from "./CampoLocal";
 import { ContaMoniResumo, ContaMoniTicket } from "./ContaMoniTicket";
 import { VincResumo, VincTicket } from "./VincTicket";
 import { EnderecoResumo, EnderecoTicket } from "./EnderecoTicket";
+import { ContasPortal } from "./ContasPortal";
+
+function podeVerContas(eu: { admin?: boolean; setor?: string | null; setores?: string[] } | null) {
+  if (!eu) return false;
+  if (eu.admin) return true;
+  const setores = Array.isArray(eu.setores) ? eu.setores.map(String) : [];
+  return setores.includes("ti") || eu.setor === "ti";
+}
 
 export function TicketsView({ v }: { v: any }) {
+  const [podeContas, setPodeContas] = useState(false);
+  const [abaContas, setAbaContas] = useState(false);
+  useEffect(() => {
+    fetch("/api/eu", { credentials: "same-origin", headers: { "x-sgo": "1" } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((eu) => setPodeContas(podeVerContas(eu)))
+      .catch(() => setPodeContas(false));
+  }, []);
+  const verContas = podeContas && abaContas;
+  const aba = (cls: unknown, on: boolean) => String(cls || "").replace(" tk-subtab-on", "") + (on ? " tk-subtab-on" : "");
   return (
     <div className="tela-tickets">
       <div className={"z0"}>
@@ -87,7 +105,7 @@ export function TicketsView({ v }: { v: any }) {
           </div>
         </nav>
         <main className={"zf"}>
-          <div className={"zg"}>
+          {verContas ? null : <div className={"zg"}>
             {arr(v["kpis"]).map((_k2: any, _i2: number) => (
               <Fragment key={chave(_k2, _i2)}>
                   <div className={"kpi"}>
@@ -100,16 +118,21 @@ export function TicketsView({ v }: { v: any }) {
                   </div>
               </Fragment>
             ))}
-          </div>
+          </div>}
           <div className={"tk-subnav"} role={"tablist"} aria-label={"Tickets"}>
-            <button type={"button"} className={a(v["abaTicketsCls"])} aria-selected={a(v["abaTickets"] ? "true" : "false")} onClick={fn(v["onAbaTickets"])}>
+            <button type={"button"} className={a(aba(v["abaTicketsCls"], !verContas && !!v["abaTickets"]))} aria-selected={a(!verContas && v["abaTickets"] ? "true" : "false")} onClick={(e) => { setAbaContas(false); fn(v["onAbaTickets"])?.(e); }}>
               {"Tickets"}
             </button>
-            <button type={"button"} className={a(v["abaRecCls"])} aria-selected={a(v["abaRec"] ? "true" : "false")} onClick={fn(v["onAbaRec"])}>
+            <button type={"button"} className={a(aba(v["abaRecCls"], !verContas && !!v["abaRec"]))} aria-selected={a(!verContas && v["abaRec"] ? "true" : "false")} onClick={(e) => { setAbaContas(false); fn(v["onAbaRec"])?.(e); }}>
               {"Recorrentes"}
             </button>
+            {podeContas ? (
+              <button type={"button"} className={a(aba("tk-subtab", verContas))} aria-selected={verContas ? "true" : "false"} onClick={() => setAbaContas(true)}>
+                {"Contas do portal"}
+              </button>
+            ) : null}
           </div>
-          <div className={"zi"}>
+          {verContas ? <ContasPortal /> : <><div className={"zi"}>
             <div className={"zj"}>
               <button type={"button"} className={"btn-ghost tk-filt-btn"} onClick={fn(v["openFiltros"])}>
                 <svg aria-hidden={"true"} width={"16"} height={"16"} viewBox={"0 0 24 24"} fill={"none"} stroke={"currentColor"} strokeWidth={"2"} strokeLinecap={"round"}>
@@ -633,7 +656,7 @@ export function TicketsView({ v }: { v: any }) {
                 </>
               ) : null}
             </section>
-          </div>
+          </div></>}
         </main>
         {E(v["hasNew"]) ? (
           <>

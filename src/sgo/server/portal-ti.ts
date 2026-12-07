@@ -428,6 +428,18 @@ function idTk() {
   return "tk-" + s;
 }
 
+async function staffDoPortal(request: Request) {
+  const { usuarioSgo } = await import("./sessao");
+  const u = await usuarioSgo(request);
+  if (!u) return { ok: false as const, status: 401, erro: "Entre para continuar." };
+  const admin = u.perfil === "superadmin" || u.perfil === "administrador";
+  const setores = (u.setores || []).map((s) => String(s));
+  if (!admin && !setores.includes("ti")) {
+    return { ok: false as const, status: 403, erro: "Só o setor de TI ou um administrador pode ver as contas do portal." };
+  }
+  return { ok: true as const, login: String(u.login || "") };
+}
+
 export async function atenderPortalTi(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const caminho = url.pathname.replace(/\/$/, "");
@@ -441,6 +453,76 @@ export async function atenderPortalTi(request: Request): Promise<Response> {
   }
 
   try {
+    const rotaConta = caminho.match(/^\/api\/portal\/contas(?:\/(\d+)\/senha)?$/);
+    if (rotaConta) {
+      const staff = await staffDoPortal(request);
+      if (!staff.ok) return json({ erro: staff.erro }, staff.status);
+      if (!rotaConta[1] && request.method === "GET") {
+        const q = (url.searchParams.get("q") || "").trim().toLowerCase().slice(0, 80);
+        const like = "%" + q + "%";
+        const rows = await sql`
+          select id, nome, email, telefone, doc_tipo, cliente_nome, cliente_doc, endereco, criado_em, ativo
+          from sgo.portal_contas
+          where ${q} = ''
+             or lower(email) like ${like}
+             or lower(nome) like ${like}
+             or lower(cliente_nome) like ${like}
+             or coalesce(cliente_doc, '') like ${like}
+          order by criado_em desc
+          limit 300
+        `;
+        return json({
+          contas: rows.map((r) => ({
+            id: Number(r["id"]),
+            nome: String(r["nome"] || ""),
+            email: String(r["email"] || ""),
+            telefone: String(r["telefone"] || ""),
+            tipo: String(r["doc_tipo"] || ""),
+            cliente: String(r["cliente_nome"] || ""),
+            documento: String(r["cliente_doc"] || ""),
+            endereco: String(r["endereco"] || ""),
+            criado: r["criado_em"] instanceof Date ? r["criado_em"].toISOString() : String(r["criado_em"] || ""),
+            ativo: r["ativo"] !== false,
+          })),
+        });
+      }
+      if (rotaConta[1] && request.method === "POST") {
+        const id = Number(rotaConta[1]);
+        const body = await lerBody(request);
+        const senha = String(body["senha"] ?? "");
+        if (senha.length < 8 || senha.length > 80) {
+          return json({ erro: "A senha nova precisa ter pelo menos 8 caracteres." }, 400);
+        }
+        const [conta] = (await sql`
+          select id, email from sgo.portal_contas where id = ${id} limit 1
+        `) as Row[];
+        if (!conta) return json({ erro: "Conta não encontrada." }, 404);
+        const salt = hexRandom(16);
+        const hash = await hashSenha(senha, salt);
+        await sql.begin(async (tx) => {
+          await tx`
+            update sgo.portal_contas
+            set senha_hash = ${hash}, senha_salt = ${salt}
+            where id = ${id}
+          `;
+          await tx`delete from sgo.portal_sessoes where conta_id = ${id}`;
+        });
+        try {
+          await sql`
+            insert into sgo.auditoria (quando, email, colecao, doc_id, num, acao)
+            values (
+              ${Date.now()}, ${staff.login}, ${"portal"}, ${String(id)}, ${null},
+              ${"Senha do portal redefinida · " + String(conta["email"] || "")}
+            )
+          `;
+        } catch (e) {
+          console.error("[portal-ti] auditoria senha", e);
+        }
+        return json({ ok: true });
+      }
+      return json({ erro: "Não encontrado" }, 404);
+    }
+
     if (caminho === "/api/portal/buscar" && request.method === "POST") {
       if (limitado("busca:" + ipDe(request), 30, 10 * 60 * 1000)) {
         return json({ erro: "Muitas consultas. Espere um pouco e tente de novo." }, 429);

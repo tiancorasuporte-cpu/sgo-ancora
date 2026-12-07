@@ -132,3 +132,17 @@
 .tela-tickets .tk-portal-link{font-size:13px!important;min-height:36px!important}
 .tela-tickets .tk-portal-chip{background:#141414!important;color:#FFD200!important}
 .tela-tickets .tk-portal-note{margin-top:4px;font:600 12.5px Inter,sans-serif;color:#3d3d3d}
+.tela-tickets .tk-contas{background:#fff;border-radius:16px;padding:16px;box-shadow:0 1px 0 rgba(0,0,0,.04)}
+.tela-tickets .tk-contas-topo{display:flex;justify-content:space-between;gap:16px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px}
+.tela-tickets .tk-contas h2{margin:0;font:800 20px Inter,sans-serif}
+.tela-tickets .tk-contas-topo p{margin:4px 0 0;color:#5a5a5a;font:500 13.5px Inter,sans-serif;max-width:560px}
+.tela-tickets .tk-contas label{display:grid;gap:4px;font:700 12px Inter,sans-serif;color:#3d3d3d}
+.tela-tickets .tk-contas input{min-height:40px;border-radius:10px;border:1.5px solid #d5d5ce;padding:0 12px;font:500 14px Inter,sans-serif}
+.tela-tickets .tk-contas-lista{display:grid;gap:8px}
+.tela-tickets .tk-contas-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:center;padding:12px;border-radius:12px;background:#fafaf7;box-shadow:inset 0 0 0 1px #e4e4de}
+.tela-tickets .tk-contas-item b{display:block;font:700 15px Inter,sans-serif}
+.tela-tickets .tk-contas-item span{display:block;color:#5a5a5a;font:500 13px Inter,sans-serif}
+.tela-tickets .tk-contas-senha{grid-column:1 / -1;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.tela-tickets .tk-contas-erro{margin:0 0 8px;color:#9d1c1c;font-weight:700}
+.tela-tickets .tk-contas-ok{margin:0 0 8px;color:#146c36;font-weight:700}
+.tela-tickets .tk-contas-vazio{margin:8px 0;color:#6b6b6b}
