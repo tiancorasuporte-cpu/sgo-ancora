@@ -5,7 +5,8 @@ var $ = function (s) { return document.querySelector(s); };
 var S = { d: null, disp: null, ed: null, enviando: null };
 try { S.disp = Number(localStorage.getItem("sgo-painel-disp")) || null; } catch (e) {}
 var CORES = [["amarelo", "#FFD200"], ["preto", "#141414"], ["branco", "#FFFFFF"], ["vermelho", "#B3261E"], ["azul", "#1D3F6E"], ["verde", "#1E6B34"]];
-var NOME_TIPO = { texto: "Texto", imagem: "Imagem", video: "Vídeo" };
+var NOME_TIPO = { texto: "Texto", imagem: "Imagem", video: "Vídeo", dashboard: "Dashboard" };
+function nomeDash(id) { var x = ((S.d && S.d.dashboards) || []).filter(function (d) { return d.id === id; })[0]; return x ? x.nome : id || ""; }
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
 function quando(s) { if (!s) return ""; var d = new Date(s); return d.toLocaleDateString("pt-BR") + " " + d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); }
 function dataBR(s) { if (!s) return ""; var p = String(s).split("-"); return p[2] + "/" + p[1] + "/" + p[0]; }
@@ -26,6 +27,13 @@ function linkDisplay(id, txt, cls) { return '<a class="' + cls + '" href="/paine
 
 // ---------- miniatura 16:9 (mesmo visual do display) ----------
 function mini(s, video) {
+  if (s.tipo === "dashboard") {
+    // no editor: o dashboard de verdade, reduzido; na lista: só a etiqueta (não abre um dashboard por recado)
+    if (video && s.dash) return '<iframe title="Prévia do dashboard" src="/tv?s=' + encodeURIComponent(s.dash) + '&embed=1" style="position:absolute;left:0;top:0;width:400%;height:400%;border:0;transform:scale(.25);transform-origin:0 0;pointer-events:none"></iframe>';
+    return '<div style="position:absolute;inset:0;background:#0E0E0F;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font:600 13px Inter,sans-serif">' +
+      '<svg width="46" height="30" viewBox="0 0 46 30" aria-hidden="true"><rect x="2" y="14" width="6" height="16" rx="2" fill="#4C86DB"/><rect x="10" y="6" width="6" height="24" rx="2" fill="#B88F00"/><rect x="20" y="10" width="6" height="20" rx="2" fill="#4C86DB"/><rect x="28" y="2" width="6" height="28" rx="2" fill="#B88F00"/><rect x="38" y="12" width="6" height="18" rx="2" fill="#4C86DB"/></svg>' +
+      '<span style="color:#FFD200;text-transform:uppercase;letter-spacing:.08em;font-size:11px">Dashboard</span><span>' + esc(nomeDash(s.dash) || "Escolha o setor") + "</span></div>";
+  }
   if (s.tipo === "texto") return '<div class="tx c-' + esc(s.cor || "amarelo") + '"><div class="fx"></div>' + (s.titulo ? "<h3>" + esc(s.titulo) + "</h3>" : "") + (s.texto ? "<p>" + esc(s.texto) + "</p>" : "") + (!s.titulo && !s.texto ? '<p style="opacity:.6">Escreva o recado…</p>' : "") + "</div>";
   var leg = s.titulo || s.texto ? '<div class="leg">' + (s.titulo ? "<b>" + esc(s.titulo) + "</b>" : "") + (s.texto ? "<span>" + esc(s.texto) + "</span>" : "") + "</div>" : "";
   if (!s.arquivoId) return '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#9a9a94;font:600 13px Inter,sans-serif">' + (s.tipo === "video" ? "Envie o vídeo" : "Envie a imagem") + "</div>" + leg;
@@ -65,33 +73,37 @@ function desenhar() {
     var venc = s.fim && s.fim < h, agd = s.inicio && s.inicio > h;
     var outros = s.displays.filter(function (x) { return x !== e.id; }).map(nomeDisp).filter(Boolean);
     return '<article class="sl' + (s.ativo ? "" : " off") + '" data-id="' + s.id + '"><div class="tb"><div class="mini">' + mini(s) + '</div><span class="pos">' + (i + 1) + "</span>" + (e.transmitindo && noAr[s.id] ? '<span class="noar">no ar</span>' : "") + "</div>" +
-      '<div class="cp"><div class="t">' + esc(s.titulo || (s.texto ? s.texto.split("\n")[0] : "") || NOME_TIPO[s.tipo]) + "</div><div>" +
+      '<div class="cp"><div class="t">' + esc(s.tipo === "dashboard" ? "Dashboard · " + nomeDash(s.dash) : s.titulo || (s.texto ? s.texto.split("\n")[0] : "") || NOME_TIPO[s.tipo]) + "</div><div>" +
       '<span class="tag">' + NOME_TIPO[s.tipo] + "</span>" + (s.tipo === "video" ? '<span class="tag">' + (s.som ? "com som" : "sem som") + "</span>" : '<span class="tag">' + s.duracao + " s</span>") +
       (s.ativo ? "" : '<span class="tag">desativado</span>') + (venc ? '<span class="tag venc">venceu ' + dataBR(s.fim) + "</span>" : s.fim ? '<span class="tag">até ' + dataBR(s.fim) + "</span>" : "") + (agd ? '<span class="tag agd">a partir de ' + dataBR(s.inicio) + "</span>" : "") +
       "</div>" + (outros.length ? '<div class="ds">Também em: ' + esc(outros.join(", ")) + "</div>" : "") + '<div class="sub">' + (s.atualizadoPor ? "Por " + esc(s.atualizadoPor) + " · " : "") + esc(quando(s.atualizadoEm)) + "</div></div>" +
       '<div class="ac"><button type="button" class="btn ghost sm" data-a="sobe" aria-label="Subir" title="Passar antes"' + (i === 0 ? " disabled" : "") + '>↑</button><button type="button" class="btn ghost sm" data-a="desce" aria-label="Descer" title="Passar depois"' + (i === meus.length - 1 ? " disabled" : "") + '>↓</button>' +
       '<button type="button" class="btn ghost sm" data-a="edit">Editar</button><button type="button" class="btn ghost sm" data-a="ativo">' + (s.ativo ? "Desativar" : "Ativar") + '</button><button type="button" class="btn danger sm" data-a="del">Excluir</button></div></article>';
-  }).join("") : '<div class="vz" style="grid-column:1/-1">Nenhum recado no display <b>' + esc(e.nome) + "</b>. Comece com <b>+ Recado de texto</b>, <b>+ Imagem</b> ou <b>+ Vídeo</b>.</div>";
+  }).join("") : '<div class="vz" style="grid-column:1/-1">Nenhum recado no display <b>' + esc(e.nome) + "</b>. Comece com <b>+ Recado de texto</b>, <b>+ Imagem</b>, <b>+ Vídeo</b> ou <b>+ Dashboard</b>.</div>";
 }
 
 // ---------- editor ----------
 function abrirEd(tipo, s) {
   var e = cur();
-  S.ed = s ? JSON.parse(JSON.stringify(s)) : { id: 0, tipo: tipo, titulo: "", texto: "", arquivoId: null, cor: "amarelo", duracao: 15, som: false, ativo: true, inicio: null, fim: null, displays: e ? [e.id] : [] };
+  S.ed = s ? JSON.parse(JSON.stringify(s)) : { id: 0, tipo: tipo, titulo: "", texto: "", arquivoId: null, dash: tipo === "dashboard" ? ((S.d.dashboards || [])[0] || {}).id || "" : null, cor: "amarelo", duracao: tipo === "dashboard" ? 30 : 15, som: false, ativo: true, inicio: null, fim: null, displays: e ? [e.id] : [] };
   $("#me-t").textContent = s ? "Editar recado" : "Novo recado";
   $("#me-tit").value = S.ed.titulo; $("#me-txt").value = S.ed.texto; $("#me-dur").value = S.ed.duracao; $("#me-som").checked = !!S.ed.som;
   $("#me-ini").value = S.ed.inicio || ""; $("#me-fim").value = S.ed.fim || ""; $("#me-arq").value = "";
   $("#me-err").style.display = "none"; $("#me-prog").hidden = true;
   $("#me-cores").innerHTML = CORES.map(function (c) { return '<button type="button" role="radio" class="cor" data-c="' + c[0] + '" style="background:' + c[1] + '" aria-label="' + c[0] + '"></button>'; }).join("");
+  $("#me-dash").innerHTML = (S.d.dashboards || []).map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.nome) + "</option>"; }).join("");
   $("#me-disp").innerHTML = S.d.displays.map(function (x) { return '<label><input type="checkbox" data-dsp="' + x.id + '"' + (S.ed.displays.indexOf(x.id) >= 0 ? " checked" : "") + "> " + esc(x.nome) + "</label>"; }).join("");
   edTipo();
   $("#med").classList.add("on");
-  setTimeout(function () { (S.ed.tipo === "texto" ? $("#me-tit") : $("#me-drop")).focus(); }, 60);
+  setTimeout(function () { (S.ed.tipo === "texto" ? $("#me-tit") : S.ed.tipo === "dashboard" ? $("#me-dash") : $("#me-drop")).focus(); }, 60);
 }
 function edTipo() {
   var t = S.ed.tipo, l = S.d.limites;
   document.querySelectorAll("#me-tipo [data-t]").forEach(function (b) { b.classList.toggle("on", b.dataset.t === t); b.disabled = !!S.ed.id && b.dataset.t !== t; });
-  $("#me-arq-f").style.display = t === "texto" ? "none" : "";
+  $("#me-arq-f").style.display = t === "texto" || t === "dashboard" ? "none" : "";
+  $("#me-dash-f").style.display = t === "dashboard" ? "" : "none";
+  $("#me-tit-f").style.display = $("#me-txt-f").style.display = t === "dashboard" ? "none" : "";
+  if (t === "dashboard") { if (!S.ed.dash) S.ed.dash = ((S.d.dashboards || [])[0] || {}).id || ""; $("#me-dash").value = S.ed.dash; $("#me-dash-abrir").href = "/tv?s=" + encodeURIComponent(S.ed.dash); }
   $("#me-cor-f").style.display = t === "texto" ? "" : "none";
   $("#me-dur-f").style.display = t === "video" ? "none" : "";
   $("#me-som-f").style.display = t === "video" ? "" : "none";
@@ -106,7 +118,11 @@ function edTipo() {
 }
 function prever() {
   var s = S.ed; s.titulo = $("#me-tit").value; s.texto = $("#me-txt").value;
-  $("#me-prev").innerHTML = mini(s, true);
+  // o dashboard só recarrega a prévia quando troca de setor (não a cada tecla no tempo)
+  var chave = s.tipo === "dashboard" ? "dash:" + s.dash : "";
+  if (!chave || $("#me-prev").dataset.k !== chave) $("#me-prev").innerHTML = mini(s, true);
+  $("#me-prev").dataset.k = chave;
+  if (s.tipo === "dashboard") { $("#me-prev-info").textContent = "Fica " + (Number($("#me-dur").value) || 30) + " segundos na tela e se atualiza sozinho. Se for o único recado, fica direto."; return; }
   $("#me-prev-info").textContent = s.tipo === "video" ? "O vídeo passa inteiro" + (s.som ? ", com som." : ", sem som.") : "Fica " + (Number($("#me-dur").value) || 15) + " segundos na tela.";
   var v = $("#me-prev video");
   if (v) v.onloadedmetadata = function () { if (isFinite(v.duration)) $("#me-prev-info").textContent = "Vídeo de " + Math.round(v.duration) + " segundos" + (s.som ? ", com som." : ", sem som."); };
@@ -137,6 +153,7 @@ function salvarEd() {
   var s = S.ed;
   if (S.enviando) { erroEd("Espere terminar o envio do arquivo."); return; }
   s.titulo = $("#me-tit").value.trim(); s.texto = $("#me-txt").value.trim();
+  if (s.tipo === "dashboard") { s.titulo = ""; s.texto = ""; s.arquivoId = null; s.dash = $("#me-dash").value; if (!s.dash) { erroEd("Escolha o setor do dashboard."); return; } }
   s.duracao = Number($("#me-dur").value) || 15; s.som = $("#me-som").checked;
   s.inicio = $("#me-ini").value || null; s.fim = $("#me-fim").value || null;
   s.displays = [].slice.call(document.querySelectorAll("#me-disp [data-dsp]")).filter(function (c) { return c.checked; }).map(function (c) { return Number(c.dataset.dsp); });
@@ -182,7 +199,8 @@ $("#grade").onclick = function (e) {
   todos[p1] = L[j].id; todos[p2] = id;
   api("POST", "/api/painel-info/ordem", { ids: todos }).then(carregar).catch(function (er) { toast(er.message); });
 };
-$("#me-tipo").onclick = function (e) { var b = e.target.closest("[data-t]"); if (!b || b.disabled) return; S.ed.tipo = b.dataset.t; if (S.ed.tipo === "texto") S.ed.arquivoId = null; edTipo(); };
+$("#me-tipo").onclick = function (e) { var b = e.target.closest("[data-t]"); if (!b || b.disabled) return; S.ed.tipo = b.dataset.t; if (S.ed.tipo === "texto" || S.ed.tipo === "dashboard") S.ed.arquivoId = null; if (S.ed.tipo === "dashboard" && S.ed.duracao === 15) $("#me-dur").value = S.ed.duracao = 30; edTipo(); };
+$("#me-dash").onchange = function () { S.ed.dash = this.value; edTipo(); };
 $("#me-cores").onclick = function (e) { var b = e.target.closest("[data-c]"); if (!b) return; S.ed.cor = b.dataset.c; edTipo(); };
 $("#me-tit").oninput = prever; $("#me-txt").oninput = prever; $("#me-dur").oninput = prever; $("#me-som").onchange = function () { S.ed.som = this.checked; prever(); };
 $("#me-arq").onchange = function () { if (this.files && this.files[0]) enviarArquivo(this.files[0]); };

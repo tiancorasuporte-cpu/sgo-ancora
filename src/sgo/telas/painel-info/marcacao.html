@@ -9,6 +9,7 @@
     <button class="btn adv" type="button" data-novo="texto">+ Recado de texto</button>
     <button class="btn ghost" type="button" data-novo="imagem">+ Imagem</button>
     <button class="btn ghost" type="button" data-novo="video">+ Vídeo</button>
+    <button class="btn ghost" type="button" data-novo="dashboard">+ Dashboard</button>
     <span class="sub" id="dica" style="margin-left:6px">Monte os recados e dê o <b>play</b>: o display só muda quando você transmitir.</span>
   </div>
 
@@ -21,7 +22,7 @@
     <div class="ed">
       <div class="col">
         <div class="seg" role="group" aria-label="Tipo" id="me-tipo">
-          <button type="button" data-t="texto">Texto</button><button type="button" data-t="imagem">Imagem</button><button type="button" data-t="video">Vídeo</button>
+          <button type="button" data-t="texto">Texto</button><button type="button" data-t="imagem">Imagem</button><button type="button" data-t="video">Vídeo</button><button type="button" data-t="dashboard">Dashboard</button>
         </div>
         <div class="f" id="me-arq-f">
           <span class="flabel" id="me-arq-l">Arquivo</span>
@@ -29,8 +30,10 @@
           <input type="file" id="me-arq" style="position:absolute;width:1px;height:1px;opacity:0">
           <div class="prog" id="me-prog" hidden><i></i></div>
         </div>
-        <div class="f"><label class="flabel" for="me-tit" id="me-tit-l">Título</label><input id="me-tit" class="field" maxlength="160" placeholder="Ex.: ATENÇÃO, OPERADORES"></div>
-        <div class="f"><label class="flabel" for="me-txt" id="me-txt-l">Recado</label><textarea id="me-txt" class="field" maxlength="2000" rows="5" placeholder="Escreva o recado. Pode usar várias linhas."></textarea></div>
+        <div class="f" id="me-dash-f"><label class="flabel" for="me-dash">Dashboard do setor</label><select id="me-dash" class="field"></select>
+          <span class="sub">Mostra os números do setor ao vivo (tickets na fila, em atendimento, resolvidos no mês). <a id="me-dash-abrir" href="/tv" target="_blank" rel="noopener">Abrir em tela cheia</a></span></div>
+        <div class="f" id="me-tit-f"><label class="flabel" for="me-tit" id="me-tit-l">Título</label><input id="me-tit" class="field" maxlength="160" placeholder="Ex.: ATENÇÃO, OPERADORES"></div>
+        <div class="f" id="me-txt-f"><label class="flabel" for="me-txt" id="me-txt-l">Recado</label><textarea id="me-txt" class="field" maxlength="2000" rows="5" placeholder="Escreva o recado. Pode usar várias linhas."></textarea></div>
         <div class="f"><span class="flabel">Mostrar no display</span><div class="dchk" id="me-disp" role="group" aria-label="Mostrar no display"></div></div>
         <div class="f" id="me-cor-f"><span class="flabel">Cor do fundo</span><div class="cores" id="me-cores" role="radiogroup" aria-label="Cor do fundo"></div></div>
         <div style="display:flex;gap:12px;flex-wrap:wrap">

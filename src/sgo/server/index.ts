@@ -22,6 +22,7 @@ const SGO_PREFIXOS = [
   /^\/telas\//, // telas guardadas na pasta de arquivos (reserva)
   /^\/ajuda\//, // central de ajuda (conteúdo editável pelo administrador)
   /^\/painel-display(\/|$)/, // display do Painel de informações (monitoramento)
+  /^\/tv(\/|$)/, // dashboards de setor para TV (monitoramento)
   /^\/img\/logo-(sgo|ancora)\.png$/,
 ];
 
@@ -411,6 +412,14 @@ export async function atenderSgo(request: Request): Promise<Response> {
     if (pn === "/api/painel-info" || pn.startsWith("/api/painel-info/") || pn === "/painel-display" || pn.startsWith("/painel-display/")) {
       const m = await import("./painel");
       const r = (await m.atenderPainelDisplay(request)) ?? (await m.atenderPainel(request));
+      if (r) return r;
+    }
+  }
+  {
+    const pn = new URL(request.url).pathname;
+    if (pn === "/tv" || pn.startsWith("/tv/")) {
+      const { atenderDashboard } = await import("./dashboard");
+      const r = await atenderDashboard(request);
       if (r) return r;
     }
   }

@@ -136,6 +136,9 @@ export async function garantirPostosServico(sql: Sql) {
   // Particularidades do posto: quem dá a refeição ('posto' = o posto fornece, 'nos' = a Âncora paga) e
   // quanto do intervalo de almoço é pago para o colaborador trabalhar (0, 30 ou 60 minutos).
   await sql.unsafe("alter table sgo.pst_postos add column if not exists refeicao text not null default 'posto', add column if not exists almoco_pago_min int not null default 0");
+  // Particularidades por função (vaga) quando forem diferentes do posto, dia a dia: { ref: 7 × 'posto'|'nos', alm: 7 × 0|30|60 },
+  // índice = dia da semana (0 = domingo … 6 = sábado). null = segue a regra do posto.
+  await sql.unsafe("alter table sgo.pst_vagas add column if not exists partic jsonb");
   // Exclusão (só admin): o posto some das telas, mas escala, trocas e custos já feitos ficam para o histórico.
   await sql.unsafe("alter table sgo.pst_postos add column if not exists excluido_em timestamptz, add column if not exists excluido_por text");
   // Código fixo do posto (P0001, P0002…): gerado na criação por uma sequência própria, nunca muda nem é reaproveitado.
@@ -447,8 +450,30 @@ async function lerPostos(sql: Sql, comExcluidos = false) {
         equipe: ((v["equipe"] as number[]) || []).map(Number),
         inicio: String(v["ini"]),
         ordem: Number(v["ordem"]) || 0,
+        partic: limparPartic(v["partic"]),
       })),
   }));
+}
+/** Particularidades da função no posto, dia a dia (índice 0 = domingo). null = segue o posto. */
+export type Partic = { ref: ("posto" | "nos")[]; alm: number[]; he?: number[] };
+export function limparPartic(x: unknown): Partic | null {
+  if (typeof x === "string") { try { x = JSON.parse(x); } catch { return null; } }
+  if (!x || typeof x !== "object") return null;
+  const o = x as { ref?: unknown; alm?: unknown; he?: unknown };
+  if (!Array.isArray(o.ref) || !Array.isArray(o.alm)) return null;
+  const ref: ("posto" | "nos")[] = [], alm: number[] = [];
+  for (let d = 0; d < 7; d++) {
+    ref.push(o.ref[d] === "nos" ? "nos" : "posto");
+    const m = Number(o.alm[d]);
+    alm.push(m === 30 || m === 60 ? m : 0);
+  }
+  // Hora extra fixa por dia, em minutos (ex.: 12 = 12 min todo dia). Só existe quando marcada.
+  if (Array.isArray(o.he)) {
+    const he: number[] = [];
+    for (let d = 0; d < 7; d++) he.push(Math.min(720, Math.max(0, Math.round(Number(o.he[d]) || 0))));
+    return { ref, alm, he };
+  }
+  return { ref, alm };
 }
 type Posto = Awaited<ReturnType<typeof lerPostos>>[number];
 type Vaga = Posto["vagas"][number];
@@ -981,8 +1006,18 @@ export async function atenderPostosServico(request: Request): Promise<Response |
         ativo: b["ativo"] === undefined ? true : !!b["ativo"],
       };
       if (m[1]) {
-        await sql`update sgo.pst_postos set ${sql(vals)} where id = ${Number(m[1])} and excluido_em is null`;
-        return json({ ok: true, id: Number(m[1]) });
+        const pid = Number(m[1]);
+        await sql`update sgo.pst_postos set ${sql(vals)} where id = ${pid} and excluido_em is null`;
+        // Particularidades por função (só das vagas deste posto).
+        if (Array.isArray(b["particVagas"])) {
+          for (const it of b["particVagas"] as { id?: unknown; partic?: unknown }[]) {
+            const vid = Number(it && it.id);
+            if (!vid) continue;
+            const pa = limparPartic(it.partic);
+            await sql`update sgo.pst_vagas set partic = ${pa ? sql.json(pa) : null} where id = ${vid} and posto_id = ${pid}`;
+          }
+        }
+        return json({ ok: true, id: pid });
       }
       const [r] = await sql`insert into sgo.pst_postos ${sql({ ...vals, criado_por: por })} returning id, codigo`;
       return json({ ok: true, id: Number(r!["id"]), codigo: String(r!["codigo"] || "") });

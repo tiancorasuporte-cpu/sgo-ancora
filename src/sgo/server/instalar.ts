@@ -150,6 +150,19 @@ async function garantirMoniVinculos(sql: ReturnType<typeof sgoSql>) {
     select p.usuario_id, n.id from sgo.usuario_permissoes p cross join novo n where p.item_id = 'mon-recados'
     on conflict do nothing
   `);
+  // Monitoramento › Dashboards (TV): telas de setor para deixar numa TV (abre /tv em outra aba).
+  // Quem já abre o Display do painel ganha o acesso.
+  await sql.unsafe(`
+    with novo as (
+      insert into sgo.menu_itens (id, grupo, titulo, ordem, destino, url, ativo, pai)
+      values ('mon-dash', 'Monitoramento', 'Dashboards (TV)', 70, 'sgo_atual', '/tv', 1, null)
+      on conflict (id) do nothing
+      returning id
+    )
+    insert into sgo.usuario_permissoes (usuario_id, item_id)
+    select p.usuario_id, n.id from sgo.usuario_permissoes p cross join novo n where p.item_id = 'mon-display'
+    on conflict do nothing
+  `);
   // Faturamento › Contratos / Monitoramento (logo abaixo de Operações). Quem tinha Contas monitoradas ganha o acesso.
   await sql.unsafe(`
     with novo as (

@@ -30,7 +30,45 @@ type Funcao = {
   obs: string;
   ativo: boolean;
 };
-type Vaga = { id: number; funcaoId: number; rotulo: string; equipe: number[]; inicio: string; ordem: number };
+type Vaga = { id: number; funcaoId: number; rotulo: string; equipe: number[]; inicio: string; ordem: number; partic?: Partic | null };
+/** Particularidades da função no posto, dia a dia (índice = dia da semana, 0 = domingo). null = segue o posto. */
+type Partic = { ref: ("posto" | "nos")[]; alm: number[]; he?: number[] };
+/** Minutos → "h:mm" (12 → "0:12"). */
+function hm(min: number) {
+  return Math.floor(min / 60) + ":" + String(min % 60).padStart(2, "0");
+}
+/** "0:12", "1:30", "12" (minutos) ou "1h" → minutos (até 12 h). */
+function lerHm(t: string): number {
+  const s = String(t || "").trim().toLowerCase().replace(/\s+/g, "");
+  if (!s) return 0;
+  let min = 0;
+  const a = /^(\d{1,2})[:h](\d{0,2})m?i?n?$/.exec(s);
+  if (a) min = Number(a[1]) * 60 + (Number(a[2]) || 0);
+  else min = Number(s.replace(/min?$/, "").replace(",", ".")) || 0;
+  return Math.min(720, Math.max(0, Math.round(min)));
+}
+const DIAS_PARTIC: [number, string][] = [[1, "Seg"], [2, "Ter"], [3, "Qua"], [4, "Qui"], [5, "Sex"], [6, "Sáb"], [0, "Dom"]];
+function particDoPosto(p: { refeicao: "posto" | "nos"; almocoPagoMin: number }): Partic {
+  return { ref: Array(7).fill(p.refeicao), alm: Array(7).fill(p.almocoPagoMin || 0) };
+}
+/** Resumo curto: "Refeição paga: Seg, Qua, Sex · Almoço pago: 30 min Seg, Qua". */
+function particResumo(pa: Partic): string {
+  const dias = (ok: (d: number) => boolean) => DIAS_PARTIC.filter(([d]) => ok(d)).map(([, n]) => n);
+  const ref = dias((d) => pa.ref[d] === "nos");
+  const partes = [ref.length === 7 ? "Refeição paga todos os dias" : ref.length ? "Refeição paga: " + ref.join(", ") : "Refeição: o posto fornece"];
+  for (const min of [60, 30]) {
+    const a = dias((d) => pa.alm[d] === min);
+    if (a.length) partes.push("Almoço pago " + (min === 60 ? "1 h" : "30 min") + ": " + (a.length === 7 ? "todos os dias" : a.join(", ")));
+  }
+  if (!pa.alm.some(Boolean)) partes.push("sem almoço pago");
+  if (pa.he && pa.he.some(Boolean)) {
+    // agrupa os dias pelo valor: "Hora extra 0:12: Seg, Ter… · 1:30: Dom"
+    const he = pa.he;
+    const vals = [...new Set(DIAS_PARTIC.map(([d]) => he[d] || 0).filter(Boolean))];
+    partes.push("Hora extra " + vals.map((m) => hm(m) + (he.every((x) => x === m) ? " todos os dias" : ": " + dias((d) => he[d] === m).join(", "))).join(" · "));
+  }
+  return partes.join(" · ");
+}
 type VeiculoPosto = { id: number; veiculoId: number; inicio: string; fim: string; pct: number; obs: string };
 type VeiculoFrota = { id: number; nome: string; placa: string; modelo: string; ativo: boolean };
 type Posto = { id: number; codigo: string; cliente: string; parceiroId: number | null; nome: string; endereco: string; cidade: string; contato: string; obs: string; refeicao: "posto" | "nos"; almocoPagoMin: number; ativo: boolean; vagas: Vaga[]; veiculos: VeiculoPosto[]; omie?: { app: string; projetoId: number; projetoNome: string; por: string } | null };
@@ -1537,6 +1575,7 @@ function Cadastro({ base, recarregar, setErro, setAviso }: PropsAba & { recarreg
                   <div className="ps-posto-resumo">
                     <span className="os-mute">Refeição: <b>{p.refeicao === "nos" ? "nós pagamos" : "o posto fornece"}</b></span>
                     {p.almocoPagoMin ? <span className="os-mute">Almoço pago: <b>{p.almocoPagoMin === 60 ? "1 hora" : "meia hora"}</b></span> : null}
+                    {p.vagas.some((v) => v.partic) ? <span className="os-mute">Regra própria em <b>{p.vagas.filter((v) => v.partic).length}</b> {p.vagas.filter((v) => v.partic).length === 1 ? "função" : "funções"}</span> : null}
                   </div>
                   <span className="ps-posto-abrir" aria-hidden="true">Ver funções e equipe ›</span>
                 </article>
@@ -1699,6 +1738,7 @@ function Cadastro({ base, recarregar, setErro, setAviso }: PropsAba & { recarreg
                   <span className="os-mute">
                     {" "}· {[base.escalas.find((e) => e.id === f?.escala)?.nome, horario(f)].filter(Boolean).join(" · ")}
                   </span>
+                  {v.partic ? <span className="ps-partic-vaga">Regra própria · {particResumo(v.partic)}</span> : null}
                   <span className="ps-equipe">
                     {v.equipe.length
                       ? v.equipe.map((id, i) => (
@@ -1762,7 +1802,7 @@ function Cadastro({ base, recarregar, setErro, setAviso }: PropsAba & { recarreg
         </Janela>
       ) : null}
       {fForm ? <FormFuncao base={base} inicial={fForm} onFechar={() => setFForm(null)} onSalvo={salvo} /> : null}
-      {pForm ? <FormPosto inicial={pForm} empresas={base.omieEmpresas || []} podeExcluir={!!base.pode.excluirPosto} onFechar={() => setPForm(null)} onSalvo={salvo} /> : null}
+      {pForm ? <FormPosto inicial={pForm} funcoes={base.funcoes} empresas={base.omieEmpresas || []} podeExcluir={!!base.pode.excluirPosto} onFechar={() => setPForm(null)} onSalvo={salvo} /> : null}
       {vForm ? <FormVaga base={base} posto={vForm.posto} inicial={vForm.vaga} onFechar={() => setVForm(null)} onSalvo={salvo} /> : null}
       {veForm ? <FormVeiculo base={base} posto={veForm.posto} inicial={veForm.link} onFechar={() => setVeForm(null)} onSalvo={salvo} /> : null}
     </>
@@ -2072,7 +2112,7 @@ function CriarProjetoOmie(props: { postoId: number; nomeProjeto: string; empresa
   );
 }
 
-function FormPosto(props: { inicial: Posto; empresas: { id: string; nome: string }[]; podeExcluir: boolean; onFechar: () => void; onSalvo: (msg: string) => void }) {
+function FormPosto(props: { inicial: Posto; funcoes: Funcao[]; empresas: { id: string; nome: string }[]; podeExcluir: boolean; onFechar: () => void; onSalvo: (msg: string) => void }) {
   const [f, setF] = useState(props.inicial);
   const [cli, setCli] = useState<Parceiro[]>([]);
   const [erro, setErro] = useState("");
@@ -2094,6 +2134,7 @@ function FormPosto(props: { inicial: Posto; empresas: { id: string; nome: string
     }
   }
   const set = (x: Partial<Posto>) => setF((a) => ({ ...a, ...x }));
+  const setPartic = (vid: number, pa: Partic | null) => setF((a) => ({ ...a, vagas: a.vagas.map((v) => (v.id === vid ? { ...v, partic: pa } : v)) }));
   useEffect(() => {
     const q = f.cliente.trim();
     if (f.parceiroId || q.length < 3) {
@@ -2112,7 +2153,7 @@ function FormPosto(props: { inicial: Posto; empresas: { id: string; nome: string
     if (!f.nome.trim()) return setErro("Informe o nome do posto.");
     setSalvando(true);
     try {
-      const r = await apiDc(f.id ? "PUT" : "POST", "/api/postos-servico/postos" + (f.id ? "/" + f.id : ""), f);
+      const r = await apiDc(f.id ? "PUT" : "POST", "/api/postos-servico/postos" + (f.id ? "/" + f.id : ""), { ...f, particVagas: f.vagas.map((v) => ({ id: v.id, partic: v.partic || null })) });
       if (r.__status !== 200) throw new Error(String(r.erro || "Não foi possível salvar."));
       const cod = f.codigo || String(r.codigo || "");
       const msg = "Posto “" + (cod ? cod + " · " : "") + f.nome.trim() + "” salvo." + (f.id ? "" : " Agora adicione as funções e a equipe do posto.");
@@ -2223,6 +2264,110 @@ function FormPosto(props: { inicial: Posto; empresas: { id: string; nome: string
           </div>
         ) : null}
       </fieldset>
+      {f.id && f.vagas.length ? (
+        <fieldset className="ps-partic">
+          <legend>Particularidades por função</legend>
+          <p className="os-mute ps-partic-dica">
+            Cada função segue a regra do posto (acima). Quando uma função for diferente, marque <b>Regra própria</b> e monte dia a dia: quem paga a refeição e quanto do almoço é pago.
+          </p>
+          {f.vagas.map((v) => {
+            const fn = props.funcoes.find((x) => x.id === v.funcaoId);
+            const pa = v.partic;
+            return (
+              <div key={v.id} className="ps-pf">
+                <div className="ps-pf-cab">
+                  <span>
+                    <b>{fn?.nome || "Função removida"}</b>
+                    {v.rotulo ? " · " + v.rotulo : ""}
+                    {fn ? <span className="os-mute"> · {horario(fn)}</span> : null}
+                  </span>
+                  <div className="ps-seg" role="group" aria-label={"Regra da função " + (fn?.nome || "")}>
+                    <button type="button" className={pa ? "" : "on"} onClick={() => setPartic(v.id, null)}>Segue o posto</button>
+                    <button type="button" className={pa ? "on" : ""} onClick={() => setPartic(v.id, pa || particDoPosto(f))}>Regra própria</button>
+                  </div>
+                </div>
+                {pa ? (
+                  <div className="ps-pf-tab" role="table" aria-label={"Particularidades de " + (fn?.nome || "") + " por dia"}>
+                    <div role="row" className="ps-pf-lin">
+                      <span role="columnheader" />
+                      {DIAS_PARTIC.map(([d, n]) => <span key={d} role="columnheader" className="ps-pf-dia">{n}</span>)}
+                    </div>
+                    <div role="row" className="ps-pf-lin">
+                      <span role="rowheader" className="ps-pf-rot">Refeição</span>
+                      {DIAS_PARTIC.map(([d, n]) => (
+                        <button
+                          key={d}
+                          type="button"
+                          role="cell"
+                          className={"ps-pf-cel" + (pa.ref[d] === "nos" ? " on" : "")}
+                          title={n + ": " + (pa.ref[d] === "nos" ? "nós pagamos a refeição" : "o posto fornece a refeição") + " (clique para trocar)"}
+                          onClick={() => setPartic(v.id, { ...pa, ref: pa.ref.map((x, i) => (i === d ? (x === "nos" ? "posto" : "nos") : x)) })}
+                        >
+                          {pa.ref[d] === "nos" ? "Nós" : "Posto"}
+                        </button>
+                      ))}
+                    </div>
+                    <div role="row" className="ps-pf-lin">
+                      <span role="rowheader" className="ps-pf-rot">Almoço pago</span>
+                      {DIAS_PARTIC.map(([d, n]) => (
+                        <button
+                          key={d}
+                          type="button"
+                          role="cell"
+                          className={"ps-pf-cel" + (pa.alm[d] ? " on" : "")}
+                          title={n + ": " + (pa.alm[d] === 60 ? "pagamos 1 hora de almoço (não descansa)" : pa.alm[d] === 30 ? "pagamos meia hora de almoço (descansa 30 min)" : "não pagamos o almoço") + " (clique para trocar)"}
+                          onClick={() => setPartic(v.id, { ...pa, alm: pa.alm.map((x, i) => (i === d ? (x === 0 ? 60 : x === 60 ? 30 : 0) : x)) })}
+                        >
+                          {pa.alm[d] === 60 ? "1 h" : pa.alm[d] === 30 ? "30 min" : "—"}
+                        </button>
+                      ))}
+                    </div>
+                    <label className="ps-check ps-pf-he">
+                      <input
+                        type="checkbox"
+                        checked={!!pa.he}
+                        onChange={(e) => setPartic(v.id, e.target.checked ? { ...pa, he: Array(7).fill(0) } : { ref: pa.ref, alm: pa.alm })}
+                      />{" "}
+                      Tem hora extra fixa (o colaborador faz minutos ou horas a mais todo dia e pagamos como hora extra)
+                    </label>
+                    {pa.he ? (
+                      <>
+                        <div role="row" className="ps-pf-lin">
+                          <span role="rowheader" className="ps-pf-rot">Hora extra</span>
+                          {DIAS_PARTIC.map(([d, n]) => (
+                            <input
+                              key={d + "-" + pa.he![d]}
+                              role="cell"
+                              className="ps-pf-cel ps-pf-inp"
+                              inputMode="numeric"
+                              defaultValue={pa.he![d] ? hm(pa.he![d]!) : ""}
+                              placeholder="0:00"
+                              aria-label={"Hora extra de " + n + " (h:mm)"}
+                              title={n + ": hora extra do dia em h:mm (ex.: 0:12 = 12 minutos)"}
+                              onBlur={(e) => {
+                                const min = lerHm(e.target.value);
+                                if (min !== pa.he![d]) setPartic(v.id, { ...pa, he: pa.he!.map((x, i) => (i === d ? min : x)) });
+                                else e.target.value = min ? hm(min) : "";
+                              }}
+                            />
+                          ))}
+                        </div>
+                        <div className="ps-pf-he-acoes">
+                          <button type="button" className="btn-ghost sm" onClick={() => setPartic(v.id, { ...pa, he: Array(7).fill(pa.he![1] || pa.he!.find(Boolean) || 0) })}>
+                            Repetir {pa.he[1] ? hm(pa.he[1]) : "o valor"} em todos os dias
+                          </button>
+                          <span className="os-mute">Digite em h:mm, ex.: 0:12 = 12 minutos, 1:30 = uma hora e meia.</span>
+                        </div>
+                      </>
+                    ) : null}
+                    <p className="os-mute ps-pf-leg">Clique no dia para trocar. Refeição: Posto ↔ Nós. Almoço: — → 1 h → 30 min. {particResumo(pa)}.</p>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </fieldset>
+      ) : null}
       <div className="ps-campo">
         <label className="flabel" htmlFor="pp-obs">Observação</label>
         <textarea id="pp-obs" className="field" rows={2} value={f.obs} onChange={(e) => set({ obs: e.target.value })} />
