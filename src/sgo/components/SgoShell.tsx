@@ -96,7 +96,7 @@ export function hrefDoItem(e: ItemMenu) {
   return "/em-breve/" + e.id;
 }
 function itemAtivo(e: ItemMenu) {
-  return e.destino === "novo" || !!ROTA_DO_ITEM_BASE[e.id];
+  return e.destino === "novo" || (e.destino === "sgo_atual" && !!e.url) || !!ROTA_DO_ITEM_BASE[e.id];
 }
 function caminhoDoHref(href: string) {
   return href.split("?")[0] || href;

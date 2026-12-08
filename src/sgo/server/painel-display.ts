@@ -25,6 +25,7 @@ body.semcursor{cursor:none}
 .c-verde{background:#1E6B34;color:#fff}.c-verde .faixa{background:#FFD200}
 .md{background:#000;align-items:center;justify-content:center}
 .md img,.md video{width:100%;height:100%;object-fit:contain;display:block}
+.db{background:#0E0E0F}.db iframe{border:0;width:100%;height:100%;display:block}
 .leg{position:absolute;left:0;right:0;bottom:0;padding:2.2vh 4vw 2.6vh;background:linear-gradient(transparent,#000000d9 35%);}
 .leg b{display:block;font:800 clamp(26px,3.6vw,80px)/1.05 'Barlow Semi Condensed',sans-serif;text-transform:uppercase;color:#FFD200}
 .leg span{display:block;font:500 clamp(18px,2vw,44px)/1.3 Inter,sans-serif;white-space:pre-wrap}
@@ -79,6 +80,10 @@ body.semcursor{cursor:none}
     if (s.tipo === "texto") {
       el.className = "sl tx c-" + (s.cor || "amarelo");
       el.innerHTML = '<div class="faixa"></div>' + (s.titulo ? "<h1>" + esc(s.titulo) + "</h1>" : "") + (s.texto ? "<p>" + esc(s.texto) + "</p>" : "");
+    } else if (s.tipo === "dashboard") {
+      // dashboard de setor (/tv): a própria página se atualiza; o acesso vai junto (código do display ou login)
+      el.className = "sl db";
+      el.innerHTML = '<iframe title="Dashboard" src="/tv?s=' + encodeURIComponent(s.dash || "") + "&embed=1" + (T ? "&t=" + encodeURIComponent(T) : "") + '"></iframe>';
     } else {
       el.className = "sl md";
       var src = u("/painel-display/arquivo/" + s.arquivoId);
