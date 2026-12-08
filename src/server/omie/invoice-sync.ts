@@ -1,6 +1,11 @@
 import "@tanstack/react-start/server-only";
 
-import { upsertDueItem, markStaleOpenDueItems, findStoredClientPhone } from "@/db/due-items";
+import {
+  upsertDueItem,
+  markStaleOpenDueItems,
+  findStoredClientPhone,
+  findBoletoCompanionClientName,
+} from "@/db/due-items";
 import type { DueItemType } from "@/db/schema";
 import {
   formatOmieDate,
@@ -271,6 +276,13 @@ export async function saveReceivableDueItem(
 
   const issueDate = input.issueDate ?? pickIssueDate(input.detalhes);
 
+  // Companion fiscal às vezes vem com razão social da NF diferente do título/boleto
+  // (ex.: CRAJ vs Guarda Mirim) — mantém o nome do boleto para a busca em Vencimentos.
+  if ((input.itemType === "nfe" || input.itemType === "nfse") && input.omieCode) {
+    const boletoName = await findBoletoCompanionClientName(app.id, input.omieCode, input.dueDate);
+    if (boletoName) clientName = boletoName;
+  }
+
   await upsertDueItem({
     omieAppId: app.id,
     omieAppName: app.name,
@@ -284,7 +296,7 @@ export async function saveReceivableDueItem(
     dueDate: input.dueDate,
     issueDate,
     amount: input.amount,
-    status: input.status,
+    status,
   });
 
   return true;

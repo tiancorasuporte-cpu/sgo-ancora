@@ -521,6 +521,56 @@ export async function closeNonOpenInvoiceDueItems() {
   return rows.length;
 }
 
+/** Nome do boleto da mesma parcela — usado para alinhar companion fiscal na busca. */
+export async function findBoletoCompanionClientName(
+  omieAppId: string,
+  omieCode: number,
+  dueDate: string,
+) {
+  const db = await getDb();
+  const due = dueDate.slice(0, 10);
+  if (!omieAppId || !omieCode || !due) return null;
+  const rows = await db<{ client_name: string | null }[]>`
+    select client_name
+    from due_items
+    where omie_app_id = ${omieAppId}
+      and item_type = 'boleto'
+      and omie_code = ${omieCode}
+      and due_date = ${due}::date
+      and client_name is not null
+      and trim(client_name) <> ''
+    order by id desc
+    limit 1
+  `;
+  return rows[0]?.client_name?.trim() || null;
+}
+
+/** Copia nome/telefone do boleto para NF-e/NFS-e da mesma parcela quando divergem. */
+export async function alignFiscalCompanionClientNames() {
+  const db = await getDb();
+  const rows = await db<{ count: number }[]>`
+    update due_items f
+    set
+      client_name = b.client_name,
+      client_code = coalesce(b.client_code, f.client_code),
+      client_phone = coalesce(nullif(trim(b.client_phone), ''), f.client_phone),
+      synced_at = now()
+    from due_items b
+    where f.item_type in ('nfe', 'nfse')
+      and b.item_type = 'boleto'
+      and b.omie_app_id = f.omie_app_id
+      and b.omie_code is not null
+      and f.omie_code is not null
+      and b.omie_code = f.omie_code
+      and b.due_date = f.due_date
+      and b.client_name is not null
+      and trim(b.client_name) <> ''
+      and f.client_name is distinct from b.client_name
+    returning 1
+  `;
+  return rows.length;
+}
+
 /** Reabre NF-e/NFS-e marcadas RECEBIDO cujo boleto da mesma parcela ainda está em aberto. */
 export async function reopenFiscalCompanionsOfOpenBoletos() {
   const db = await getDb();
