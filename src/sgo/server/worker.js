@@ -4792,7 +4792,7 @@ var CRM_CONTRATOS_PADRAO = [
   { id: "acesso", nome: "Controle de acesso", modo: "mensal", venda: 3, equipe: 2 }, { id: "monit", nome: "Monitoramento 24 horas", modo: "primeira", venda: 80, equipe: 20 },
   { id: "comodato", nome: "Comodato de equipamentos", modo: "primeira", venda: 80, equipe: 20 }, { id: "comodmonit", nome: "Comodato + monitoramento", modo: "primeira", venda: 80, equipe: 20 },
   { id: "rastreio", nome: "Rastreamento", modo: "primeira", venda: 80, equipe: 20 }];
-var CRM_CONTRATO_POR_SERVICO = { "Portaria remota": "portaria", "Portaria híbrida": "hibrida", "Controle de acesso": "acesso", "Alarme monitorado": "monit" };
+var CRM_CONTRATO_POR_SERVICO = { "Portaria remota": "portaria", "Portaria híbrida": "hibrida", "Controle de acesso": "acesso", "Alarme monitorado": "monit", "Rastreamento monitorado": "rastreio" };
 var CRM_REGRAS_PADRAO = { execucao: { venda: 3, equipe: 2 }, recorrente: { implantacao: false, inicio: 0 }, contratos: CRM_CONTRATOS_PADRAO, pesos: { auxiliar: 1, apoio: 1 } };
 var crmHoje = () => isoDia(Date.now());
 async function crmProxCod(env) {
@@ -5042,7 +5042,7 @@ function crmCalcComissao(o, R) {
   // Execução: paga uma vez (base = valor total). Recorrente: o TIPO DE CONTRATO define a forma —
   // "mensal" = % de cada mensalidade, todo mês, pelo prazo do contrato (0 = até o encerramento);
   // "primeira" = % da 1ª parcela, uma vez. Implantação (uma vez, na 1ª) se marcado nas regras.
-  const tvx = o.tv || (["Portaria remota", "Portaria híbrida", "Alarme monitorado"].includes(o.servico) ? "recorrente" : "execucao"), rec = tvx === "recorrente" || tvx === "misto", misto = tvx === "misto";
+  const tvx = o.tv || (["Portaria remota", "Portaria híbrida", "Alarme monitorado", "Rastreamento monitorado", "Postos de serviço"].includes(o.servico) ? "recorrente" : "execucao"), rec = tvx === "recorrente" || tvx === "misto", misto = tvx === "misto";
   const RR = R.recorrente || {}, pesos = R.pesos || {}, lista = Array.isArray(R.contratos) && R.contratos.length ? R.contratos : CRM_CONTRATOS_PADRAO;
   const tc = rec ? lista.find((t) => t.id === o.modalidade) || lista.find((t) => t.id === CRM_CONTRATO_POR_SERVICO[o.servico]) || lista[0] : null;
   const unica = !rec || tc.modo === "primeira", r = rec ? tc : R.execucao || {};

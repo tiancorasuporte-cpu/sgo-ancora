@@ -50,9 +50,9 @@ export const TIPOS_VENDA: Record<TipoVenda, { nome: string; curto: string; ic: s
   recorrente: { nome: 'Venda recorrente (contratos)', curto: 'Recorrente', ic: '🔁', cls: 'rec' },
 };
 /** Serviços que, por padrão, são venda recorrente (o usuário pode trocar no card) */
-export const SERV_RECORRENTE = ['Portaria remota', 'Portaria híbrida', 'Alarme monitorado'];
+export const SERV_RECORRENTE = ['Portaria remota', 'Portaria híbrida', 'Alarme monitorado', 'Rastreamento monitorado', 'Postos de serviço'];
 
-export const SERVICOS = ['Portaria remota', 'Portaria híbrida', 'CFTV', 'Alarme monitorado', 'Controle de acesso', 'Cerca elétrica'];
+export const SERVICOS = ['Portaria remota', 'Portaria híbrida', 'CFTV', 'Alarme monitorado', 'Controle de acesso', 'Cerca elétrica', 'Rastreamento monitorado', 'Postos de serviço'];
 export const CANAIS = ['WhatsApp', 'Telefone', 'E-mail', 'Visita presencial', 'Reunião on-line'];
 export const MOTIVOS = [
   'Preço acima do esperado', 'Fechou com concorrente', 'Projeto adiado / sem verba', 'Cliente sem retorno (3 contatos)',
@@ -95,4 +95,4 @@ export const TECNICOS_EXEMPLO = ['Alex Souza', 'Diego Ramos', 'Paulo Henrique'];
 export const VALIDADE_PADRAO = 15;
 
 /** Sugestão do tipo de contrato pelo serviço (o vendedor pode trocar na proposta) */
-export const CONTRATO_POR_SERVICO: Record<string, string> = { 'Portaria remota': 'portaria', 'Portaria híbrida': 'hibrida', 'Controle de acesso': 'acesso', 'Alarme monitorado': 'monit' };
+export const CONTRATO_POR_SERVICO: Record<string, string> = { 'Portaria remota': 'portaria', 'Portaria híbrida': 'hibrida', 'Controle de acesso': 'acesso', 'Alarme monitorado': 'monit', 'Rastreamento monitorado': 'rastreio' };
