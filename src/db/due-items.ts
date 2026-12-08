@@ -504,30 +504,17 @@ export async function closeNonOpenInvoiceDueItems() {
     update due_items f
     set status = 'CANCELADO', synced_at = now()
     where f.item_type in ('nfe', 'nfse')
-      and upper(trim(coalesce(f.status, ''))) in ('C', 'CANCELADO', 'D', 'DENEGADA', 'DENEGADO')
-      and upper(trim(coalesce(f.status, ''))) not in ('RECEBIDO', 'CANCELADO', 'BAIXADO', 'LIQUIDADO', 'PAGO')
+      and upper(trim(coalesce(f.status, ''))) in ('C', 'D', 'DENEGADA', 'DENEGADO')
       and not exists (
         select 1
         from due_items b
         where b.item_type = 'boleto'
-          and b.omie_app_id is not distinct from f.omie_app_id
-          and (
-            (
-              nullif(trim(coalesce(b.installment_key, '')), '') is not null
-              and b.installment_key = f.installment_key
-            )
-            or (
-              b.omie_code is not null
-              and f.omie_code is not null
-              and b.omie_code = f.omie_code
-            )
-          )
-          and (
-            b.status is null
-            or upper(trim(b.status)) in (
-              'A VENCER', 'ATRASADO', 'ABERTO', 'VENCE HOJE', 'EM ABERTO', 'A RECEBER'
-            )
-          )
+          and b.omie_app_id = f.omie_app_id
+          and b.omie_code is not null
+          and f.omie_code is not null
+          and b.omie_code = f.omie_code
+          and b.due_date = f.due_date
+          and upper(trim(coalesce(b.status, ''))) in ${db(OPEN_STATUS_SQL_LIST)}
       )
     returning 1
   `;
@@ -545,25 +532,13 @@ export async function reopenFiscalCompanionsOfOpenBoletos() {
     from due_items b
     where f.item_type in ('nfe', 'nfse')
       and b.item_type = 'boleto'
-      and b.omie_app_id is not distinct from f.omie_app_id
-      and (
-        (
-          nullif(trim(coalesce(b.installment_key, '')), '') is not null
-          and b.installment_key = f.installment_key
-        )
-        or (
-          b.omie_code is not null
-          and f.omie_code is not null
-          and b.omie_code = f.omie_code
-        )
-      )
-      and upper(trim(coalesce(f.status, ''))) in ('RECEBIDO', 'BAIXADO', 'LIQUIDADO', 'PAGO')
-      and (
-        b.status is null
-        or upper(trim(b.status)) in (
-          'A VENCER', 'ATRASADO', 'ABERTO', 'VENCE HOJE', 'EM ABERTO', 'A RECEBER'
-        )
-      )
+      and b.omie_app_id = f.omie_app_id
+      and b.omie_code is not null
+      and f.omie_code is not null
+      and b.omie_code = f.omie_code
+      and b.due_date = f.due_date
+      and upper(trim(coalesce(f.status, ''))) in ${db(PAID_STATUS_SQL_LIST)}
+      and upper(trim(coalesce(b.status, ''))) in ${db(OPEN_STATUS_SQL_LIST)}
     returning 1
   `;
   return rows.length;
