@@ -493,22 +493,76 @@ export async function listOpenBoletosForLiveReconcile(limit = 80) {
   return (rows as DueItemRow[]).map(toDueItem);
 }
 
-/** Fecha NF-e/NFS-e sem status cobrável (evita alerta de nota já quitada). */
+/**
+ * Fecha só NF-e/NFS-e canceladas/denegadas.
+ * Não fecha status vazio nem "F" (na Omie fiscal = faturada/autorizada, ainda cobrável).
+ * Também não fecha se o boleto companheiro da mesma parcela ainda está em aberto.
+ */
 export async function closeNonOpenInvoiceDueItems() {
   const db = await getDb();
   const rows = await db<{ count: number }[]>`
-    update due_items
-    set status = 'RECEBIDO', synced_at = now()
-    where item_type in ('nfe', 'nfse')
-      and (
-        status is null
-        or trim(status) = ''
-        or upper(trim(status)) in ('F', 'C', 'R', 'L')
+    update due_items f
+    set status = 'CANCELADO', synced_at = now()
+    where f.item_type in ('nfe', 'nfse')
+      and upper(trim(coalesce(f.status, ''))) in ('C', 'CANCELADO', 'D', 'DENEGADA', 'DENEGADO')
+      and upper(trim(coalesce(f.status, ''))) not in ('RECEBIDO', 'CANCELADO', 'BAIXADO', 'LIQUIDADO', 'PAGO')
+      and not exists (
+        select 1
+        from due_items b
+        where b.item_type = 'boleto'
+          and b.omie_app_id is not distinct from f.omie_app_id
+          and (
+            (
+              nullif(trim(coalesce(b.installment_key, '')), '') is not null
+              and b.installment_key = f.installment_key
+            )
+            or (
+              b.omie_code is not null
+              and f.omie_code is not null
+              and b.omie_code = f.omie_code
+            )
+          )
+          and (
+            b.status is null
+            or upper(trim(b.status)) in (
+              'A VENCER', 'ATRASADO', 'ABERTO', 'VENCE HOJE', 'EM ABERTO', 'A RECEBER'
+            )
+          )
       )
+    returning 1
+  `;
+  return rows.length;
+}
+
+/** Reabre NF-e/NFS-e marcadas RECEBIDO cujo boleto da mesma parcela ainda está em aberto. */
+export async function reopenFiscalCompanionsOfOpenBoletos() {
+  const db = await getDb();
+  const rows = await db<{ count: number }[]>`
+    update due_items f
+    set
+      status = coalesce(nullif(trim(b.status), ''), 'A VENCER'),
+      synced_at = now()
+    from due_items b
+    where f.item_type in ('nfe', 'nfse')
+      and b.item_type = 'boleto'
+      and b.omie_app_id is not distinct from f.omie_app_id
       and (
-        notified_at is null
-        or overdue_notified_at is null
-        or upper(trim(coalesce(status, ''))) not in ('RECEBIDO', 'CANCELADO', 'BAIXADO', 'LIQUIDADO', 'PAGO')
+        (
+          nullif(trim(coalesce(b.installment_key, '')), '') is not null
+          and b.installment_key = f.installment_key
+        )
+        or (
+          b.omie_code is not null
+          and f.omie_code is not null
+          and b.omie_code = f.omie_code
+        )
+      )
+      and upper(trim(coalesce(f.status, ''))) in ('RECEBIDO', 'BAIXADO', 'LIQUIDADO', 'PAGO')
+      and (
+        b.status is null
+        or upper(trim(b.status)) in (
+          'A VENCER', 'ATRASADO', 'ABERTO', 'VENCE HOJE', 'EM ABERTO', 'A RECEBER'
+        )
       )
     returning 1
   `;

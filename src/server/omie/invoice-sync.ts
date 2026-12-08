@@ -236,10 +236,15 @@ export async function saveReceivableDueItem(
   if (!input.dueDate) return false;
   if (window && !isDueDateInWindow(input.dueDate, window.from, window.to)) return false;
 
-  const status = String(input.status ?? "");
+  let status = String(input.status ?? "").trim() || null;
   if (input.itemType === "nfe" || input.itemType === "nfse") {
     // NFS-e Omie usa "F"=Faturada (aberta). Não aplicar a regra financeira de "F"=quitado.
     if (!isOpenFiscalDocumentStatus(status)) return false;
+    // Omie fiscal: F/N/A/vazio = documento autorizado ainda cobrável — grava status de cobrança.
+    const fiscal = status?.toUpperCase() ?? "";
+    if (!fiscal || fiscal === "F" || fiscal === "FATURADA" || fiscal === "AUTORIZADA" || fiscal === "N" || fiscal === "A") {
+      status = "A VENCER";
+    }
   } else {
     if (isClosedReceivableStatus(status)) return false;
   }
