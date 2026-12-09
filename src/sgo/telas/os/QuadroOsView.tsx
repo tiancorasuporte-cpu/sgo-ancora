@@ -500,6 +500,11 @@ export function QuadroOsView({ v }: { v: any }) {
                                               </div>
                                             </>
                                           ) : null}
+                                          {E(_card7?.["hasEstPend"]) ? (
+                                            <div className={"chip chip-late z1h"} title={"Abra a OS para ver o material"}>
+                                              {t(_card7?.["estPendChip"])}
+                                            </div>
+                                          ) : null}
                                           {Array.isArray(_card7?.["checks"]) && _card7["checks"].some((ch: any) => (ch?.itens || []).some((it: any) => it?.obrigatorio !== false && it?.resultado !== "ok" && it?.resultado !== "nok")) ? (
                                             <div className={"chip chip-warn z1h"}>
                                               {"Checklist pendente"}
@@ -1140,6 +1145,11 @@ export function QuadroOsView({ v }: { v: any }) {
                           </Fragment>
                         ))}
                       </div>
+                    </div>
+                  ) : null}
+                  {E(v["open"]?.["hasEstPend"]) ? (
+                    <div role={"alert"} style={{ border: "2px solid #B3261E", background: "#FFF5F4", color: "#7A1A14", borderRadius: 10, padding: "10px 12px", font: "600 13px Inter, sans-serif", margin: "0 0 12px" }}>
+                      {t(v["open"]?.["estPendTxt"])}
                     </div>
                   ) : null}
                   {E(v["open"]?.["hasSite"]) ? (
@@ -2908,9 +2918,19 @@ export function QuadroOsView({ v }: { v: any }) {
                       <label className={"flabel"} htmlFor={"ax-nome"}>
                         {"Produto"}
                       </label>
-                      <input id={"ax-nome"} className={"field"} type={"text"} placeholder={"Ex.: Câmera IP bullet 4 MP"} value={s(v["addx"]?.["nome"])} onChange={fn(v["addx"]?.["onNome"])} />
+                      <input id={"ax-nome"} className={"field"} type={"text"} placeholder={"Ex.: Câmera IP bullet 4 MP"} list={"ax-nome-lista"} autoComplete={"off"} value={s(v["addx"]?.["nome"])} onChange={fn(v["addx"]?.["onNome"])} />
+                      <datalist id={"ax-nome-lista"}>
+                        {arr(v["addx"]?.["tecOpts"]).map((_op: any, _iop: number) => (
+                          <option key={_iop} value={a(_op?.["v"])} label={a(_op?.["label"])} />
+                        ))}
+                      </datalist>
                     </div>
                   </div>
+                  {E(v["addx"]?.["hasTecList"]) ? (
+                    <div aria-live={"polite"} style={{ font: "500 13px Inter, sans-serif", color: "#1D3F6E", background: "#E3ECF7", borderRadius: 8, padding: "8px 10px" }}>
+                      {t(v["addx"]?.["tecInfo"])}
+                    </div>
+                  ) : null}
                   <div role={"radiogroup"} aria-label={"De qual estoque saiu"} className={"z2q"}>
                     <span className={"flabel"}>
                       {"De onde saiu este item?"}

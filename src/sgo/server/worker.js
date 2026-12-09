@@ -2848,8 +2848,9 @@ async function garantirBaixaBolsa(env) {
 /** Baixa da bolsa (team_stock) dos itens extra da OS: no check-out do app ou em Executado/Finalizado.
  *  Idempotente: compara o que a OS pede com o que já foi lançado para ela e lança só a diferença
  *  (estorna se a OS voltar para antes do check-out). Nunca deixa o saldo negativo. */
-async function baixaBolsaDaOS(env, card, por) {
+async function baixaBolsaDaOS(env, card, por, faltas) {
   if (!card || !card.id) return 0;
+  const faltou = (a, q) => { if (Array.isArray(faltas) && q > 1e-3) faltas.push({ nome: a.nome, qtd: a.q, faltou: estQ(q), motivo: "sem saldo na bolsa do técnico", local: "bolsa:" + a.teamId }); };
   await garantirBaixaBolsa(env);
   const osId = String(card.id);
   const alvo = {};
@@ -2881,11 +2882,12 @@ async function baixaBolsaDaOS(env, card, por) {
       const row = await env.DB.prepare("SELECT quantidade FROM public.team_stock WHERE team_id = ? AND product_id = ?").bind(teamId, pid).first();
       const atual = Number(row && row.quantidade) || 0;
       const debit = estQ(Math.min(d, Math.max(0, atual)));
-      if (!(debit > 0)) continue;
+      if (!(debit > 0)) { if (alvo[k]) faltou(alvo[k], d); continue; }
       const up = await env.DB.prepare(
         "UPDATE public.team_stock SET quantidade = quantidade - ?, updated_at = now() WHERE team_id = ? AND product_id = ? AND quantidade >= ? RETURNING quantidade"
       ).bind(debit, teamId, pid, debit).first();
-      if (!up) continue;
+      if (!up) { if (alvo[k]) faltou(alvo[k], d); continue; }
+      if (alvo[k]) faltou(alvo[k], estQ(d - debit));
       await env.DB.prepare(
         `INSERT INTO public.team_stock_moves (team_id, product_id, tipo, quantidade, saldo_apos, tecnico_nome, sgo_os_id, motivo, user_name)
          VALUES (?, ?, 'uso_os', ?, ?, ?, ?, ?, ?)`
@@ -2978,7 +2980,8 @@ async function estReconciliarOSAgora(env, card, por) {
       }
     }
   }
-  try { await baixaBolsaDaOS(env, card, por); } catch (e) { console.error("[estoque] baixa da bolsa falhou na OS " + (card.num || card.id) + ":", e && e.message ? e.message : e); }
+  const faltas = [];
+  try { await baixaBolsaDaOS(env, card, por, faltas); } catch (e) { console.error("[estoque] baixa da bolsa falhou na OS " + (card.num || card.id) + ":", e && e.message ? e.message : e); }
   const { results } = await env.DB.prepare("SELECT produto_id, de, para, qtd FROM estoque_mov WHERE os_id = ?").bind(card.id).all();
   const atual = {};
   for (const r of results) {
@@ -3019,7 +3022,59 @@ async function estReconciliarOSAgora(env, card, por) {
     }
   }
   if (ops.length) await env.DB.batch(ops);
-  return { lancados: ops.length };
+  // material do técnico que já devia ter saído e não saiu (sem saldo / sem estoque identificado): fica registrado e aparece no painel
+  try {
+    if (estExtraSaiu(card)) {
+      const exEq = itens.filter((i) => i && i.st === "extra" && i.origem !== "empresa" && i.fonte !== "bolsa");
+      if (exEq.length) {
+        const eqOS = await estLocalEquipeDaOS(env, card);
+        const mapa = await estMapaProdutos(env, exEq);
+        const quer = {};
+        for (const i of exEq) {
+          const q = parseInt(i.qtd, 10) || 1;
+          const pid = estPid(mapa, i);
+          const dono = parseInt(i.local_id, 10) > 0 ? "eq:" + parseInt(i.local_id, 10) : eqOS;
+          if (!pid) { faltas.push({ nome: i.nome, qtd: q, faltou: q, motivo: "produto não encontrado na bolsa nem no cadastro de estoque", local: "" }); continue; }
+          if (!dono) { faltas.push({ nome: i.nome, qtd: q, faltou: q, motivo: "técnico sem equipe/bolsa identificada", local: "" }); continue; }
+          const k = pid + "|" + dono;
+          quer[k] = quer[k] || { nome: i.nome, q: 0, pid, dono };
+          quer[k].q += q;
+        }
+        for (const x of Object.values(quer)) {
+          const row = await env.DB.prepare(
+            "SELECT COALESCE(SUM(CASE WHEN de = ? AND para = 'cliente' THEN qtd WHEN de = 'cliente' AND para = ? THEN -qtd ELSE 0 END), 0) AS q FROM estoque_mov WHERE os_id = ? AND produto_id = ?"
+          ).bind(x.dono, x.dono, card.id, x.pid).first();
+          const falta = estQ(x.q - (Number(row && row.q) || 0));
+          if (falta > 1e-3) faltas.push({ nome: x.nome, qtd: x.q, faltou: falta, motivo: "sem saldo no estoque da equipe do técnico", local: x.dono });
+        }
+      }
+    }
+    await estGravarPend(env, card, faltas);
+  } catch (e) { console.error("[estoque] falha ao registrar pendência da OS " + (card.num || card.id) + ":", e && e.message ? e.message : e); }
+  return { lancados: ops.length, pendentes: faltas.length };
+}
+// Pendências de baixa do estoque do técnico (uma linha por item que não pôde sair). Some sozinha quando a baixa entra.
+async function garantirEstPend(env) {
+  if (garantirEstPend.ok) return;
+  await env.DB.prepare(
+    "CREATE TABLE IF NOT EXISTS estoque_pend (os_id text NOT NULL, seq integer NOT NULL, os_num text, tecnico text, nome text, qtd numeric, faltou numeric, motivo text, local text, desde bigint, PRIMARY KEY (os_id, seq))"
+  ).run();
+  garantirEstPend.ok = true;
+}
+async function estGravarPend(env, card, faltas) {
+  await garantirEstPend(env);
+  const osId = String(card.id);
+  const { results: antes } = await env.DB.prepare("SELECT nome, faltou, desde FROM estoque_pend WHERE os_id = ? ORDER BY seq").bind(osId).all();
+  const igual = (antes || []).length === faltas.length && faltas.every((f, n) => antes[n].nome === String(f.nome || "") && Math.abs(Number(antes[n].faltou) - Number(f.faltou)) < 1e-3);
+  if (igual) return;
+  const desde = antes && antes.length ? Number(antes[0].desde) || Date.now() : Date.now();
+  const ops = [env.DB.prepare("DELETE FROM estoque_pend WHERE os_id = ?").bind(osId)];
+  faltas.forEach((f, n) => ops.push(env.DB.prepare(
+    "INSERT INTO estoque_pend (os_id, seq, os_num, tecnico, nome, qtd, faltou, motivo, local, desde) VALUES (?,?,?,?,?,?,?,?,?,?)"
+  ).bind(osId, n, String(card.num || ""), String(card.tecnico || ""), String(f.nome || "").slice(0, 160), Number(f.qtd) || 0, Number(f.faltou) || 0, String(f.motivo || "").slice(0, 160), String(f.local || ""), desde)));
+  await env.DB.batch(ops);
+  if (faltas.length) console.warn("[estoque] OS " + (card.num || osId) + " (" + (card.tecnico || "?") + "): material sem baixa: " + faltas.map((f) => f.faltou + " " + f.nome + " (" + f.motivo + ")").join("; "));
+  else if (antes && antes.length) console.log("[estoque] OS " + (card.num || osId) + ": pendência de baixa resolvida");
 }
 // Compras: pedido entregue → entrada no estoque da empresa (uma vez por pedido)
 async function estEntradaCompra(env, p, pd, u) {
@@ -3082,6 +3137,37 @@ function estMovDoc(env, doc, itens, de, para, tipo, quem, qtdDe) {
 // ---------- rotas do SGO (/api/estoque/...) ----------
 async function estoqueRotas(request, env, url, u) {
   const c = url.pathname, m = request.method, quem = String(u.nome || u.login || "");
+  // material de OS que não pôde sair do estoque do técnico (aviso no quadro de OS)
+  if (c === "/api/estoque/pendencias" && m === "GET") {
+    await garantirEstPend(env);
+    const { results } = await env.DB.prepare("SELECT os_id, os_num, tecnico, nome, qtd, faltou, motivo, local, desde FROM estoque_pend ORDER BY desde, os_num, seq").all();
+    return json({ itens: results || [] });
+  }
+  // saldo do estoque do técnico da OS (bolsa Assist + equipe do SGO), para o painel lançar item adicional
+  if (c === "/api/estoque/bolsa-os" && m === "GET") {
+    const id = estTxt(url.searchParams.get("os"), 64);
+    const row = id ? await env.DB.prepare("SELECT dados FROM ordens_servico WHERE id = ?").bind(id).first() : null;
+    if (!row) return json({ erro: "OS não encontrada." }, 404);
+    let card = {}; try { card = JSON.parse(row.dados) || {}; } catch {}
+    let tu = null;
+    if (Number(card.tecnicoId) > 0) tu = await env.DB.prepare("SELECT id, nome, login, equipe FROM usuarios WHERE id = ?").bind(Number(card.tecnicoId)).first();
+    if (!tu && card.tecnico) tu = { nome: card.tecnico, equipe: card.tecnico };
+    if (!tu) return json({ tecnico: "", itens: [] });
+    const times = await timesAssistDoTecnico(env, tu);
+    const bolsa = (await bolsaAssist(env, tu, times)).map((i) => ({ fonte: "bolsa", local_id: i.local_id, pid: Number(i.produto_id), nome: i.descricao, codigo: i.codigo, unidade: i.unidade, saldo: i.saldo, livre: estQ(i.saldo - (i.reservado || 0)) }));
+    const eq = tu.id ? await eqDoTecnico(env, tu) : null;
+    let daEquipe = [];
+    if (eq) {
+      const livre = await estDispEq(env, eq.id), saldo = await estSaldoLocal(env, "eq:" + eq.id);
+      const ids = Object.keys(saldo).map(Number).filter((pid) => (Number(saldo[pid]) || 0) > 0);
+      for (let k = 0; k < ids.length; k += 90) {
+        const parte = ids.slice(k, k + 90);
+        const { results } = await env.DB.prepare("SELECT id, codigo, descricao, unidade FROM produtos WHERE id IN (" + parte.map(() => "?").join(",") + ")").bind(...parte).all();
+        for (const p of results || []) daEquipe.push({ fonte: "eq", local_id: Number(eq.id), pid: Number(p.id), nome: p.descricao, codigo: p.codigo, unidade: p.unidade, saldo: Number(saldo[p.id]) || 0, livre: Number(livre[p.id]) || 0 });
+      }
+    }
+    return json({ tecnico: card.tecnico || tu.nome || "", itens: bolsa.concat(daEquipe).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR")) });
+  }
   const nomes = await estNomesLocais(env);
   if (c === "/api/estoque/locais" && m === "GET") {
     const eqs = await estEquipes(env);

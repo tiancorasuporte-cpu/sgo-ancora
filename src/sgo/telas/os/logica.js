@@ -475,6 +475,7 @@ export function montar(__EU) {
           levM: null,
           vdone: null,
           rep: null,
+          estPend: {},
         }),
         (this.dragId = null),
         (this.toastTimer = null),
@@ -486,9 +487,38 @@ export function montar(__EU) {
         try { history.replaceState(history.state, "", location.pathname); } catch (er) {}
         setTimeout(function () { if (self.find(alvo)) self.setState({ openId: alvo, openAba: "detalhes", tab: "kanban" }); }, 0);
       }
+      // material de OS que não saiu do estoque do técnico (sem saldo/sem bolsa): aviso no quadro e na OS
+      this.estPendTimer = null;
+      setTimeout(function () { self.carregarEstPend(); }, 0);
     }
     componentWillUnmount() {
       this.toastTimer && clearTimeout(this.toastTimer);
+      this.estPendTimer && clearTimeout(this.estPendTimer);
+      this.estPendFim = !0;
+    }
+    carregarEstPend() {
+      var e = this;
+      if (e.estPendFim) return;
+      e.estPendTimer && clearTimeout(e.estPendTimer);
+      fetch("/api/estoque/pendencias", { credentials: "same-origin", headers: { "x-sgo": "1" } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (!d || e.estPendFim) return;
+          var m = {};
+          (d.itens || []).forEach(function (x) { (m[x.os_id] = m[x.os_id] || []).push(x); });
+          e.setState({ estPend: m });
+        })
+        .catch(function () {})
+        .then(function () {
+          if (!e.estPendFim) e.estPendTimer = setTimeout(function () { e.carregarEstPend(); }, 6e4);
+        });
+    }
+    estPendTxt(id) {
+      var l = (this.state.estPend || {})[id];
+      if (!l || !l.length) return "";
+      return l.map(function (x) {
+        return Number(x.faltou) + " " + x.nome + " (" + x.motivo + ")";
+      }).join("; ");
     }
     isAdmin() {
       return this.state.role === ADMIN;
@@ -529,6 +559,9 @@ export function montar(__EU) {
           return o.id === e ? a(o) : o;
         }),
       });
+      // a gravação e a baixa de estoque rodam no servidor: atualiza o aviso de material sem baixa logo depois
+      var self = this;
+      if (!this.estPendFim) setTimeout(function () { self.carregarEstPend(); }, 4e3);
     }
     podeVinc() {
       return !!(EU_ADMIN || (EU && EU.abre_retrab) || this.isAdmin());
@@ -2048,7 +2081,32 @@ export function montar(__EU) {
         ));
     }
     openAddx(e) {
-      this.setState({ addx: { id: e.id, qtd: "1", nome: "", origem: "", err: "" } });
+      this.setState({ addx: { id: e.id, qtd: "1", nome: "", origem: "", err: "", lista: null, listaErr: "", avisoOk: "" } });
+    }
+    // estoque do técnico da OS (bolsa Assist + equipe), para mostrar o saldo e gravar de onde o item saiu
+    carregarEstoqueTec(id) {
+      var e = this;
+      fetch("/api/estoque/bolsa-os?os=" + encodeURIComponent(id), { credentials: "same-origin", headers: { "x-sgo": "1" } })
+        .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error((d && d.erro) || "erro"); return d; }); })
+        .then(function (d) {
+          if (e.state.addx && e.state.addx.id === id) e.setAddx({ lista: d.itens || [], listaErr: "" });
+        })
+        .catch(function () {
+          if (e.state.addx && e.state.addx.id === id) e.setAddx({ lista: [], listaErr: "N\xE3o foi poss\xEDvel ler o estoque do t\xE9cnico agora." });
+        });
+    }
+    achaEstoqueTec(addx) {
+      var l = (addx && addx.lista) || [];
+      var k = function (s) {
+        return String(s || "").replace(/\s*\([^)]*\)\s*$/, "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+      };
+      var n = k(addx && addx.nome);
+      if (!n) return null;
+      var hit = null;
+      l.forEach(function (x) {
+        if (!hit && (k(x.nome) === n || (x.codigo && k(x.codigo) === n))) hit = x;
+      });
+      return hit;
     }
     setAddx(e) {
       this.setState({ addx: Object.assign({}, this.state.addx, e) });
@@ -2070,9 +2128,26 @@ export function montar(__EU) {
         this.setAddx({ err: "Selecione de qual estoque o item saiu." });
         return;
       }
+      var achado = e.origem === "tecnico" ? this.achaEstoqueTec(e) : null;
+      if (e.origem === "tecnico") {
+        if (e.lista == null) {
+          this.setAddx({ err: "Aguarde: lendo o estoque do t\xE9cnico…" });
+          return;
+        }
+        // aviso (não bloqueia): sem saldo o item não sai do estoque e a OS fica com "material sem baixa"
+        var falta = !achado ? "n\xE3o est\xE1 no estoque do t\xE9cnico" : achado.livre < r ? "o t\xE9cnico tem s\xF3 " + Math.max(0, achado.livre) + " dispon\xEDvel" : "";
+        var chaveAviso = e.nome.trim() + "|" + r;
+        if (falta && e.avisoOk !== chaveAviso) {
+          this.setAddx({
+            avisoOk: chaveAviso,
+            err: "Aten\xE7\xE3o: " + e.nome.trim() + " " + falta + ". Se confirmar, o item entra na OS mas fica como “material sem baixa” at\xE9 lan\xE7arem a sa\xEDda para a bolsa do t\xE9cnico. Clique em Confirmar de novo para lan\xE7ar assim mesmo.",
+          });
+          return;
+        }
+      }
       var s = {
           qtd: r + "x",
-          nome: e.nome.trim(),
+          nome: achado ? achado.nome : e.nome.trim(),
           st: "extra",
           prev: "",
           origem: e.origem,
@@ -2082,6 +2157,12 @@ export function montar(__EU) {
           e.origem === "tecnico"
             ? "estoque do t\xE9cnico (" + (a.tecnico || "equipe") + ")"
             : "estoque da empresa";
+      // grava de onde saiu: a baixa não depende de achar o produto pelo nome depois
+      if (achado) {
+        s.fonte = achado.fonte;
+        s.pid = achado.pid;
+        s.local_id = achado.local_id;
+      }
       (this.patch(a.id, function (c) {
         return Object.assign({}, c, {
           itens: (Array.isArray(c.itens) ? c.itens : []).concat([s]),
@@ -2684,6 +2765,8 @@ export function montar(__EU) {
           fromComprasLabel: "Voltou de compras \xB7 separar " + v + (v === 1 ? " item" : " itens"),
           prevMax: x,
           hasTec: !!e.tecnico && e.stage >= 4,
+          hasEstPend: !!a.estPendTxt(e.id),
+          estPendChip: "Material sem baixa no estoque do t\xE9cnico",
           hasSite: e.stage === 5 || (e.stage === 6 && !!e.co),
           siteChip: e.confPend
             ? "Confer\xEAncia: aguardando aceite do t\xE9cnico no app"
@@ -3543,6 +3626,11 @@ export function montar(__EU) {
                       : "OS sem material: foi direto para execu\xE7\xE3o. ") +
                     "O tempo de atendimento conta a partir do check-in no local.",
           hasConfPend: !!n.confPend,
+          hasEstPend: !!e.estPendTxt(n.id),
+          estPendTxt:
+            "Material sem baixa no estoque do t\xE9cnico: " +
+            e.estPendTxt(n.id) +
+            ". Lance a sa\xEDda desse material para a bolsa do t\xE9cnico (ou ajuste o item na OS); a baixa entra sozinha na pr\xF3xima grava\xE7\xE3o da OS.",
           simAccept: function () {
             e.techAcceptConf(n.id);
           },
@@ -4019,6 +4107,20 @@ export function montar(__EU) {
           onNome: function (t) {
             e.setAddx({ nome: t.target.value, err: "" });
           },
+          hasTecList: B.origem === "tecnico",
+          tecOpts: (B.origem === "tecnico" && B.lista ? B.lista : []).map(function (x) {
+            return { v: x.nome, label: x.nome + " \xB7 " + Math.max(0, x.livre) + " dispon\xEDvel" + (x.fonte === "bolsa" ? " (bolsa)" : " (equipe)") };
+          }),
+          tecInfo: (function () {
+            if (B.origem !== "tecnico") return "";
+            if (B.listaErr) return B.listaErr;
+            if (B.lista == null) return "Lendo o estoque do t\xE9cnico…";
+            if (!B.lista.length) return "O t\xE9cnico " + (De.tecnico || "") + " n\xE3o tem material no estoque dele (bolsa). O item vai ficar como “material sem baixa”.";
+            if (!String(B.nome || "").trim()) return "Escolha o produto da lista do estoque do t\xE9cnico (" + B.lista.length + " itens) para a baixa sair certa.";
+            var x = e.achaEstoqueTec(B);
+            if (!x) return "Este nome n\xE3o est\xE1 no estoque do t\xE9cnico. Escolha um item da lista ou o item fica como “material sem baixa”.";
+            return "No estoque do t\xE9cnico: " + Math.max(0, x.livre) + " dispon\xEDvel" + (x.fonte === "bolsa" ? " na bolsa" : " na equipe") + (x.livre < (parseInt(B.qtd, 10) || 1) ? " — menos do que a quantidade lan\xE7ada." : ".");
+          })(),
           origens: Be.map(function (t) {
             var i = B.origem === t.v;
             return {
@@ -4028,6 +4130,7 @@ export function montar(__EU) {
               cls: "eq-opt" + (i ? " eq-on" : ""),
               pick: function () {
                 e.setAddx({ origem: t.v, err: "" });
+                if (t.v === "tecnico" && B.lista == null) e.carregarEstoqueTec(B.id);
               },
             };
           }),
