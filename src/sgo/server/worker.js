@@ -3,6 +3,7 @@
 /* eslint-disable */
 // @ts-nocheck
 import { ARQUIVOS } from "./arquivos.js";
+import { AsyncLocalStorage } from "node:async_hooks";
 const SEG = {
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'strict-origin-when-cross-origin',
@@ -2416,7 +2417,11 @@ async function listarTestes(env, u) {
   });
   return { itens, equipe: nomeEq, hoje };
 }
-async function aplicar(env, u, a) {
+// "Usar" item do estoque: conferência de saldo e gravação na OS na mesma vez da fila (dois toques não passam do saldo)
+function aplicar(env, u, a) {
+  return a && a.tipo === "extra" ? estFila(() => aplicarAgora(env, u, a)) : aplicarAgora(env, u, a);
+}
+async function aplicarAgora(env, u, a) {
   if (!a || typeof a !== "object" || !/^[A-Za-z0-9_-]{8,64}$/.test(String(a.id || ""))) return { id: a && a.id, status: "erro", motivo: "A\xE7\xE3o inv\xE1lida." };
   const ja = await env.DB.prepare("SELECT status, motivo FROM tecnico_acoes WHERE id = ?").bind(a.id).first();
   if (ja) return { id: a.id, status: ja.status, motivo: ja.motivo, repetida: true };
@@ -2720,7 +2725,25 @@ async function estSaldoPonto(env, produtoId, local) {
   ).bind(local, produtoId).first();
   return estQ(row && row.s);
 }
-// material de OS em execução, escolhido do estoque do técnico (eq), que ainda não saiu (sai quando a OS é executada)
+// ---------- estoque do técnico: regra única de quando o item "extra" sai do estoque ----------
+// Sai no check-out do app (OS em execução já com check-out) ou quando a OS vai para Executado/Finalizado.
+// Antes disso fica só reservado. Mesma regra para o estoque da equipe (eq) e para a bolsa (team_stock).
+function estExtraSaiu(card) {
+  const s = Number(card && card.stage);
+  return s >= 6 || (s === 5 && !!(card && card.co));
+}
+// Fila única para tudo que mexe no saldo do técnico (uso em OS, baixa, transferência, devolução).
+// Evita baixa em dobro / saldo negativo quando duas gravações chegam ao mesmo tempo (app + painel,
+// reenvio da fila offline, dois toques em "Usar"). Reentrante: quem já está na fila não espera de novo.
+const estFilaCtx = new AsyncLocalStorage();
+let estFilaCauda = Promise.resolve();
+function estFila(fn) {
+  if (estFilaCtx.getStore()) return fn();
+  const vez = estFilaCauda.then(() => estFilaCtx.run(true, fn));
+  estFilaCauda = vez.catch(() => {});
+  return vez;
+}
+// material de OS em execução, escolhido do estoque do técnico (eq), que ainda não saiu (sai no check-out / execução)
 async function estReservado(env, eqId) {
   const { results } = await env.DB.prepare("SELECT dados FROM ordens_servico WHERE stage = 5").all();
   const res = {}, eqs = await estEquipes(env), eq = eqs.find((e) => Number(e.id) === Number(eqId));
@@ -2737,12 +2760,15 @@ async function estReservado(env, eqId) {
   const itens = [];
   for (const r of results) {
     let c; try { c = JSON.parse(r.dados); } catch { continue; }
+    if (estExtraSaiu(c)) continue; // check-out feito: o material já saiu do saldo, não é mais reserva
     const tid = Number(c.tecnicoId);
     const daEquipe = (tid > 0 && membros.includes(tid)) || c.tecnico === eq.nome || tid === Number(eq.principal_id);
-    if (!daEquipe) continue;
     for (const i of c.itens || []) {
       // bolsa tem saldo próprio em team_stock — não reserva o estoque eq:
-      if (i.st === "extra" && i.origem !== "empresa" && i.fonte !== "bolsa") itens.push({ i, os: c.num });
+      if (i.st !== "extra" || i.origem === "empresa" || i.fonte === "bolsa") continue;
+      // item escolhido no app traz a equipe de onde saiu (local_id); itens antigos/do painel seguem a equipe da OS
+      const dono = parseInt(i.local_id, 10);
+      if (dono > 0 ? dono === Number(eq.id) : daEquipe) itens.push({ i, os: c.num });
     }
   }
   if (!itens.length) return res;
@@ -2756,6 +2782,18 @@ async function estReservado(env, eqId) {
     if (res[pid].os.indexOf(os) < 0) res[pid].os.push(os);
   }
   return res;
+}
+// livre no estoque da equipe = saldo − reservado em OS em execução − devoluções aguardando conferência
+async function estDispEq(env, eqId) {
+  const saldo = await estSaldoLocal(env, "eq:" + eqId), res = await estReservado(env, eqId);
+  const { results: abertas } = await env.DB.prepare("SELECT itens FROM estoque_docs WHERE equipe_id = ? AND tipo = 'devolucao' AND status = 'aguardando'").bind(eqId).all();
+  const emDev = {};
+  for (const a of abertas || []) { let l = []; try { l = JSON.parse(a.itens); } catch {} for (const i of l) emDev[i.produto_id] = estQ((emDev[i.produto_id] || 0) + Number(i.qtd || 0)); }
+  const disp = {};
+  for (const k of new Set([...Object.keys(saldo), ...Object.keys(res), ...Object.keys(emDev)])) {
+    disp[k] = estQ((Number(saldo[k]) || 0) - (res[k] ? res[k].qtd : 0) - (emDev[k] || 0));
+  }
+  return disp;
 }
 // descrição do item da OS → produto do cadastro (pelo código, pelo id ou pela descrição; aceita "(observação)" no fim)
 function estBaseNome(n) { return String(n || "").replace(/\s*\([^()]*\)\s*$/, "").trim(); }
@@ -2793,70 +2831,92 @@ function estPid(mapa, i) { const p = estProd(mapa, i); return p ? p.id : null; }
 async function estLocalEquipeDaOS(env, card) {
   let r = null;
   if (card.tecnicoId) r = await env.DB.prepare("SELECT id FROM equipes_tecnicas WHERE principal_id = ? ORDER BY ativo DESC, id LIMIT 1").bind(card.tecnicoId).first();
-  if (!r && card.tecnico) r = await env.DB.prepare("SELECT id FROM equipes_tecnicas WHERE nome = ?").bind(card.tecnico).first();
+  if (!r && card.tecnico) r = await env.DB.prepare("SELECT id FROM equipes_tecnicas WHERE nome = ? ORDER BY ativo DESC, id LIMIT 1").bind(card.tecnico).first();
+  // técnico que é membro (não principal) da equipe
+  if (!r && card.tecnicoId) { const e = await eqDoTecnico(env, { id: card.tecnicoId }); if (e) r = e; }
   return r ? "eq:" + r.id : null;
 }
-/** Baixa itens extra da bolsa (team_stock) quando a OS chega em executado/finalizado. */
+// team_stock_moves.os_id é inteiro (FK para assist_os do sistema base); o id da OS do SGO é texto ("os-xxxxxx").
+// Gravar o id do SGO em os_id dava erro de tipo, o erro era engolido e a bolsa NUNCA era baixada.
+// A OS do SGO fica numa coluna própria.
+async function garantirBaixaBolsa(env) {
+  if (garantirBaixaBolsa.ok) return;
+  await env.DB.prepare("ALTER TABLE public.team_stock_moves ADD COLUMN IF NOT EXISTS sgo_os_id text").run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS team_stock_moves_sgo_os_idx ON public.team_stock_moves (sgo_os_id, team_id, product_id)").run();
+  garantirBaixaBolsa.ok = true;
+}
+/** Baixa da bolsa (team_stock) dos itens extra da OS: no check-out do app ou em Executado/Finalizado.
+ *  Idempotente: compara o que a OS pede com o que já foi lançado para ela e lança só a diferença
+ *  (estorna se a OS voltar para antes do check-out). Nunca deixa o saldo negativo. */
 async function baixaBolsaDaOS(env, card, por) {
-  if (!card || !card.id || Number(card.stage) < 6) return 0;
-  const extras = (Array.isArray(card.itens) ? card.itens : []).filter(
-    (i) => i && i.st === "extra" && i.origem !== "empresa" && i.fonte === "bolsa"
-  );
-  if (!extras.length) return 0;
+  if (!card || !card.id) return 0;
+  await garantirBaixaBolsa(env);
+  const osId = String(card.id);
+  const alvo = {};
+  if (estExtraSaiu(card)) {
+    for (const i of Array.isArray(card.itens) ? card.itens : []) {
+      if (!i || i.st !== "extra" || i.origem === "empresa" || i.fonte !== "bolsa") continue;
+      const teamId = parseInt(i.local_id, 10), pid = parseInt(i.pid, 10), q = parseInt(i.qtd, 10) || 1;
+      if (!(teamId > 0) || !(pid > 0) || !(q > 0)) continue;
+      const k = teamId + ":" + pid;
+      alvo[k] = alvo[k] || { teamId, pid, q: 0, nome: String(i.nome || "Produto").slice(0, 160) };
+      alvo[k].q += q; // o mesmo produto pode entrar mais de uma vez na OS: soma tudo
+    }
+  }
+  const { results: feitos } = await env.DB.prepare(
+    "SELECT team_id, product_id, SUM(CASE WHEN tipo = 'uso_os' THEN quantidade ELSE -quantidade END) AS q FROM public.team_stock_moves WHERE sgo_os_id = ? AND tipo IN ('uso_os','estorno_os') GROUP BY team_id, product_id"
+  ).bind(osId).all();
+  const ja = {};
+  for (const r of feitos || []) ja[Number(r.team_id) + ":" + Number(r.product_id)] = { teamId: Number(r.team_id), pid: Number(r.product_id), q: Number(r.q) || 0 };
   const quem = String(por || card.tecnico || "sistema").slice(0, 80);
   let n = 0;
-  for (const i of extras) {
-    const teamId = parseInt(i.local_id, 10);
-    const pid = parseInt(i.pid, 10);
-    const q = parseInt(i.qtd, 10) || 1;
-    if (!(teamId > 0) || !(pid > 0) || !(q > 0)) continue;
-    const ja = await env.DB.prepare(
-      "SELECT 1 AS x FROM public.team_stock_moves WHERE os_id = ? AND product_id = ? AND team_id = ? AND tipo = 'uso_os' LIMIT 1"
-    ).bind(card.id, pid, teamId).first();
-    if (ja) continue;
-    const nome = String(i.nome || "Produto").slice(0, 160);
-    await env.DB.prepare(
-      `INSERT INTO public.team_stock (team_id, product_id, nome, quantidade, updated_at)
-       VALUES (?, ?, ?, 0, now())
-       ON CONFLICT (team_id, product_id) DO UPDATE SET nome = EXCLUDED.nome`
-    ).bind(teamId, pid, nome).run();
-    const antes = await env.DB.prepare(
-      "SELECT quantidade FROM public.team_stock WHERE team_id = ? AND product_id = ?"
-    ).bind(teamId, pid).first();
-    const atual = Number(antes && antes.quantidade) || 0;
-    const debit = Math.min(q, Math.max(0, atual));
-    if (debit > 0) {
+  for (const k of new Set([...Object.keys(alvo), ...Object.keys(ja)])) {
+    const want = alvo[k] ? alvo[k].q : 0, done = ja[k] ? ja[k].q : 0;
+    const d = estQ(want - done);
+    if (Math.abs(d) < 1e-3) continue;
+    const teamId = (alvo[k] || ja[k]).teamId, pid = (alvo[k] || ja[k]).pid;
+    const nome = alvo[k] ? alvo[k].nome : "Produto";
+    if (d > 0) {
+      // baixa só o que existe: UPDATE condicional não deixa passar de zero, nem com duas gravações juntas
+      const row = await env.DB.prepare("SELECT quantidade FROM public.team_stock WHERE team_id = ? AND product_id = ?").bind(teamId, pid).first();
+      const atual = Number(row && row.quantidade) || 0;
+      const debit = estQ(Math.min(d, Math.max(0, atual)));
+      if (!(debit > 0)) continue;
+      const up = await env.DB.prepare(
+        "UPDATE public.team_stock SET quantidade = quantidade - ?, updated_at = now() WHERE team_id = ? AND product_id = ? AND quantidade >= ? RETURNING quantidade"
+      ).bind(debit, teamId, pid, debit).first();
+      if (!up) continue;
       await env.DB.prepare(
-        `UPDATE public.team_stock
-            SET quantidade = quantidade - ?, updated_at = now()
-          WHERE team_id = ? AND product_id = ?`
-      ).bind(debit, teamId, pid).run();
-      await env.DB.prepare(
-        `INSERT INTO public.team_stock_moves (team_id, product_id, tipo, quantidade, saldo_apos, tecnico_nome, os_id, motivo, user_name)
+        `INSERT INTO public.team_stock_moves (team_id, product_id, tipo, quantidade, saldo_apos, tecnico_nome, sgo_os_id, motivo, user_name)
          VALUES (?, ?, 'uso_os', ?, ?, ?, ?, ?, ?)`
-      ).bind(
-        teamId,
-        pid,
-        debit,
-        Math.max(0, atual - debit),
-        quem,
-        card.id,
-        "Uso na OS " + (card.num || "") + " · " + nome,
-        quem
-      ).run();
+      ).bind(teamId, pid, debit, Math.max(0, Number(up.quantidade) || 0), quem, osId, ("Uso na OS " + (card.num || "") + " · " + nome).slice(0, 300), quem).run();
+    } else {
+      const volta = estQ(-d);
+      const up = await env.DB.prepare(
+        "UPDATE public.team_stock SET quantidade = quantidade + ?, updated_at = now() WHERE team_id = ? AND product_id = ? RETURNING quantidade"
+      ).bind(volta, teamId, pid).first();
+      if (!up) continue;
+      await env.DB.prepare(
+        `INSERT INTO public.team_stock_moves (team_id, product_id, tipo, quantidade, saldo_apos, tecnico_nome, sgo_os_id, motivo, user_name)
+         VALUES (?, ?, 'estorno_os', ?, ?, ?, ?, ?, ?)`
+      ).bind(teamId, pid, volta, Math.max(0, Number(up.quantidade) || 0), quem, osId, ("Estorno da OS " + (card.num || "") + " (voltou para antes do check-out)").slice(0, 300), quem).run();
     }
     n++;
   }
   return n;
 }
-async function estReconciliarOS(env, card, por) {
+// Toda reconciliação de estoque da OS passa pela fila: a OS pode ser gravada pelo app e pelo painel ao mesmo tempo.
+function estReconciliarOS(env, card, por) {
+  return estFila(() => estReconciliarOSAgora(env, card, por));
+}
+async function estReconciliarOSAgora(env, card, por) {
   if (!card || !card.id) return { lancados: 0 };
   if (por && !/\s/.test(por)) { try { const us = await env.DB.prepare("SELECT nome FROM usuarios WHERE login = ?").bind(por).first(); if (us && us.nome) por = us.nome; } catch (e) {} }
   const itens = Array.isArray(card.itens) ? card.itens : [];
   const alvo = {};
   const soma = (pid, local, q) => { const k = pid + "|" + local; alvo[k] = estQ((alvo[k] || 0) + q); };
   const mover = (pid, de, para, q) => { if (!(q > 0) || de === para) return; soma(pid, de, -q); soma(pid, para, q); };
-  const usa = itens.filter((i) => i.st === "campo" || i.st === "aplicado" || (i.st === "extra" && card.stage >= 6));
+  const usa = itens.filter((i) => i.st === "campo" || i.st === "aplicado" || (i.st === "extra" && estExtraSaiu(card)));
   if (usa.length) {
     const eq = await estLocalEquipeDaOS(env, card);
     const mapa = await estMapaProdutos(env, usa);
@@ -2871,12 +2931,15 @@ async function estReconciliarOS(env, card, por) {
         else mover(pid, "empresa", "cliente", usado);
       } else if (i.st === "extra") {
         if (i.fonte === "bolsa") continue; // baixa em team_stock (baixaBolsaDaOS)
-        if (i.origem !== "empresa" && eq) mover(pid, eq, "cliente", q);
-        else mover(pid, "empresa", "cliente", q);
+        if (i.origem === "empresa") { mover(pid, "empresa", "cliente", q); continue; }
+        // sai do estoque da equipe de onde o técnico escolheu o item (local_id); itens antigos/do painel: equipe da OS.
+        // Sem equipe identificada não baixa da empresa por engano (antes caía no estoque da empresa).
+        const dono = parseInt(i.local_id, 10) > 0 ? "eq:" + parseInt(i.local_id, 10) : eq;
+        if (dono) mover(pid, dono, "cliente", q);
       }
     }
   }
-  try { await baixaBolsaDaOS(env, card, por); } catch (e) { /* não bloqueia a reconciliação eq */ }
+  try { await baixaBolsaDaOS(env, card, por); } catch (e) { console.error("[estoque] baixa da bolsa falhou na OS " + (card.num || card.id) + ":", e && e.message ? e.message : e); }
   const { results } = await env.DB.prepare("SELECT produto_id, de, para, qtd FROM estoque_mov WHERE os_id = ?").bind(card.id).all();
   const atual = {};
   for (const r of results) {
@@ -3090,6 +3153,10 @@ async function estoqueRotas(request, env, url, u) {
     if (r.tipo !== "devolucao" || r.status !== "aguardando") return json({ erro: "Só devoluções aguardando podem ser conferidas." }, 409);
     const rec = {}; for (const i of Array.isArray(b.itens) ? b.itens : []) rec[parseInt(i.produto_id, 10)] = estQ(i.recebido);
     const itens = doc.itens.map((i) => Object.assign({}, i, { recebido: Math.max(0, Math.min(i.qtd, rec[i.produto_id] != null ? rec[i.produto_id] : i.qtd)) }));
+    // a equipe não pode devolver mais do que tem: senão o estoque dela fica negativo
+    const saldoEq = await estSaldoLocal(env, "eq:" + r.equipe_id);
+    const semSaldo = itens.filter((i) => i.recebido > (Number(saldoEq[i.produto_id]) || 0) + 1e-6);
+    if (semSaldo.length) return json({ erro: "A equipe não tem saldo para esta devolução: " + semSaldo.map((i) => i.descricao + " (tem " + Math.max(0, Number(saldoEq[i.produto_id]) || 0) + ", devolução " + i.recebido + ")").join(", ") + ". Confira se o material já foi baixado em alguma OS." }, 409);
     const falta = itens.filter((i) => i.recebido < i.qtd).map((i) => estQ(i.qtd - i.recebido) + " " + i.descricao);
     const div = falta.length ? "Não chegou: " + falta.join(", ") + (estTxt(b.obs, 200) ? " · " + estTxt(b.obs, 200) : "") : estTxt(b.obs, 200) || null;
     const up = await env.DB.prepare("UPDATE estoque_docs SET status = 'conferida', itens = ?, divergencia = ?, fechado_em = ?, fechado_por = ? WHERE id = ? AND status = 'aguardando'").bind(JSON.stringify(itens), div, agora, quem, r.id).run();
@@ -3185,6 +3252,7 @@ async function estReservadoBolsa(env, teamIds) {
   const { results } = await env.DB.prepare("SELECT dados FROM ordens_servico WHERE stage = 5").all();
   for (const r of results || []) {
     let c; try { c = JSON.parse(r.dados); } catch { continue; }
+    if (estExtraSaiu(c)) continue; // check-out feito: já foi baixado da bolsa
     for (const i of c.itens || []) {
       if (i.st !== "extra" || i.origem === "empresa" || i.fonte !== "bolsa") continue;
       const teamId = parseInt(i.local_id, 10);
@@ -3414,8 +3482,10 @@ async function estoqueTecnico(request, env, url, u) {
         "SELECT e.id, e.nome, u.nome AS principal FROM equipes_tecnicas e LEFT JOIN usuarios u ON u.id = e.principal_id WHERE e.id = ? AND e.ativo = 1"
       ).bind(para).first();
       if (!dest) return json({ erro: "Técnico de destino não encontrado." }, 404);
-      const saldo = await estSaldoLocal(env, "eq:" + de);
-      if (estQ(saldo[pid]) + 1e-6 < qtd) return json({ erro: "Saldo insuficiente no seu estoque." }, 400);
+      // reservado em OS e devolução aguardando não podem ser transferidos (senão a OS fica sem baixa e o saldo negativo)
+      const livre = await estDispEq(env, de);
+      const disp = Number(livre[pid]) || 0;
+      if (disp + 1e-6 < qtd) return json({ erro: disp > 0 ? "Você tem " + disp + " livre para transferir (o resto está reservado em OS ou em devolução)." : "Saldo insuficiente no seu estoque." }, 400);
       const prod = await env.DB.prepare("SELECT codigo, descricao, unidade FROM produtos WHERE id = ?").bind(pid).first();
       if (!prod) return json({ erro: "Produto não encontrado." }, 404);
       descricao = prod.descricao;
@@ -3646,11 +3716,9 @@ async function estoqueTecnico(request, env, url, u) {
     let b = {}; try { b = await request.json(); } catch {}
     const itens = await estItensValidos(env, b.itens);
     if (!itens.length) return json({ erro: "Informe o que você está devolvendo." }, 400);
-    const saldo = await estSaldoLocal(env, local), res = await estReservado(env, eq.id);
-    const { results: abertas } = await env.DB.prepare("SELECT itens FROM estoque_docs WHERE equipe_id = ? AND tipo = 'devolucao' AND status = 'aguardando'").bind(eq.id).all();
-    const emDev = {}; for (const a of abertas) for (const i of JSON.parse(a.itens)) emDev[i.produto_id] = (emDev[i.produto_id] || 0) + i.qtd;
+    const livre = await estDispEq(env, eq.id);
     for (const i of itens) {
-      const disp = estQ((saldo[i.produto_id] || 0) - (res[i.produto_id] ? res[i.produto_id].qtd : 0) - (emDev[i.produto_id] || 0));
+      const disp = estQ(Number(livre[i.produto_id]) || 0);
       if (i.qtd > disp + 1e-3) return json({ erro: "Você tem " + Math.max(0, disp) + " " + (i.unidade || "un").toLowerCase() + " de " + i.descricao + " para devolver." }, 400);
     }
     const d = await estCriarDoc(env, "devolucao", eq.id, itens, estTxt(b.obs, 300), quem);
@@ -3702,11 +3770,8 @@ async function conferirUsoEstoque(env, u, a) {
   }
   const eq = await eqDoTecnico(env, u);
   if (!eq) return "Você não pertence a nenhuma equipe técnica ativa.";
-  const saldo = await estSaldoLocal(env, "eq:" + eq.id);
-  const res = await estReservado(env, eq.id);
-  const saldoPid = Number(saldo[pid] != null ? saldo[pid] : saldo[String(pid)]) || 0;
-  const resPid = res[pid] || res[String(pid)];
-  const disp = estQ(saldoPid - (resPid ? resPid.qtd : 0));
+  const livre = await estDispEq(env, eq.id);
+  const disp = Number(livre[pid]) || 0;
   if (n > disp + 1e-3) return "Você tem " + Math.max(0, disp) + " disponível desse equipamento.";
   const p = await env.DB.prepare("SELECT descricao FROM produtos WHERE id = ?").bind(pid).first();
   if (!p) return "Equipamento não encontrado no estoque.";
@@ -7634,7 +7699,8 @@ var worker_default = {
     }
     if (caminho === "/api/tecnico/estoque" || caminho.startsWith("/api/tecnico/estoque/")) {
       try {
-        return await estoqueTecnico(request, env, url, u);
+        // gravações de estoque em fila (leituras seguem livres)
+        return await (request.method === "GET" ? estoqueTecnico(request, env, url, u) : estFila(() => estoqueTecnico(request, env, url, u)));
       } catch (e) {
         return json({ erro: "Falha no estoque. Tente de novo." }, 500);
       }
@@ -7672,7 +7738,7 @@ var worker_default = {
     }
     if (caminho.startsWith("/api/estoque/")) {
       try {
-        return await estoqueRotas(request, env, url, u);
+        return await (request.method === "GET" ? estoqueRotas(request, env, url, u) : estFila(() => estoqueRotas(request, env, url, u)));
       } catch (e) {
         return json({ erro: "Falha no estoque. Tente de novo." }, 500);
       }
