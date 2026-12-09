@@ -2909,8 +2909,47 @@ async function baixaBolsaDaOS(env, card, por) {
 function estReconciliarOS(env, card, por) {
   return estFila(() => estReconciliarOSAgora(env, card, por));
 }
+// Item "extra" do técnico sem origem de estoque (lançado pelo painel/Estoque na conferência, ou por versão antiga do app):
+// se o produto está na bolsa Assist do técnico (team_stock), a baixa é na bolsa. Sem isso o item ia para o estoque
+// da equipe do SGO (vazio) e nada era baixado.
+function estNomeChave(s) {
+  return String(s || "").replace(/\s*\([^)]*\)\s*$/, "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+async function estResolverBolsa(env, card) {
+  const itens = Array.isArray(card && card.itens) ? card.itens : [];
+  let sem = itens.filter((i) => i && i.st === "extra" && i.origem !== "empresa" && !i.fonte && !(parseInt(i.pid, 10) > 0) && !(parseInt(i.local_id, 10) > 0));
+  if (!sem.length) return card;
+  // o que já saiu do estoque de uma equipe do SGO nesta OS continua de lá (não troca a origem de baixa já feita)
+  const { results: jaEq } = await env.DB.prepare(
+    "SELECT DISTINCT p.descricao FROM estoque_mov m JOIN produtos p ON p.id = m.produto_id WHERE m.os_id = ? AND m.de LIKE 'eq:%' AND m.para = 'cliente'"
+  ).bind(String(card.id)).all();
+  const noEq = new Set((jaEq || []).map((r) => estNomeChave(r.descricao)));
+  sem = sem.filter((i) => !noEq.has(estNomeChave(i.nome)));
+  if (!sem.length) return card;
+  let u = null;
+  if (Number(card.tecnicoId) > 0) u = await env.DB.prepare("SELECT id, nome, login, equipe FROM usuarios WHERE id = ?").bind(Number(card.tecnicoId)).first();
+  if (!u && card.tecnico) u = { nome: card.tecnico, equipe: card.tecnico };
+  if (!u) return card;
+  const ids = (await timesAssistDoTecnico(env, u)).map((t) => Number(t.id)).filter((id) => id > 0);
+  if (!ids.length) return card;
+  const { results } = await env.DB.prepare(
+    "SELECT team_id, product_id, nome FROM public.team_stock WHERE team_id IN (" + ids.map(() => "?").join(",") + ") ORDER BY quantidade DESC, team_id"
+  ).bind(...ids).all();
+  const porNome = {};
+  for (const r of results || []) { const k = estNomeChave(r.nome); if (k && !porNome[k]) porNome[k] = r; }
+  let mudou = false;
+  const novos = itens.map((i) => {
+    if (!sem.includes(i)) return i;
+    const hit = porNome[estNomeChave(i.nome)];
+    if (!hit) return i;
+    mudou = true;
+    return Object.assign({}, i, { fonte: "bolsa", local_id: Number(hit.team_id), pid: Number(hit.product_id) });
+  });
+  return mudou ? Object.assign({}, card, { itens: novos }) : card;
+}
 async function estReconciliarOSAgora(env, card, por) {
   if (!card || !card.id) return { lancados: 0 };
+  try { card = await estResolverBolsa(env, card); } catch (e) { console.error("[estoque] bolsa do técnico não identificada na OS " + (card.num || card.id) + ":", e && e.message ? e.message : e); }
   if (por && !/\s/.test(por)) { try { const us = await env.DB.prepare("SELECT nome FROM usuarios WHERE login = ?").bind(por).first(); if (us && us.nome) por = us.nome; } catch (e) {} }
   const itens = Array.isArray(card.itens) ? card.itens : [];
   const alvo = {};
