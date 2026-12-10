@@ -8,7 +8,7 @@ import { ligarFinanceiroOs, ligarOmieEnvio } from "@/sgo/telas/os/complementos";
  * Cartões "A enviar para a Omie" / "Enviadas" / "Todas" filtram a lista; as enviadas mostram os números gerados na Omie.
  * Clicar na OS abre todos os detalhes; o envio em si é feito no painel da OS do quadro. */
 
-type Omie = { status: "enviado" | "plano" | "pendente"; quando?: string; por?: string; modo?: string; pedido?: string; os?: string };
+type Omie = { status: "enviado" | "plano" | "pendente" | "desconsiderada"; quando?: string; por?: string; modo?: string; pedido?: string; os?: string; motivo?: string };
 type Item = {
   id: string;
   num: string;
@@ -103,6 +103,13 @@ function SitChip({ s }: { s: Sit | undefined }) {
 const quandoTxt = (ms: number) => (ms ? new Date(ms).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "");
 
 type Filtro = "enviar" | "enviadas" | "bonif" | "todas";
+/* Período da tela: por padrão só o mês atual. A data da OS é a da finalização (finDate) ou, sem ela, a do fechamento com o cliente. */
+type ModoPeriodo = "mes" | "dia" | "intervalo" | "tudo";
+const p2 = (n: number) => (n < 10 ? "0" : "") + n;
+const isoDe = (dt: Date) => dt.getFullYear() + "-" + p2(dt.getMonth() + 1) + "-" + p2(dt.getDate());
+const dataItem = (i: { finDate: string; fechEm: number | null }) => (i.finDate ? i.finDate.slice(0, 10) : i.fechEm ? isoDe(new Date(i.fechEm)) : "");
+const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const mesTxt = (m: string) => (m ? MESES[Number(m.slice(5, 7)) - 1] + " de " + m.slice(0, 4) : "");
 type Aberta = { os: Detalhe; fat: Fat; extra: Extra; card: Record<string, unknown> };
 
 type OpcoesEnvio = {
@@ -158,6 +165,12 @@ export function OsFinalizadas() {
   const [aviso, setAviso] = useState("");
   const [q, setQ] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("enviar");
+  const hojeIso = isoDe(new Date());
+  const [modo, setModo] = useState<ModoPeriodo>("mes");
+  const [mes, setMes] = useState(hojeIso.slice(0, 7));
+  const [dia, setDia] = useState(hojeIso);
+  const [de, setDe] = useState(hojeIso.slice(0, 8) + "01");
+  const [ate, setAte] = useState(hojeIso);
   const [ocupado, setOcupado] = useState("");
   const [abertaId, setAbertaId] = useState<string | null>(null);
   const [aberta, setAberta] = useState<Aberta | null>(null);
@@ -300,11 +313,35 @@ export function OsFinalizadas() {
     }
   }
 
+  const noPeriodo = useMemo(() => {
+    const l = itens || [];
+    if (modo === "tudo") return l;
+    return l.filter((i) => {
+      const dt = dataItem(i);
+      if (!dt) return false;
+      if (modo === "mes") return !mes || dt.slice(0, 7) === mes;
+      if (modo === "dia") return !dia || dt === dia;
+      return (!de || dt >= de) && (!ate || dt <= ate);
+    });
+  }, [itens, modo, mes, dia, de, ate]);
+  const periodoTxt =
+    modo === "tudo"
+      ? "todo o período"
+      : modo === "mes"
+        ? mesTxt(mes) || "todos os meses"
+        : modo === "dia"
+          ? dia ? dIso(dia) : "qualquer dia"
+          : (de ? dIso(de) : "o início") + " até " + (ate ? dIso(ate) : "hoje");
+  function mudarMes(delta: number) {
+    const base = mes || hojeIso.slice(0, 7);
+    const dt = new Date(Number(base.slice(0, 4)), Number(base.slice(5, 7)) - 1 + delta, 1);
+    setMes(dt.getFullYear() + "-" + p2(dt.getMonth() + 1));
+  }
   const lista = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return (itens || []).filter((i) => {
+    return noPeriodo.filter((i) => {
       const env = i.omie.status === "enviado";
-      if (filtro === "enviar" && (env || i.bonif)) return false;
+      if (filtro === "enviar" && (env || i.bonif || i.omie.status === "desconsiderada")) return false;
       if (filtro === "enviadas" && !env) return false;
       if (filtro === "bonif" && !i.bonif) return false;
       return (
@@ -314,15 +351,15 @@ export function OsFinalizadas() {
           .includes(t)
       );
     });
-  }, [itens, filtro, q]);
+  }, [noPeriodo, filtro, q]);
   const kpi = useMemo(() => {
-    const l = itens || [];
+    const l = noPeriodo;
     const soma = (x: Item[]) => x.reduce((s, i) => s + (i.valor || 0), 0);
-    const a = l.filter((i) => i.omie.status !== "enviado" && !i.bonif);
+    const a = l.filter((i) => i.omie.status !== "enviado" && i.omie.status !== "desconsiderada" && !i.bonif);
     const e = l.filter((i) => i.omie.status === "enviado");
     const b = l.filter((i) => i.bonif);
     return { aEnviar: a.length, aEnviarValor: soma(a), enviadas: e.length, enviadasValor: soma(e), bonif: b.length, bonifValor: soma(b), todas: l.length, todasValor: soma(l) };
-  }, [itens]);
+  }, [noPeriodo]);
   function cartaoFiltro(v: Filtro, titulo: string, n: number, valor: number, escuro?: boolean) {
     return (
       <button
@@ -363,6 +400,54 @@ export function OsFinalizadas() {
         </div>
       ) : null}
 
+      <div className="ofz-periodo" role="group" aria-label="Período">
+        <span className="flabel">Período</span>
+        <select className="field" value={modo} aria-label="Tipo de período" onChange={(e) => setModo(e.target.value as ModoPeriodo)}>
+          <option value="mes">Mês</option>
+          <option value="dia">Dia</option>
+          <option value="intervalo">De / até</option>
+          <option value="tudo">Todo o período</option>
+        </select>
+        {modo === "mes" ? (
+          <>
+            <button type="button" className="btn-ghost" aria-label="Mês anterior" onClick={() => mudarMes(-1)}>
+              ‹
+            </button>
+            <input className="field" type="month" value={mes} aria-label="Mês" onChange={(e) => setMes(e.target.value)} />
+            <button type="button" className="btn-ghost" aria-label="Próximo mês" onClick={() => mudarMes(1)}>
+              ›
+            </button>
+          </>
+        ) : null}
+        {modo === "dia" ? <input className="field" type="date" value={dia} aria-label="Dia" onChange={(e) => setDia(e.target.value)} /> : null}
+        {modo === "intervalo" ? (
+          <>
+            <label className="ofz-per-l">
+              de <input className="field" type="date" value={de} max={ate || undefined} onChange={(e) => setDe(e.target.value)} />
+            </label>
+            <label className="ofz-per-l">
+              até <input className="field" type="date" value={ate} min={de || undefined} onChange={(e) => setAte(e.target.value)} />
+            </label>
+          </>
+        ) : null}
+        {modo !== "mes" || mes !== hojeIso.slice(0, 7) ? (
+          <button
+            type="button"
+            className="lnk-btn"
+            onClick={() => {
+              setModo("mes");
+              setMes(hojeIso.slice(0, 7));
+            }}
+          >
+            Voltar para o mês atual
+          </button>
+        ) : null}
+        <span className="ofz-sp" />
+        <span className="os-mute">
+          Mostrando OS finalizadas em {periodoTxt}: {noPeriodo.length} de {(itens || []).length}
+        </span>
+      </div>
+
       <div className="ofz-kpis">
         {cartaoFiltro("enviar", "A enviar para a Omie", kpi.aEnviar, kpi.aEnviarValor, true)}
         {cartaoFiltro("enviadas", "Enviadas", kpi.enviadas, kpi.enviadasValor)}
@@ -393,7 +478,7 @@ export function OsFinalizadas() {
         {!itens ? <p className="os-mute">Carregando…</p> : null}
         {itens && !lista.length ? (
           <p className="os-mute">
-            {filtro === "enviar" ? "Nenhuma OS esperando envio para a Omie." : filtro === "enviadas" ? "Nenhuma OS enviada ainda." : filtro === "bonif" ? "Nenhuma OS bonificada." : "Nenhuma OS finalizada."}
+            {filtro === "enviar" ? "Nenhuma OS esperando envio para a Omie" : filtro === "enviadas" ? "Nenhuma OS enviada" : filtro === "bonif" ? "Nenhuma OS bonificada" : "Nenhuma OS finalizada"} em {periodoTxt}.
           </p>
         ) : null}
         {lista.length ? (
@@ -438,6 +523,11 @@ export function OsFinalizadas() {
                         <>
                           <span className="ofz-st ofz-bonif">Bonificada · sem cobrança</span>
                           <div className="os-mute">aprovada por {i.bonif.por.join(" e ")}</div>
+                        </>
+                      ) : i.omie.status === "desconsiderada" ? (
+                        <>
+                          <span className="ofz-st ofz-cob">Desconsiderada</span>
+                          <div className="os-mute">antes do procedimento de envio</div>
                         </>
                       ) : i.omie.status === "enviado" ? (
                         <>
@@ -525,8 +615,17 @@ export function OsFinalizadas() {
                           ? "Enviada" + (x.omie.quando ? " em " + x.omie.quando : "") + (x.omie.por ? " por " + x.omie.por : "")
                           : x.omie.status === "plano"
                             ? "Plano salvo, ainda não enviada"
-                            : "Ainda não enviada"}
+                            : x.omie.status === "desconsiderada"
+                              ? "Desconsiderada (fora da fila de envio)"
+                              : "Ainda não enviada"}
                       </b>
+                      {x.omie.status === "desconsiderada" && x.omie.motivo ? (
+                        <span className="os-mute">
+                          {x.omie.motivo}
+                          {x.omie.por ? " · " + x.omie.por : ""}
+                          {x.omie.quando ? " em " + x.omie.quando : ""}
+                        </span>
+                      ) : null}
                     </div>
                     {x.omie.status === "enviado" ? <NumerosOmie omie={x.omie} /> : null}
                     {x.omie.status === "enviado" ? (

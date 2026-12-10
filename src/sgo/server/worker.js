@@ -1156,6 +1156,11 @@ async function osIncluirFotos(request, env, u) {
   }
   return json({ erro: "A OS mudou agora há pouco. Tente de novo." }, 409);
 }
+/* OS finalizadas antes de existir o procedimento de envio à Omie: saem da fila "A enviar" sem apagar nada (d.omieDesc). */
+function osOmieDesc(d) {
+  const x = d && d.omieDesc;
+  return x && typeof x === "object" ? { status: "desconsiderada", quando: txt(x.quandoTxt, 40), por: txt(x.por, 80), motivo: txt(x.motivo, 300) } : null;
+}
 async function osFinalizadasRota(request, env, url, usuario) {
   const u = usuario && typeof usuario === "object" ? usuario : null;
   const pode = !u || ehAdmin(u) || podeVer(u, "at-os") || podeVer(u, "at-fin");
@@ -1219,7 +1224,7 @@ async function osFinalizadasRota(request, env, url, usuario) {
         resumoFech: txt(f.resumo, 600), fechEm: d.fechCli && d.fechCli.quando ? Number(d.fechCli.quando) : null, fechPor: d.fechCli && d.fechCli.por ? txt(d.fechCli.por, 80) : "",
         fechMeio: d.fechCli && d.fechCli.meio ? txt(d.fechCli.meio, 60) : "", fechContato: d.fechCli && d.fechCli.contato ? txt(d.fechCli.contato, 80) : "",
         empresa: (d.comodato && d.comodato.ativo) || String(d.omieEmpresa || "").toLowerCase() === "angela" ? "Angela" : "Belfer",
-        omie: fat && fat.status === "enviado" ? { status: "enviado", quando: fat.quandoTxt || "", por: fat.por || "", pedido: txt(om.pedidoNumero, 20), os: txt(om.osNumero, 20) } : { status: fat ? "plano" : "pendente" }
+        omie: fat && fat.status === "enviado" ? { status: "enviado", quando: fat.quandoTxt || "", por: fat.por || "", pedido: txt(om.pedidoNumero, 20), os: txt(om.osNumero, 20) } : osOmieDesc(d) || { status: fat ? "plano" : "pendente" }
       }
     });
   }
@@ -1243,7 +1248,7 @@ async function osFinalizadasRota(request, env, url, usuario) {
       empresa: (d.comodato && d.comodato.ativo) || String(d.omieEmpresa || "").toLowerCase() === "angela" ? "Angela" : "Belfer",
       omie: fat && fat.status === "enviado"
         ? { status: "enviado", quando: fat.quandoTxt || "", por: fat.por || "", modo: fat.modo || "", pedido: txt(om.pedidoNumero, 20), os: txt(om.osNumero, 20) }
-        : { status: fat ? "plano" : "pendente" }
+        : osOmieDesc(d) || { status: fat ? "plano" : "pendente" }
     });
   }
   itens.sort((a, b) => ((b.fechEm || 0) - (a.fechEm || 0)) || String(b.finDate).localeCompare(String(a.finDate)) || String(b.num).localeCompare(String(a.num)));

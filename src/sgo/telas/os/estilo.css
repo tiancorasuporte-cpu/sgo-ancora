@@ -339,6 +339,9 @@
 .tela-os .ofz-kpi-dark span,.tela-os .ofz-kpi-dark small{color:#D6D6CF}
 .tela-os .ofz-kpi-dark b{color:#FFD200}
 .tela-os .ofz-barra{display:flex;gap:10px;align-items:center}
+.tela-os .ofz-periodo{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.tela-os .ofz-periodo .field{width:auto}
+.tela-os .ofz-per-l{display:flex;gap:6px;align-items:center;font:500 13px Inter,sans-serif}
 .tela-os .ofz-barra .field{max-width:460px}
 .tela-os .ofz-tab-w{overflow-x:auto}
 .tela-os .ofz-tab{width:100%;border-collapse:collapse;font:400 13.5px Inter,sans-serif}
