@@ -6638,7 +6638,7 @@ function crmPodeVer(d, u) {
 // ===== Leads (Comercial · pré-venda) =====
 // Lead = contato que chegou (Instagram, Facebook, WhatsApp, bot do site, formulário, indicação, telefone).
 // Etapas: novo → contato → qualificado → convertido (oportunidade ou visita técnica) | descartado.
-// Visibilidade igual às oportunidades: sem vendedor = todos; com vendedor = só ele; admin e Comissões veem tudo.
+// Visibilidade igual às oportunidades: sem vendedor = todos; com vendedor = ele, o vendedor auxiliar e o apoio técnico; admin e Comissões veem tudo.
 var LEAD_PERM = "com-leads";
 var LEAD_ETAPAS = ["novo", "contato", "qualificado", "convertido", "descartado"];
 var LEAD_ORIGENS = { instagram: "Instagram", facebook: "Facebook", whatsapp: "WhatsApp", bot: "Bot do site", site: "Formulário do site", indicacao: "Indicação", telefone: "Telefone", outro: "Outro" };
@@ -6650,8 +6650,24 @@ var leadTelNorm = (t) => {
   return d.length >= 8 ? d.slice(-11) : "";
 };
 var leadVerTudo = (u) => ehAdmin(u) || (u.permissoes.includes("com-comissoes") && !soProprio(u, "com-comissoes"));
-function leadPodeVer(d, u) {
-  return leadVerTudo(u) || !d.vendedor || d.vendedor === (u.nome || "");
+// Vê o lead: quem vê tudo, todos se não tem vendedor, o responsável, o vendedor auxiliar e o apoio técnico
+// (do lead ou da oportunidade que nasceu dele).
+function leadPodeVer(d, u, op) {
+  if (leadVerTudo(u) || !d.vendedor) return true;
+  const n = u.nome || "";
+  const na = (x) => !!x && (x.vendedor === n || (x.aux || []).includes(n) || (x.apoio || []).includes(n));
+  return na(d) || na(op);
+}
+// Equipe das oportunidades (para quem participa da oportunidade ver também o lead de origem)
+async function leadOpsEquipe(env) {
+  const { results } = await env.DB.prepare("SELECT id, dados FROM crm_oportunidades").all();
+  const m = {};
+  for (const r of results || []) { try { const o = JSON.parse(r.dados); m[r.id] = { vendedor: o.vendedor || "", aux: o.aux || [], apoio: o.apoio || [] }; } catch {} }
+  return m;
+}
+async function leadTecnicos(env) {
+  const { results } = await env.DB.prepare("SELECT nome FROM usuarios WHERE ativo = 1 AND perfil = 'tecnico' ORDER BY nome COLLATE NOCASE").all();
+  return [...new Set(results.map((r) => r.nome))];
 }
 function leadSaida(r) {
   let d = {};
@@ -6694,6 +6710,8 @@ async function leadCriar(env, e, quem, autor, vendedor) {
     const d = leadSaida(dup);
     for (const k of ["nome", "empresa", "tel", "email", "cidade", "campanha", "interesse", "tipoCliente", "melhorHorario"]) if (!d[k] && e[k]) d[k] = e[k];
     if (e.conversa) d.conversa = (d.conversa ? d.conversa + "\n\n— nova conversa —\n" : "") + e.conversa;
+    if (e.aux) d.aux = [...new Set((d.aux || []).concat(e.aux))].filter((x) => x !== d.vendedor);
+    if (e.apoio) d.apoio = [...new Set((d.apoio || []).concat(e.apoio))];
     d.hist = d.hist || [];
     d.hist.push({ q: agora, autor, tipo: "sis", texto: "Novo contato pelo canal " + LEAD_ORIGENS[e.origem] + (e.mensagem ? ": " + e.mensagem.slice(0, 600) : "") + " (lead já estava aberto — juntado a este card)." });
     d.novoContato = agora;
@@ -6758,8 +6776,9 @@ async function leadRotas(request, env, url, u) {
   const p = url.pathname, m = request.method;
   if (p === "/api/leads" && m === "GET") {
     const { results } = await env.DB.prepare(LEAD_SEL + " ORDER BY criado_em DESC LIMIT 3000").all();
-    const docs = results.map(leadSaida).filter((d) => leadPodeVer(d, u));
-    return json({ docs, eu: { nome: u.nome, admin: ehAdmin(u), verTudo: leadVerTudo(u) }, vendedores: await leadVendedores(env), motivos: LEAD_MOTIVOS, origens: LEAD_ORIGENS });
+    const ops = leadVerTudo(u) ? {} : await leadOpsEquipe(env);
+    const docs = results.map(leadSaida).filter((d) => leadPodeVer(d, u, d.op && ops[d.op.id]));
+    return json({ docs, eu: { nome: u.nome, admin: ehAdmin(u), verTudo: leadVerTudo(u) }, vendedores: await leadVendedores(env), tecnicos: await leadTecnicos(env), motivos: LEAD_MOTIVOS, origens: LEAD_ORIGENS });
   }
   if (p === "/api/leads" && m === "POST") {
     let b;
@@ -6769,7 +6788,14 @@ async function leadRotas(request, env, url, u) {
     if (!e.tel && !e.email) return json({ erro: "Informe o telefone ou o e-mail." }, 400);
     if (!b.origem) return json({ erro: "Escolha a origem do lead." }, 400);
     let vend = String(b.vendedor || "").trim();
-    if (vend && !(await leadVendedores(env)).includes(vend)) return json({ erro: "Vendedor não encontrado." }, 400);
+    const vends = await leadVendedores(env);
+    if (vend && !vends.includes(vend)) return json({ erro: "Vendedor não encontrado." }, 400);
+    // Equipe já na criação: vendedor auxiliar e apoio técnico (só nomes cadastrados)
+    const tecs = await leadTecnicos(env);
+    const lim = (l, ok) => [...new Set((Array.isArray(l) ? l : []).map((x) => String(x || "").trim().slice(0, 120)).filter((x) => x && ok.includes(x)))].slice(0, 20);
+    const aux = lim(b.aux, vends).filter((x) => x !== vend), apoio = lim(b.apoio, tecs);
+    if (aux.length) e.aux = aux;
+    if (apoio.length) e.apoio = apoio;
     const res = await leadCriar(env, e, u.login, u.nome || u.login, vend);
     return json({ ok: true, id: res.id, cod: res.cod, duplicado: res.duplicado });
   }
@@ -6783,7 +6809,9 @@ async function leadRotas(request, env, url, u) {
   const row = await env.DB.prepare(LEAD_SEL + " WHERE id = ?").bind(r[1]).first();
   if (!row) return json({ erro: "Lead não encontrado." }, 404);
   const d = leadSaida(row);
-  if (!leadPodeVer(d, u)) return json({ erro: "Este lead está com o vendedor " + d.vendedor + "." }, 403);
+  let opEq = null;
+  if (d.op && d.op.id && !leadVerTudo(u)) opEq = (await leadOpsEquipe(env))[d.op.id] || null;
+  if (!leadPodeVer(d, u, opEq)) return json({ erro: "Este lead está com o vendedor " + d.vendedor + "." }, 403);
   let b;
   try { b = await lerJson(request, 3e4); } catch { return json({ erro: "Dados inválidos." }, 400); }
   if (b.versao && +b.versao !== row.versao) return json({ erro: "Outra pessoa alterou este lead. Atualizando…" }, 409);
@@ -6853,7 +6881,7 @@ async function leadRotas(request, env, url, u) {
         const op = {
           id: "op-" + aleatorio(8), cod: "", cliente, contato: d.nome, tel: d.tel, cidade: d.cidade || "",
           servico: d.interesse || "", descricao: desc, os: "", osId: null, tecnico: "", visita: "",
-          vendedor: vend, aux: [], apoio: [], etapa: "montar", desde: hoje, criado: hoje,
+          vendedor: vend, aux: (d.aux || []).filter((x) => x !== vend), apoio: (d.apoio || []).slice(), etapa: "montar", desde: hoje, criado: hoje,
           valor: 0, total: 0, prazo: 36, validade: "", itens: [], levObs: "",
           lead: { id: d.id, cod: d.cod, origem: LEAD_ORIGENS[d.origem] || "" },
           hist: [{ data: hoje, tipo: "sis", autor, texto: "Criada a partir do lead " + d.cod + " (" + (LEAD_ORIGENS[d.origem] || "") + (d.campanha ? " · " + d.campanha : "") + ") · orçar sem visita técnica" + (vend ? " · responsável: " + vend : "") + (desc ? ". " + desc : "") }],
@@ -6873,7 +6901,7 @@ async function leadRotas(request, env, url, u) {
             obs: "Lead " + d.cod + " (" + (LEAD_ORIGENS[d.origem] || "") + ") · contato: " + d.nome + (d.tel ? " · " + d.tel : "") + (desc ? ". " + desc : "") + (t(b.obs, 600) ? ". " + t(b.obs, 600) : ""),
             servico: "Levantamento para orçamento" + (d.interesse ? " · " + d.interesse : ""),
             stage: 3, agenda: "A agendar", tecnico: null, pending: null, itens: [],
-            lead: { id: d.id, cod: d.cod, vendedor: vend, contato: d.nome, tel: d.tel, origem: LEAD_ORIGENS[d.origem] || "" },
+            lead: { id: d.id, cod: d.cod, vendedor: vend, aux: d.aux || [], apoio: d.apoio || [], contato: d.nome, tel: d.tel, origem: LEAD_ORIGENS[d.origem] || "" },
             hist: [{ quando: q, quem: autor, acao: "OS de visita técnica aberta a partir do lead " + d.cod + " (Comercial) · direto para agendamento" }],
           };
           try {
@@ -6909,6 +6937,17 @@ async function leadRotas(request, env, url, u) {
       hist("Reaberto: " + mot, "sis");
       break;
     }
+    case "equipe": {
+      if (fim) return json({ erro: "Lead finalizado: a equipe agora fica na oportunidade." }, 400);
+      if (d.vendedor && d.vendedor !== autor && !leadVerTudo(u) && !(d.aux || []).includes(autor)) return json({ erro: "Só o responsável pode mudar a equipe." }, 403);
+      const vends = await leadVendedores(env), tecs = await leadTecnicos(env);
+      const lim = (l, ok) => [...new Set((Array.isArray(l) ? l : []).map((x) => t(x, 120)).filter((x) => x && ok.includes(x)))].slice(0, 20);
+      const aux = lim(b.aux, vends).filter((x) => x !== d.vendedor), apoio = lim(b.apoio, tecs);
+      if (JSON.stringify([d.aux || [], d.apoio || []]) === JSON.stringify([aux, apoio])) return json({ ok: true, item: d });
+      d.aux = aux; d.apoio = apoio;
+      hist("Equipe: " + (aux.length ? "vendedor auxiliar " + aux.join(", ") : "sem vendedor auxiliar") + " · " + (apoio.length ? "apoio técnico " + apoio.join(", ") : "sem apoio técnico") + ".", "sis");
+      break;
+    }
     case "nota": {
       const txt = t(b.texto, 2000);
       if (!txt) return json({ erro: "Escreva a anotação." }, 400);
@@ -6928,6 +6967,7 @@ async function leadRotas(request, env, url, u) {
     default:
       return json({ erro: "Ação desconhecida." }, 400);
   }
+  if (d.aux && d.vendedor) d.aux = d.aux.filter((x) => x !== d.vendedor);
   const set = ["dados = ?", "etapa = ?", "vendedor = ?", "origem = ?", "tel_norm = ?", "email = ?", "versao = versao + 1", "atualizado_em = ?", "atualizado_por = ?"];
   const vals = [JSON.stringify(Object.assign({}, d, { versao: undefined })), d.etapa, d.vendedor || null, d.origem, leadTelNorm(d.tel) || null, d.email || null, agora, u.login];
   if (extra.op_id) { set.push("op_id = ?"); vals.push(extra.op_id); }
@@ -6943,6 +6983,8 @@ async function leadNaOportunidade(env, os, op) {
   if (!os || !os.lead || !op) return;
   op.lead = { id: os.lead.id, cod: os.lead.cod, origem: os.lead.origem || "" };
   if (!op.vendedor && os.lead.vendedor) op.vendedor = os.lead.vendedor;
+  if (!(op.aux || []).length && Array.isArray(os.lead.aux)) op.aux = os.lead.aux.filter((x) => x !== op.vendedor);
+  if (!(op.apoio || []).length && Array.isArray(os.lead.apoio)) op.apoio = os.lead.apoio.slice();
   if (!op.contato && os.lead.contato) op.contato = os.lead.contato;
   if (!op.tel && os.lead.tel) op.tel = os.lead.tel;
   if (op.hist && op.hist[0]) op.hist[0].texto += " · origem: lead " + os.lead.cod + (os.lead.origem ? " (" + os.lead.origem + ")" : "") + (op.vendedor ? " · responsável: " + op.vendedor : "");
