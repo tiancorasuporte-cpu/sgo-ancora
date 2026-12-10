@@ -2443,6 +2443,23 @@ async function listarTestes(env, u) {
   });
   return { itens, equipe: nomeEq, hoje };
 }
+// Trava: o técnico não faz check-in numa OS enquanto outra dele está com check-in e sem check-out (pausada não trava).
+// Retomar só trava se a OS retomada já tem check-in (volta a contar tempo no local).
+async function osAbertaDoTecnico(env, u, alvo, tipo) {
+  if (tipo === "retomar") {
+    const d = await env.DB.prepare("SELECT dados FROM ordens_servico WHERE id = ?").bind(alvo).first();
+    let c0 = null;
+    try { c0 = d && JSON.parse(d.dados); } catch { c0 = null; }
+    if (!c0 || !c0.ci || c0.co) return null;
+  }
+  const { results } = await env.DB.prepare("SELECT id, num, dados FROM ordens_servico WHERE stage = 5 AND id <> ?").bind(alvo).all();
+  for (const r of results || []) {
+    let c;
+    try { c = JSON.parse(r.dados); } catch { continue; }
+    if (c && c.ci && !c.co && !c.pausa && idTecIgual(c.tecnicoId, u.id)) return (c.num || r.num || r.id) + (c.cliente ? " (" + c.cliente + ")" : "");
+  }
+  return null;
+}
 // "Usar" item do estoque: conferência de saldo e gravação na OS na mesma vez da fila (dois toques não passam do saldo)
 function aplicar(env, u, a) {
   return a && a.tipo === "extra" ? estFila(() => aplicarAgora(env, u, a)) : aplicarAgora(env, u, a);
@@ -2463,6 +2480,10 @@ async function aplicarAgora(env, u, a) {
   if (fn && a.tipo === "checklist" && a.dados && (a.dados.anexar || a.dados.subproblemaId)) {
     const erroCat = await catalogoNoAcao(env, a);
     if (erroCat) { status = "recusada"; motivo = erroCat; pular = true; }
+  }
+  if (fn && (a.tipo === "checkin" || a.tipo === "retomar")) {
+    const aberta = await osAbertaDoTecnico(env, u, String(a.os || ""), a.tipo);
+    if (aberta) { status = "recusada"; motivo = "Você ainda está no local da OS " + aberta + ". Faça o check-out dela (ou pause) antes de iniciar outra."; pular = true; }
   }
   if (fn && a.tipo === "extra" && !(a.dados && a.dados.origem === "empresa")) {
     const erroEst = await conferirUsoEstoque(env, u, a);
