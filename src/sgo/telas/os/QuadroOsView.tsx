@@ -9,6 +9,7 @@ import { Fragment, useState } from "react";
 import { E, a, arr, chave, css, fn, s, t } from "@/sgo/lib/dc";
 import { ligarComplementosOs } from "@/sgo/telas/os/complementos";
 import { GeoLinha } from "@/sgo/telas/os/GeoLinha";
+import { NotasInternasOs } from "@/sgo/telas/os/NotasInternasOs";
 import { ContaMoniResumo, ContaMoniTicket } from "@/sgo/telas/tickets/ContaMoniTicket";
 import { CampoLocal } from "@/sgo/telas/tickets/CampoLocal";
 import { OsMensal } from "./OsMensal";
@@ -1061,6 +1062,7 @@ export function QuadroOsView({ v }: { v: any }) {
                   </div>
                   <OsMensal os={v["open"] ? { ...v["open"], definirEmpresaMensal: v["definirEmpresaMensal"], abrirOsId: v["abrirOsId"] } : undefined} />
                   <GeoLinha osId={s(v["open"]?.["id"])} />
+                  <NotasInternasOs osId={s(v["open"]?.["id"])} />
                 </div>
                 <div className={"z2p os-mod-layout"}>
                   <div className={"os-mod-tabs"} role={"tablist"} aria-label={"Módulos da OS"}>
@@ -2100,6 +2102,7 @@ export function QuadroOsView({ v }: { v: any }) {
                     {t((s(v["sched"]?.["cliente"]) + " · " + s(v["sched"]?.["cidade"])))}
                   </div>
                   <GeoLinha osId={s(v["sched"]?.["id"])} />
+                  <NotasInternasOs osId={s(v["sched"]?.["id"])} />
                   <div className={"z4e"}>
                     <div className={"z44"}>
                       <label className={"flabel"} htmlFor={"sc-data"}>
@@ -2239,6 +2242,7 @@ export function QuadroOsView({ v }: { v: any }) {
                     {t((s(v["exec"]?.["cliente"]) + " · " + s(v["exec"]?.["cidade"]) + " · agendado " + s(v["exec"]?.["agenda"])))}
                   </div>
                   <GeoLinha osId={s(v["exec"]?.["id"])} />
+                  <NotasInternasOs osId={s(v["exec"]?.["id"])} />
                   {E(v["exec"]?.["hasPre"]) ? (
                     <>
                       <div className={"z4h"}>

@@ -4653,9 +4653,74 @@ async function avisarTecnicoPush(env, usuarioId, os) {
     console.warn("[sgo] push técnico falhou:", e && e.message ? e.message : e);
   }
 }
+// Notas internas da O.S.: só equipe interna (técnicos e escritório). Ficam numa tabela à parte,
+// fora de ordens_servico.dados, para nunca entrar em PDF, relatório ou link do cliente.
+async function garantirOsNotas(env) {
+  if (garantirOsNotas.ok) return;
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS os_notas_internas (id TEXT PRIMARY KEY, os_id TEXT NOT NULL, autor_id TEXT, autor_nome TEXT, autor_perfil TEXT, texto TEXT NOT NULL, criado_em BIGINT NOT NULL, apagado_em BIGINT)").run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS os_notas_internas_os_idx ON os_notas_internas (os_id, criado_em)").run();
+  garantirOsNotas.ok = true;
+}
+async function osNotasRota(request, env, url, u, podeEscrever) {
+  await garantirOsNotas(env);
+  const metodo = request.method;
+  let b = {};
+  if (metodo !== "GET") {
+    try { b = await lerJson(request, 1e4); } catch { return json({ erro: "Dados inválidos" }, 400); }
+  }
+  const osId = String((metodo === "GET" ? url.searchParams.get("id") : b.osId) || "");
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(osId)) return json({ erro: "Identificador inválido" }, 400);
+  const row = await env.DB.prepare("SELECT id, dados FROM ordens_servico WHERE id = ?").bind(osId).first();
+  if (!row) return json({ erro: "OS não encontrada." }, 404);
+  const listar = async () => {
+    const { results } = await env.DB.prepare(
+      "SELECT id, autor_id, autor_nome, autor_perfil, texto, criado_em FROM os_notas_internas WHERE os_id = ? AND apagado_em IS NULL ORDER BY criado_em ASC"
+    ).bind(osId).all();
+    return (results || []).map((r) => ({
+      id: r.id,
+      autorId: r.autor_id,
+      autor: r.autor_nome || "",
+      perfil: r.autor_perfil || "",
+      texto: r.texto || "",
+      quando: new Date(Number(r.criado_em)).toISOString(),
+      minha: String(r.autor_id) === String(u.id),
+    }));
+  };
+  if (metodo === "GET") return json({ notas: await listar() });
+  if (metodo === "POST") {
+    let d = {};
+    try { d = JSON.parse(row.dados || "{}"); } catch { d = {}; }
+    if (!podeEscrever(d)) return json({ erro: "Você não pode anotar nesta OS." }, 403);
+    const texto = String(b.texto == null ? "" : b.texto).replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 2000);
+    if (!texto) return json({ erro: "Escreva a nota." }, 400);
+    // id vindo do app evita nota em dobro quando o envio é repetido
+    const pedido = String(b.id || "");
+    const id = /^[A-Za-z0-9_-]{6,40}$/.test(pedido) ? "nt-" + pedido : "nt-" + crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+    const ja = await env.DB.prepare("SELECT id FROM os_notas_internas WHERE id = ?").bind(id).first();
+    if (!ja) {
+      await env.DB.prepare("INSERT INTO os_notas_internas (id, os_id, autor_id, autor_nome, autor_perfil, texto, criado_em) VALUES (?,?,?,?,?,?,?)")
+        .bind(id, osId, String(u.id), txt(u.nome || u.login, 80), String(u.perfil || ""), texto, Date.now()).run();
+    }
+    return json({ ok: true, notas: await listar() });
+  }
+  if (metodo === "DELETE") {
+    const id = String(b.id || "");
+    const n = await env.DB.prepare("SELECT autor_id FROM os_notas_internas WHERE id = ? AND os_id = ? AND apagado_em IS NULL").bind(id, osId).first();
+    if (!n) return json({ erro: "Nota não encontrada." }, 404);
+    if (String(n.autor_id) !== String(u.id) && !ehAdmin(u)) return json({ erro: "Só quem escreveu pode apagar a nota." }, 403);
+    await env.DB.prepare("UPDATE os_notas_internas SET apagado_em = ? WHERE id = ?").bind(Date.now(), id).run();
+    return json({ ok: true, notas: await listar() });
+  }
+  return json({ erro: "Método não suportado." }, 405);
+}
 async function rotaTecnico(request, env, url, u) {
   const caminho = url.pathname;
   if (u.perfil !== "tecnico") return json({ erro: "Dispon\xEDvel s\xF3 para o perfil T\xE9cnico." }, 403);
+  if (caminho === "/api/tecnico/os/notas") {
+    // lê as notas de qualquer OS (o técnico seguinte vê as do anterior); escreve só quem está ou esteve na OS
+    return osNotasRota(request, env, url, u, (d) =>
+      minha(d, u) || idTecIgual(d.tecnicoId, u.id) || !!(d.envio && idTecIgual(d.envio.tecnicoId, u.id)));
+  }
   if (caminho === "/api/tecnico/preventivas" && request.method === "GET") {
     const agora = new Date();
     const pad = (n) => (n < 10 ? "0" : "") + n;
@@ -7846,6 +7911,12 @@ var worker_default = {
     }
     const spm = caminho.match(/^\/softphone\/([a-z0-9.-]+)$/);
     if (spm && request.method === "GET") return voipServirArquivo(request, env, spm[1]);
+    if (caminho === "/api/os-notas") {
+      if (!(ehAdmin(u) || u.permissoes.includes("at-os") || u.permissoes.includes("at-agenda"))) return json({ erro: "Sem acesso." }, 403);
+      try {
+        return await osNotasRota(request, env, url, u, () => true);
+      } catch (e) { return json({ erro: "Falha nas notas internas. Tente de novo." }, 500); }
+    }
     if (caminho === "/api/geo/os" && request.method === "GET") {
       if (!(ehAdmin(u) || u.permissoes.includes("at-os") || u.permissoes.includes("at-agenda"))) return json({ erro: "Sem acesso." }, 403);
       try {
