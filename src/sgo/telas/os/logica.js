@@ -2510,7 +2510,10 @@ export function montar(__EU) {
       var a = this.find(e),
         o = a.envio,
         r = this.state.role,
-        s = a.itens.length,
+        // item "extra" já saiu do estoque do próprio técnico: não conta como material da empresa
+        s = a.itens.filter(function (c) {
+          return !(c && c.st === "extra");
+        }).length,
         d = [
           h(
             nowLabel(),
@@ -2544,7 +2547,7 @@ export function montar(__EU) {
             ci: null,
             co: null,
             itens: a.itens.map(function (c) {
-              return it(c.qtd, c.nome, "campo");
+              return c && c.st === "extra" ? c : it(c.qtd, c.nome, "campo");
             }),
           },
         ),

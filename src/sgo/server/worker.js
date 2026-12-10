@@ -2030,7 +2030,9 @@ var ACOES = {
   ok(c, a, u, q) {
     if (c.stage !== 4 || !c.envio || !idTecIgual(c.envio.tecnicoId, u.id)) return { erro: "A OS n\xE3o est\xE1 mais aguardando o seu OK." };
     if (c.envio.div) return { erro: "Voc\xEA reportou diverg\xEAncia nesta OS; aguarde a Assist\xEAncia tratar." };
-    const e = c.envio, n = (c.itens || []).length;
+    // item "extra" já saiu do estoque do próprio técnico (bolsa/equipe): não é material da empresa indo para a equipe.
+    // Antes ele virava "campo" e perdia a origem: a bolsa era estornada e a empresa baixava de novo (item em dobro).
+    const e = c.envio, n = (c.itens || []).filter((i) => !(i && i.st === "extra")).length;
     const hs = [h(q, e.equipe, "T\xE9cnico conferiu " + (n ? n + (n === 1 ? " item" : " itens") : "a OS") + " e deu OK no app")];
     if (n) hs.push(h(q, e.equipe, "Sa\xEDda de material: " + n + (n === 1 ? " item" : " itens") + " do estoque \u2192 estoque da " + e.equipe));
     const base = Object.assign({}, c, { hist: (c.hist || []).concat(hs) });
@@ -2040,7 +2042,7 @@ var ACOES = {
       envio: null,
       ci: null,
       co: null,
-      itens: (c.itens || []).map((i) => it(i.qtd, i.nome, "campo"))
+      itens: (c.itens || []).map((i) => i && i.st === "extra" ? i : it(i.qtd, i.nome, "campo"))
     }) };
   },
   div(c, a, u, q) {
