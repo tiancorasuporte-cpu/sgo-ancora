@@ -696,8 +696,9 @@ export async function atenderOsReceber(request: Request): Promise<Response | nul
     lista.sort((a, b) => b.enviadoEm - a.enviadoEm);
     return json({ lista, ultima, ...status });
   }
-  // para OS finalizadas: só a situação (sem os valores de pagamento)
-  const itens: Record<string, Pick<Resumo, "situacao" | "texto" | "detalhe" | "proxVenc" | "ultPag" | "atualizadoEm"> & { partes: { tipo: string; numero: string; existe: boolean | null; titulos: { parcela: string; vencimento: string; pagamento: string; status: string; boleto: boolean }[] }[] }> = {};
+  // para OS finalizadas: a situação; os valores vindos da Omie só para quem vê o Relatório financeiro (aba OS enviadas)
+  type TituloTela = { parcela: string; vencimento: string; pagamento: string; status: string; boleto: boolean; valor?: number; pago?: number };
+  const itens: Record<string, Pick<Resumo, "situacao" | "texto" | "detalhe" | "proxVenc" | "ultPag" | "atualizadoEm"> & { valor?: number; pago?: number; aberto?: number; partes: { tipo: string; numero: string; existe: boolean | null; titulos: TituloTela[] }[] }> = {};
   for (const [id, r] of Object.entries(mapa)) {
     itens[id] = {
       situacao: r.situacao,
@@ -706,13 +707,21 @@ export async function atenderOsReceber(request: Request): Promise<Response | nul
       proxVenc: r.proxVenc,
       ultPag: r.ultPag,
       atualizadoEm: r.atualizadoEm,
+      ...(verFin ? { valor: r.valor, pago: r.pago, aberto: r.aberto } : {}),
       partes: (r.partes || []).map((p) => ({
         tipo: p.tipo,
         numero: p.numero,
         existe: p.existe,
-        titulos: p.titulos.map((t) => ({ parcela: t.parcela, vencimento: t.vencimento, pagamento: t.pagamento, status: t.status, boleto: t.boleto })),
+        titulos: p.titulos.map((t) => ({
+          parcela: t.parcela,
+          vencimento: t.vencimento,
+          pagamento: t.pagamento,
+          status: t.status,
+          boleto: t.boleto,
+          ...(verFin ? { valor: t.valor, pago: t.pago } : {}),
+        })),
       })),
     };
   }
-  return json({ itens, ultima, ...status });
+  return json({ itens, ultima, valores: verFin, ...status });
 }

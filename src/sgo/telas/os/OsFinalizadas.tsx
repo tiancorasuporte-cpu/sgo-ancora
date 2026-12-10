@@ -76,7 +76,7 @@ type Extra = {
   bonif: Bonif | null;
 };
 /* Situação na Omie (paga, vencida, a vencer...) — atualizada 1x por dia e pelo botão. Valores ficam no Relatório financeiro. */
-type SitTitulo = { parcela: string; vencimento: string; pagamento: string; status: string; boleto: boolean };
+type SitTitulo = { parcela: string; vencimento: string; pagamento: string; status: string; boleto: boolean; valor?: number; pago?: number };
 type Sit = {
   situacao: string;
   texto: string;
@@ -84,6 +84,9 @@ type Sit = {
   proxVenc: string;
   ultPag: string;
   atualizadoEm: number;
+  valor?: number; // soma dos títulos na Omie (só para quem vê o Relatório financeiro)
+  pago?: number;
+  aberto?: number;
   partes: { tipo: string; numero: string; existe: boolean | null; titulos: SitTitulo[] }[];
 };
 const SIT_CLASSE: Record<string, string> = {
@@ -167,6 +170,7 @@ export function OsFinalizadas() {
   const [filtro, setFiltro] = useState<Filtro>("enviar");
   const hojeIso = isoDe(new Date());
   const [modo, setModo] = useState<ModoPeriodo>("mes");
+  const [fSit, setFSit] = useState("");
   const [mes, setMes] = useState(hojeIso.slice(0, 7));
   const [dia, setDia] = useState(hojeIso);
   const [de, setDe] = useState(hojeIso.slice(0, 8) + "01");
@@ -341,6 +345,11 @@ export function OsFinalizadas() {
     const t = q.trim().toLowerCase();
     return noPeriodo.filter((i) => {
       const env = i.omie.status === "enviado";
+      if (fSit) {
+        const s = sit[i.id];
+        if (!env) return false;
+        if (fSit === "sem" ? !!s : !s || !(fSit === "problema" ? s.situacao === "nao_encontrado" || s.situacao === "cancelado" || s.situacao === "erro" : s.situacao === fSit)) return false;
+      }
       if (filtro === "enviar" && (env || i.bonif || i.omie.status === "desconsiderada")) return false;
       if (filtro === "enviadas" && !env) return false;
       if (filtro === "bonif" && !i.bonif) return false;
@@ -351,16 +360,24 @@ export function OsFinalizadas() {
           .includes(t)
       );
     });
-  }, [noPeriodo, filtro, q]);
+  }, [noPeriodo, filtro, q, fSit, sit]);
+  /* Valor = o da OS no SGO. Pago = o que já foi recebido nos títulos da Omie (só aparece para quem vê o Relatório financeiro). */
+  const valoresOmie = Object.values(sit).some((s) => typeof s.pago === "number");
+  const pagoOmie = (i: Item) => {
+    const s = sit[i.id];
+    return i.omie.status === "enviado" && s && typeof s.pago === "number" ? s.pago : null;
+  };
   const kpi = useMemo(() => {
     const l = noPeriodo;
     const soma = (x: Item[]) => x.reduce((s, i) => s + (i.valor || 0), 0);
     const a = l.filter((i) => i.omie.status !== "enviado" && i.omie.status !== "desconsiderada" && !i.bonif);
     const e = l.filter((i) => i.omie.status === "enviado");
     const b = l.filter((i) => i.bonif);
-    return { aEnviar: a.length, aEnviarValor: soma(a), enviadas: e.length, enviadasValor: soma(e), bonif: b.length, bonifValor: soma(b), todas: l.length, todasValor: soma(l) };
-  }, [noPeriodo]);
-  function cartaoFiltro(v: Filtro, titulo: string, n: number, valor: number, escuro?: boolean) {
+    const enviadasPago = e.reduce((s, i) => s + (pagoOmie(i) || 0), 0);
+    return { aEnviar: a.length, aEnviarValor: soma(a), enviadas: e.length, enviadasValor: soma(e), enviadasPago, bonif: b.length, bonifValor: soma(b), todas: l.length, todasValor: soma(l) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noPeriodo, sit]);
+  function cartaoFiltro(v: Filtro, titulo: string, n: number, valor: number, escuro?: boolean, extra?: string) {
     return (
       <button
         type="button"
@@ -371,6 +388,7 @@ export function OsFinalizadas() {
         <span>{titulo}</span>
         <b>{n}</b>
         <small>{brl(valor)}</small>
+        {extra ? <small>{extra}</small> : null}
       </button>
     );
   }
@@ -450,7 +468,7 @@ export function OsFinalizadas() {
 
       <div className="ofz-kpis">
         {cartaoFiltro("enviar", "A enviar para a Omie", kpi.aEnviar, kpi.aEnviarValor, true)}
-        {cartaoFiltro("enviadas", "Enviadas", kpi.enviadas, kpi.enviadasValor)}
+        {cartaoFiltro("enviadas", "Enviadas", kpi.enviadas, kpi.enviadasValor, false, valoresOmie ? "pago na Omie " + brl(kpi.enviadasPago) : "")}
         {cartaoFiltro("bonif", "Bonificadas (sem cobrança)", kpi.bonif, kpi.bonifValor)}
         {cartaoFiltro("todas", "Todas", kpi.todas, kpi.todasValor)}
       </div>
@@ -464,6 +482,19 @@ export function OsFinalizadas() {
           aria-label="Buscar"
           onChange={(e) => setQ(e.target.value)}
         />
+        <select className="field ofz-fsit" value={fSit} aria-label="Situação na Omie" onChange={(e) => {
+            setFSit(e.target.value);
+            if (e.target.value && (filtro === "enviar" || filtro === "bonif")) setFiltro("enviadas");
+          }}>
+          <option value="">Situação na Omie: todas</option>
+          <option value="paga">Paga</option>
+          <option value="parcial">Paga em parte</option>
+          <option value="a_vencer">A vencer</option>
+          <option value="aguardando">Aguardando faturar</option>
+          <option value="vencida">Vencida</option>
+          <option value="problema">Não encontrada / cancelada</option>
+          <option value="sem">Ainda não consultada</option>
+        </select>
         <button type="button" className="btn-ghost" onClick={() => void carregar()}>
           Atualizar
         </button>
@@ -478,7 +509,7 @@ export function OsFinalizadas() {
         {!itens ? <p className="os-mute">Carregando…</p> : null}
         {itens && !lista.length ? (
           <p className="os-mute">
-            {filtro === "enviar" ? "Nenhuma OS esperando envio para a Omie" : filtro === "enviadas" ? "Nenhuma OS enviada" : filtro === "bonif" ? "Nenhuma OS bonificada" : "Nenhuma OS finalizada"} em {periodoTxt}.
+            {fSit ? "Nenhuma OS com essa situação na Omie" : filtro === "enviar" ? "Nenhuma OS esperando envio para a Omie" : filtro === "enviadas" ? "Nenhuma OS enviada" : filtro === "bonif" ? "Nenhuma OS bonificada" : "Nenhuma OS finalizada"} em {periodoTxt}.
           </p>
         ) : null}
         {lista.length ? (
@@ -491,7 +522,8 @@ export function OsFinalizadas() {
                   <th>Tipo</th>
                   <th>Finalizada</th>
                   <th>Fechada c/ cliente</th>
-                  <th className="r">Valor</th>
+                  <th className="r">Valor (SGO)</th>
+                  {valoresOmie ? <th className="r">Pago (Omie)</th> : null}
                   <th>Omie</th>
                 </tr>
               </thead>
@@ -518,6 +550,18 @@ export function OsFinalizadas() {
                       {i.fechMeio ? <div className="os-mute">{i.fechMeio + (i.fechContato ? " · com " + i.fechContato : "")}</div> : null}
                     </td>
                     <td className="r">{i.valor == null ? "—" : brl(i.valor)}</td>
+                    {valoresOmie ? (
+                      <td className="r">
+                        {pagoOmie(i) == null ? (
+                          <span className="os-mute">—</span>
+                        ) : (
+                          <>
+                            {brl(pagoOmie(i))}
+                            {sit[i.id]!.aberto ? <div className="os-mute">em aberto {brl(sit[i.id]!.aberto)}</div> : null}
+                          </>
+                        )}
+                      </td>
+                    ) : null}
                     <td>
                       {i.bonif ? (
                         <>
@@ -635,6 +679,19 @@ export function OsFinalizadas() {
                           <SitChip s={sit[d.id]} />
                           {sit[d.id]?.detalhe ? <span className="os-mute">{sit[d.id]!.detalhe}</span> : null}
                         </div>
+                        {typeof sit[d.id]?.valor === "number" ? (
+                          <div className="ofz-sit-val">
+                            Valor na Omie <b>{brl(sit[d.id]!.valor)}</b>
+                            {" · recebido "}
+                            <b>{brl(sit[d.id]!.pago)}</b>
+                            {sit[d.id]!.aberto ? (
+                              <>
+                                {" · em aberto "}
+                                <b>{brl(sit[d.id]!.aberto)}</b>
+                              </>
+                            ) : null}
+                          </div>
+                        ) : null}
                         {(sit[d.id]?.partes || []).map((p) => (
                           <div key={p.tipo + p.numero} className="ofz-parte">
                             <b>
@@ -647,7 +704,8 @@ export function OsFinalizadas() {
                               <ul>
                                 {p.titulos.map((t, k) => (
                                   <li key={k}>
-                                    Parcela {t.parcela || k + 1} · venc. {dIso(t.vencimento)} · {t.status.toLowerCase()}
+                                    Parcela {t.parcela || k + 1}
+                                    {typeof t.valor === "number" ? " · " + brl(t.valor) : ""} · venc. {dIso(t.vencimento)} · {t.status.toLowerCase()}
                                     {t.pagamento ? " em " + dIso(t.pagamento) : ""}
                                     {t.boleto ? " · boleto" : ""}
                                   </li>
