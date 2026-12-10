@@ -342,11 +342,27 @@ export function montar(__EU) {
     var e = new Date(u);
     return pad(e.getHours()) + ":" + pad(e.getMinutes());
   }
-  function dur(u, e) {
-    var a = Math.max(1, Math.round((e - u) / 6e4)),
+  // p = tempo pausado (ms) que não conta como tempo no local
+  function dur(u, e, p) {
+    var a = Math.max(1, Math.round((e - u - (Number(p) || 0)) / 6e4)),
       o = Math.floor(a / 60),
       r = a % 60;
     return o ? o + " h " + pad(r) + " min" : r + " min";
+  }
+  /* Pausa da OS (igual em src/sgo/server/worker.js): pausaMs = pausas já encerradas na ida atual,
+     pausa.em = início da pausa em aberto. Só conta o que fica depois do check-in. */
+  function pausaTrechoMs(c, agora) {
+    if (!c || !c.pausa || !c.ci) return 0;
+    var ini = Math.max(Number(c.pausa.em) || 0, Number(c.ci) || 0),
+      fim = Math.min(agora, Number(c.co) || agora);
+    return ini > 0 && fim > ini ? fim - ini : 0;
+  }
+  function pausaTotalMs(c, agora) {
+    return Math.max(0, Number(c && c.pausaMs) || 0) + pausaTrechoMs(c, agora);
+  }
+  function pausaDurTxt(ms) {
+    var a = Math.round(ms / 6e4);
+    return a < 60 ? a + " min" : Math.floor(a / 60) + " h" + (a % 60 ? " " + pad(a % 60) + " min" : "");
   }
   function nowLabel() {
     var u = new Date();
@@ -882,10 +898,11 @@ export function montar(__EU) {
         a < 5 &&
           (e.ci &&
             (l.visitas = (e.visitas || []).concat([
-              { ci: e.ci, co: e.co || null, fim: Date.now() },
+              { ci: e.ci, co: e.co || null, fim: Date.now(), pausaMs: pausaTotalMs(e, Date.now()) },
             ])),
           (l.ci = null),
-          (l.co = null)),
+          (l.co = null),
+          (l.pausaMs = 0)),
         a === LAST && (l.finDate = isoOf(TODAY)),
         c === LAST && a !== LAST && ((l.finDate = null), (l.fech = null)),
         (l.hist = (Array.isArray(e.hist) ? e.hist : hist0).concat([h(nowLabel(), o, r)])),
@@ -2482,12 +2499,12 @@ export function montar(__EU) {
             h(
               nowLabel(),
               r.tecnico || "T\xE9cnico",
-              "Check-out da OS \xB7 " + dur(r.ci, o) + " no local",
+              "Check-out da OS \xB7 " + dur(r.ci, o, r.pausaMs) + " no local",
             ),
           ]),
         });
       }),
-        this.showToast("ok", "Check-out na OS " + a.num + ": " + dur(a.ci, o) + " no local."));
+        this.showToast("ok", "Check-out na OS " + a.num + ": " + dur(a.ci, o, a.pausaMs) + " no local."));
     }
     techOk(e) {
       var a = this.find(e),
@@ -2773,7 +2790,7 @@ export function montar(__EU) {
             : e.confContest && e.stage === 5
               ? "T\xE9cnico contestou a confer\xEAncia"
               : e.co
-                ? "Check-out " + hm(e.co) + " \xB7 " + dur(e.ci, e.co) + " no local"
+                ? "Check-out " + hm(e.co) + " \xB7 " + dur(e.ci, e.co, e.pausaMs) + " no local"
                 : e.ci
                   ? "No local desde " + hm(e.ci)
                   : itens.length
@@ -2977,9 +2994,11 @@ export function montar(__EU) {
       var quem = (EU && EU.nome) || "Assistência",
         mot = c.pausa.motivo ? " · " + c.pausa.motivo : "";
       this.patch(id, function (r) {
+        var agora = Date.now();
         return Object.assign({}, r, {
           pausa: null,
-          hist: (r.hist || []).concat([h(nowLabel(), quem, "OS retomada" + mot)]),
+          pausaMs: pausaTotalMs(r, agora),
+          hist: (r.hist || []).concat([h(nowLabel(), quem, "OS retomada" + mot + " (parada " + pausaDurTxt(pausaTrechoMs(r, agora)) + ")")]),
         });
       });
       this.showToast("ok", "OS " + c.num + " retomada.");
@@ -3608,7 +3627,7 @@ export function montar(__EU) {
           hasSite: n.stage >= 5 && n.stage < LAST && (n.stage === 5 || !!n.co),
           ciTxt: n.ci ? hm(n.ci) : "\u2014",
           coTxt: n.co ? hm(n.co) : "\u2014",
-          durTxt: n.ci ? (n.co ? dur(n.ci, n.co) : "em andamento") : "\u2014",
+          durTxt: n.ci ? (n.co ? dur(n.ci, n.co, n.pausaMs) : "em andamento") : "\u2014",
           siteText: n.confPend
             ? "Estoque conferiu (" +
               n.confPend.resumo +
@@ -4225,7 +4244,7 @@ export function montar(__EU) {
               tag = "Pausada";
               tagCls = "cal-tag-pausa";
             } else if (t.co) {
-              tag = "Check-out " + hm(t.co) + (t.ci ? " \xB7 " + dur(t.ci, t.co) : "");
+              tag = "Check-out " + hm(t.co) + (t.ci ? " \xB7 " + dur(t.ci, t.co, t.pausaMs) : "");
               tagCls = "cal-tag-out";
             } else if (t.ci) {
               tag = "No local \xB7 " + hm(t.ci);
@@ -4754,7 +4773,7 @@ export function montar(__EU) {
           agenda: agLabel(f),
           ci: f.ci ? hm(f.ci) : "\u2014",
           co: f.co ? hm(f.co) : "\u2014",
-          dur: f.ci && f.co ? dur(f.ci, f.co) : "\u2014",
+          dur: f.ci && f.co ? dur(f.ci, f.co, f.pausaMs) : "\u2014",
           relTexto: f.rel ? f.rel.texto : "Sem resolu\xE7\xE3o registrada.",
           hasFotos: !!(f.rel && f.rel.fotos.length),
           fotos: f.rel ? f.rel.fotos.join(", ") : "",

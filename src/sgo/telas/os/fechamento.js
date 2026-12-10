@@ -19,10 +19,11 @@ if (typeof window !== "undefined") {
   // todas as idas ao cliente: as que ficaram guardadas + a atual
   function visitas(c) {
     var l = (c.visitas || []).slice();
-    if (c.ci) l.push({ ci: c.ci, co: c.co || null, fim: null });
+    if (c.ci) l.push({ ci: c.ci, co: c.co || null, fim: null, pausaMs: Number(c.pausaMs) || 0 });
     return l.map(function (v) {
-      var fim = v.co || v.fim || null, min = fim && fim > v.ci ? (fim - v.ci) / 6e4 : 0;
-      return { ci: v.ci, co: v.co || null, fim: fim, min: min, semCo: !v.co };
+      // o tempo em que a OS ficou pausada não conta como tempo no cliente
+      var fim = v.co || v.fim || null, pausa = Number(v.pausaMs) || 0, min = fim && fim > v.ci ? Math.max(0, fim - v.ci - pausa) / 6e4 : 0;
+      return { ci: v.ci, co: v.co || null, fim: fim, min: min, semCo: !v.co, pausaMin: Math.round(pausa / 6e4) };
     });
   }
   function papel(x) { return /aux/.test(norm(x.categoria + " " + x.descricao)) ? "aux" : "tec"; }
@@ -213,7 +214,7 @@ if (typeof window !== "undefined") {
       }
       // 1. tempo
       h += '<div class="fx-s"><div class="fx-h"><i>1</i>Tempo no cliente</div><div class="fx-tempo"><div class="fx-big"><small>' + (st.manual ? "Informado à mão" : "Pelo check-in e check-out") + "</small><b>" + (mi ? durTxt(mi) : "—") + "</b></div>";
-      if (V.length) h += '<div class="fx-vis">' + V.map(function (v, i) { return "<div><span>" + (V.length > 1 ? i + 1 + "ª ida · " : "") + hm(v.ci) + " → " + (v.co ? hora(v.co) : v.fim ? hora(v.fim) + " (sem check-out)" : "sem check-out") + "</span><b>" + (v.min ? durTxt(v.min) : "—") + "</b></div>"; }).join("") + "</div>";
+      if (V.length) h += '<div class="fx-vis">' + V.map(function (v, i) { return "<div><span>" + (V.length > 1 ? i + 1 + "ª ida · " : "") + hm(v.ci) + " → " + (v.co ? hora(v.co) : v.fim ? hora(v.fim) + " (sem check-out)" : "sem check-out") + (v.pausaMin ? " · pausada " + durTxt(v.pausaMin) : "") + "</span><b>" + (v.min ? durTxt(v.min) : "—") + "</b></div>"; }).join("") + "</div>";
       h += "</div>";
       if (!V.length) h += '<div class="fx-warn">Esta OS não tem check-in e check-out no app. Informe o tempo que a equipe ficou no cliente.</div>';
       else if (V.some(function (v) { return v.semCo; })) h += '<div class="fx-warn">Uma das idas ficou sem check-out. O tempo foi contado até a OS sair da execução; confira com o técnico.</div>';
@@ -303,7 +304,7 @@ if (typeof window !== "undefined") {
       var quem = (window.EU && EU.nome) || papelUsuario || "Assistência";
       var fe = {
         quando: Date.now(), por: quem, minutos: mi, manual: !!st.manual, minCheck: Math.round(minCheck),
-        visitas: V.map(function (v) { return { ci: v.ci, co: v.co, min: Math.round(v.min) }; }),
+        visitas: V.map(function (v) { return { ci: v.ci, co: v.co, min: Math.round(v.min), pausaMin: v.pausaMin || 0 }; }),
         equipe: card.tecnico || "", pessoas: st.marcados.slice(), auxiliar: st.aux || null,
         mo: itens, valorItens: Math.round(tot * 100) / 100, valorMO: cobMO ? 0 : fin,
         sugestao: s ? { valor: s.valor, texto: s.texto, horas: s.horas } : null,
