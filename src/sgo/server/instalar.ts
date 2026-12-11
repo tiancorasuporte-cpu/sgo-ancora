@@ -167,6 +167,13 @@ async function garantirMoniVinculos(sql: ReturnType<typeof sgoSql>) {
     select p.usuario_id, n.id from sgo.usuario_permissoes p cross join novo n where p.item_id = 'mon-display'
     on conflict do nothing
   `);
+  // Painel de informações, Display do painel e Dashboards (TV) saem de Monitoramento e viram subitens do Painel
+  // (o Painel abre e mostra os três, nesta ordem). A 2ª condição só acerta quem já tinha recebido a versão com dois itens.
+  await sql.unsafe(`
+    update sgo.menu_itens set grupo = null, pai = 'painel', ordem = case id when 'mon-recados' then 11 when 'mon-display' then 12 else 13 end
+    where id in ('mon-recados', 'mon-display', 'mon-dash')
+      and (pai is null or (id = 'mon-display' and ordem = 11) or (id = 'mon-dash' and ordem = 12))
+  `);
   // Monitoramento › Rastreamento (rastreadores da Full Track × contratos Omie × contas Moni). Quem via Contas monitoradas ganha o acesso.
   await sql.unsafe(`
     with novo as (
