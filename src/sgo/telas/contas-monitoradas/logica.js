@@ -29,6 +29,9 @@ function carregar() {
     d.mapa = {};
     d.itens.forEach(function (i) { i._b = norm([i.conta, i.codigo, i.nome, i.razao, i.doc, i.endereco, i.cidade, i.empresaNome].join(" ")); d.mapa[chave(i)] = i; });
     S.d = d; empresas(); desenhar();
+    // vindo de outra tela (ex.: Todos os contratos › Abrir conta): ?conta=empresa:codigo abre a ficha da conta
+    var pedida = new URLSearchParams(location.search).get("conta");
+    if (pedida && d.mapa[pedida]) abrir(pedida);
   }).catch(function (e) { $("#tb").innerHTML = '<tr><td colspan="7" class="vazio">' + esc(e.message) + "</td></tr>"; });
 }
 function empresas() {
