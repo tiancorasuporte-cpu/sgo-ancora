@@ -54,6 +54,8 @@ export function Colaboradores() {
   const [empresa, setEmpresa] = useState("");
   const [situacao, setSituacao] = useState("ativos");
   const [atividade, setAtividade] = useState("");
+  const [pag, setPag] = useState(1);
+  const [porPag, setPorPag] = useState(20);
   const [ficha, setFicha] = useState<Colab | null>(null);
   const nomeFuncao = (id: number | null) => d?.funcoes.find((f) => f.id === id)?.nome || (id ? "função #" + id : "");
   const [sync, setSync] = useState<{ pct: number; etapa: string } | null>(null);
@@ -109,6 +111,14 @@ export function Colaboradores() {
 
   const ativos = (d?.itens || []).filter((c) => c.ativoOmie);
   const emAtiv = (d?.itens || []).filter((c) => c.emAtividade && c.ativoOmie);
+  const totalPags = Math.max(1, Math.ceil(lista.length / porPag));
+  const pagAtual = Math.min(pag, totalPags);
+  const ini = (pagAtual - 1) * porPag;
+  const pagItens = lista.slice(ini, ini + porPag);
+
+  useEffect(() => {
+    setPag(1);
+  }, [q, vinculo, empresa, situacao, atividade, porPag]);
 
   async function excel() {
     const XLSX = await import("xlsx");
@@ -244,7 +254,7 @@ export function Colaboradores() {
                   <span role="columnheader">Cidade</span>
                   <span role="columnheader">Postos de serviço</span>
                 </div>
-                {lista.slice(0, 500).map((c) => (
+                {pagItens.map((c) => (
                   <div key={c.id} className={"ps-tr ps-tr-col" + (c.ativo ? "" : " ps-inativo")} role="row">
                     <span role="cell">
                       <button type="button" className="ps-nome-link" onClick={() => setFicha(c)}>{c.nome}</button>
@@ -269,7 +279,55 @@ export function Colaboradores() {
                 ))}
               </div>
             )}
-            {lista.length > 500 ? <p className="os-mute">Mostrando 500 de {lista.length}. Use a busca ou o Excel para ver todos.</p> : null}
+            {lista.length > 0 ? (
+              <div className="ps-paginacao">
+                <span className="os-mute">
+                  Mostrando <b>{ini + 1}–{Math.min(ini + porPag, lista.length)}</b> de <b>{lista.length}</b>
+                </span>
+                <div className="ps-pag-controles">
+                  <label className="ps-pag-pp">
+                    <span>Por página</span>
+                    <select
+                      className="field"
+                      value={porPag}
+                      aria-label="Itens por página"
+                      onChange={(e) => setPorPag(Number(e.target.value) || 20)}
+                    >
+                      {[10, 20, 50, 100].map((n) => (
+                        <option key={n} value={n}>{n}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="ps-pag-nav">
+                    <button
+                      type="button"
+                      className="btn-ghost ps-pag-btn"
+                      disabled={pagAtual <= 1}
+                      onClick={() => {
+                        setPag((p) => Math.max(1, p - 1));
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                      }}
+                    >
+                      ← Anterior
+                    </button>
+                    <span className="ps-pag-ind">
+                      Página <b>{pagAtual}</b> de <b>{totalPags}</b>
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-ghost ps-pag-btn"
+                      disabled={pagAtual >= totalPags}
+                      onClick={() => {
+                        setPag((p) => Math.min(totalPags, p + 1));
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                      }}
+                    >
+                      Próxima →
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : null}
           </section>
           {ficha ? (
             <Ficha

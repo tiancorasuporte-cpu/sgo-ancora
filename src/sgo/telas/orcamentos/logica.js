@@ -32,7 +32,7 @@ function api(m,u,b){return fetch(u,{method:m,credentials:"same-origin",headers:{
 var tT=null;function toast(t,ms){var el=$("#toast");if(!el){el=document.createElement("div");el.id="toast";el.className="toast";el.setAttribute("role","status");document.body.appendChild(el)}el.textContent=t;el.hidden=false;clearTimeout(tT);tT=setTimeout(function(){el.hidden=true},ms||3500)}
 
 var ST={salvo:["Salvo","p-cin"],enviado:["Enviado ao cliente","p-azr"],aprovado:["Aprovado","p-ver"],recusado:["Recusado","p-red"]};
-var S={aba:"orc",lista:null,lts:null,q:"",fst:"todos",ltf:"pendente",E:null};
+var S={aba:"orc",lista:null,lts:null,q:"",fst:"todos",fuser:"",fde:"",fate:"",pag:1,porPag:20,ltf:"pendente",E:null};
 
 /* ===================== LISTA ===================== */
 function carregar(){
@@ -56,19 +56,62 @@ function syncOmie(tipo,btn){
     if(d.erros&&d.erros.length)toast("Sync parcial: "+msg+". "+d.erros.join(" · "),8000);
     else toast("Sincronizado: "+msg+".",5000);
   }).catch(function(e){toast(e.message,6000)}).then(function(){btn.disabled=false;btn.textContent=rotulo})}
+function isoLocal(ms){if(!ms)return"";var d=new Date(ms);if(isNaN(d.getTime()))return"";return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
 function desenharLista(){
+  var lista=S.lista||[];
   var q=norm(S.q).split(/\s+/).filter(Boolean);
-  var its=(S.lista||[]).filter(function(o){if(S.fst!=="todos"&&o.status!==S.fst)return false;var t=norm([o.num,o.cliente,o.criado_nome,o.cidade,o.documento,o.lt_num?"lt "+o.lt_num:"",o.op_cod||"",o.os_num?"os "+o.os_num:""].join(" "));return q.every(function(p){return t.indexOf(p)>=0})});
+  var usersMap={};
+  lista.forEach(function(o){var u=String(o.criado_nome||o.criado_por||"").trim();if(u)usersMap[u]=true});
+  var users=Object.keys(usersMap).sort(function(a,b){return a.localeCompare(b,"pt-BR")});
+  var its=lista.filter(function(o){
+    if(S.fst!=="todos"&&o.status!==S.fst)return false;
+    var u=String(o.criado_nome||o.criado_por||"").trim();
+    if(S.fuser&&u!==S.fuser)return false;
+    if(S.fde||S.fate){
+      var dt=isoLocal(o.criado_em);
+      if(!dt)return false;
+      if(S.fde&&dt<S.fde)return false;
+      if(S.fate&&dt>S.fate)return false;
+    }
+    if(!q.length)return true;
+    var t=norm([o.num,o.cliente,o.criado_nome,o.criado_por,o.cidade,o.documento,o.autorizou||"",dataBR(isoLocal(o.criado_em)),o.lt_num?"lt "+o.lt_num:"",o.op_cod||"",o.os_num?"os "+o.os_num:""].join(" "));
+    return q.every(function(p){return t.indexOf(p)>=0});
+  });
+  var porPag=[10,20,50,100].indexOf(S.porPag)>=0?S.porPag:20;
+  var totalPags=Math.max(1,Math.ceil(its.length/porPag));
+  if(S.pag>totalPags)S.pag=totalPags;
+  if(S.pag<1)S.pag=1;
+  var ini=(S.pag-1)*porPag;
+  var pagItens=its.slice(ini,ini+porPag);
+  var temFiltro=!!(q.length||S.fst!=="todos"||S.fuser||S.fde||S.fate);
   var segs=[["todos","Todos"],["salvo","Salvos"],["enviado","Enviados"],["aprovado","Aprovados"],["recusado","Recusados"]];
-  var h='<div class="filtros"><input class="field" type="search" id="f-q" placeholder="Buscar por número, cliente, cidade, usuário, L.T. ou OS" value="'+esc(S.q)+'" aria-label="Buscar orçamentos"><div class="seg" role="group" aria-label="Situação">'+segs.map(function(s){return'<button type="button" class="'+(S.fst===s[0]?"on":"")+'" data-fst="'+s[0]+'" aria-pressed="'+(S.fst===s[0])+'">'+s[1]+"</button>"}).join("")+'</div><span class="dica">'+(q.length||S.fst!=="todos"?its.length+" de "+S.lista.length:"")+"</span></div>";
+  var h='<div class="filtros">';
+  h+='<input class="field f-busca" type="search" id="f-q" placeholder="Buscar por número, cliente, cidade, usuário, L.T. ou OS" value="'+esc(S.q)+'" aria-label="Buscar orçamentos">';
+  h+='<select class="field f-user" id="f-user" aria-label="Filtrar por usuário"><option value="">Todos os usuários</option>'+users.map(function(u){return'<option value="'+esc(u)+'"'+(S.fuser===u?" selected":"")+'>'+esc(u)+"</option>"}).join("")+"</select>";
+  h+='<div class="f-datas"><label class="f-dt"><span>De</span><input class="field" type="date" id="f-de" value="'+esc(S.fde)+'" aria-label="Data inicial"></label><label class="f-dt"><span>Até</span><input class="field" type="date" id="f-ate" value="'+esc(S.fate)+'" aria-label="Data final"></label></div>';
+  h+='<div class="seg" role="group" aria-label="Situação">'+segs.map(function(s){return'<button type="button" class="'+(S.fst===s[0]?"on":"")+'" data-fst="'+s[0]+'" aria-pressed="'+(S.fst===s[0])+'">'+s[1]+"</button>"}).join("")+"</div>";
+  if(temFiltro)h+='<button type="button" class="mini" id="f-limpar">Limpar filtros</button>';
+  h+='<span class="dica">'+(temFiltro?its.length+" de "+lista.length:lista.length+" orçamento(s)")+"</span></div>";
   h+='<section class="card"><div class="tw"><table class="tbl"><thead><tr><th>Nº</th><th>Cliente</th><th>Usuário</th><th class="r">Total</th><th>Status</th><th>Cotação</th><th>Quando</th><th class="c">Ações</th></tr></thead><tbody>';
-  if(!its.length)h+='<tr><td colspan="8" class="vazio">'+(S.lista.length?"Nenhum orçamento encontrado com esse filtro.":"Nenhum orçamento ainda. Clique em “+ Novo orçamento” ou converta um levantamento técnico.")+"</td></tr>";
-  its.forEach(function(o){var st=ST[o.status]||ST.salvo;
+  if(!pagItens.length)h+='<tr><td colspan="8" class="vazio">'+(lista.length?"Nenhum orçamento encontrado com esse filtro.":"Nenhum orçamento ainda. Clique em “+ Novo orçamento” ou converta um levantamento técnico.")+"</td></tr>";
+  pagItens.forEach(function(o){var st=ST[o.status]||ST.salvo;
     h+='<tr class="h" data-abrir="'+esc(o.id)+'"><td style="white-space:nowrap"><b>'+esc(o.num)+"</b>"+(o.lt_num?' <span class="lt-bdg" title="Veio do levantamento técnico">L.T. '+esc(o.lt_num)+"</span>":"")+(o.op_cod?' <span class="op-bdg" title="Oportunidade do CRM">'+esc(o.op_cod)+"</span>":"")+'</td><td><b>'+esc(o.cliente)+'</b><div class="sub">'+esc([doc(o.documento),cidade(o.cidade)].filter(Boolean).join(" · "))+"</div></td><td>"+esc(o.criado_nome||o.criado_por||"")+'</td><td class="r" style="white-space:nowrap">'+(o.n_itens||!o.mensal?brl(o.total):"—")+(o.mensal?'<div class="sub" style="font-weight:600;color:#141414">+ '+brl(o.mensal)+"/mês</div>":"")+'</td><td><span class="pill '+st[1]+'">'+st[0]+"</span></td><td>"+(o.os_num?'<span class="os-bdg">Enviado ao pedido · OS '+esc(o.os_num)+"</span>"+(o.autorizou?'<div class="sub">Autorizado por '+esc(o.autorizou)+"</div>":""):"—")+'</td><td style="white-space:nowrap">'+dataHora(o.criado_em)+'</td><td class="c"><div class="menu-wrap"><button class="ico" type="button" data-menu="'+esc(o.id)+'" aria-label="Ações do '+esc(o.num)+'" aria-haspopup="true">⋮</button></div></td></tr>'});
-  h+="</tbody></table></div></section>";
+  h+="</tbody></table></div>";
+  if(its.length){
+    var fim=Math.min(ini+porPag,its.length);
+    h+='<div class="paginacao"><span class="dica">Mostrando <b>'+(ini+1)+"–"+fim+"</b> de <b>"+its.length+'</b></span><div class="pag-controles"><label class="pag-pp"><span>Por página</span><select class="field" id="f-pp" aria-label="Itens por página">'+[10,20,50,100].map(function(n){return'<option value="'+n+'"'+(porPag===n?" selected":"")+'>'+n+"</option>"}).join("")+'</select></label><div class="pag-nav"><button type="button" class="mini" id="p-ant"'+(S.pag<=1?" disabled":"")+'>← Anterior</button><span class="pag-ind">Página <b>'+S.pag+"</b> de <b>"+totalPags+'</b></span><button type="button" class="mini" id="p-prox"'+(S.pag>=totalPags?" disabled":"")+'>Próxima →</button></div></div></div>';
+  }
+  h+="</section>";
   $("#pag").innerHTML=h;
-  var fq=$("#f-q");fq.oninput=function(){S.q=fq.value;var p=fq.selectionStart;desenharLista();var n=$("#f-q");n.focus();n.setSelectionRange(p,p)};
-  $$("[data-fst]").forEach(function(b){b.onclick=function(){S.fst=b.dataset.fst;desenharLista()}});
+  var fq=$("#f-q");fq.oninput=function(){S.q=fq.value;S.pag=1;var p=fq.selectionStart;desenharLista();var n=$("#f-q");n.focus();n.setSelectionRange(p,p)};
+  var fu=$("#f-user");if(fu)fu.onchange=function(){S.fuser=fu.value;S.pag=1;desenharLista()};
+  var fd=$("#f-de");if(fd)fd.onchange=function(){S.fde=fd.value;S.pag=1;desenharLista()};
+  var fa=$("#f-ate");if(fa)fa.onchange=function(){S.fate=fa.value;S.pag=1;desenharLista()};
+  var fl=$("#f-limpar");if(fl)fl.onclick=function(){S.q="";S.fst="todos";S.fuser="";S.fde="";S.fate="";S.pag=1;desenharLista()};
+  var fpp=$("#f-pp");if(fpp)fpp.onchange=function(){S.porPag=parseInt(fpp.value,10)||20;S.pag=1;desenharLista()};
+  var pa=$("#p-ant");if(pa)pa.onclick=function(){if(S.pag>1){S.pag--;desenharLista();window.scrollTo(0,0)}};
+  var pp=$("#p-prox");if(pp)pp.onclick=function(){if(S.pag<totalPags){S.pag++;desenharLista();window.scrollTo(0,0)}};
+  $$("[data-fst]").forEach(function(b){b.onclick=function(){S.fst=b.dataset.fst;S.pag=1;desenharLista()}});
   $$("tr[data-abrir]").forEach(function(tr){tr.onclick=function(e){if(e.target.closest(".menu-wrap"))return;abrirOrc(tr.dataset.abrir)}});
   $$("[data-menu]").forEach(function(b){b.onclick=function(e){e.stopPropagation();menuOrc(b)}});
 }
