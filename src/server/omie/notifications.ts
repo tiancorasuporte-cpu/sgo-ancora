@@ -989,36 +989,23 @@ export async function sendDueReminders(targetDate = new Date()) {
     const overdueDays = DEFAULT_OVERDUE_NOTIFICATION_DAYS;
     const runBudget = maxContactsPerRun();
 
-    const tomorrow = new Date(targetDate);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const targetIso = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(tomorrow.getDate()).padStart(2, "0")}`;
-
-    const preDueItems = await getDueItemsForNotification(targetIso);
+    // Envia apenas 1 aviso de vencimento, 2 dias após o vencimento (D+2), para documentos ainda em aberto.
     const overdueItems = await getDueItemsForOverdueNotification(overdueDays, targetDate);
-
-    // Pré-vencimento primeiro; atraso só com sobra do lote (evita rajada após downtime).
-    const preDue = await sendReminderBatch(preDueItems, "pre_due", {
-      testMode,
-      delayMs,
-      contactBudget: runBudget,
-      liveGate: "strict",
-    });
-    const overdueBudget = Math.max(0, runBudget - preDue.quotaUsed);
     const overdue = await sendReminderBatch(overdueItems, "overdue", {
       testMode,
       delayMs,
       overdueDays,
-      contactBudget: overdueBudget,
+      contactBudget: runBudget,
       liveGate: "strict",
     });
 
     return {
       ok: true as const,
-      sent: preDue.sent + overdue.sent,
-      skipped: preDue.skipped + overdue.skipped,
-      errors: [...preDue.errors, ...overdue.errors],
+      sent: overdue.sent,
+      skipped: overdue.skipped,
+      errors: overdue.errors,
       testMode,
-      preDueSent: preDue.sent,
+      preDueSent: 0,
       overdueSent: overdue.sent,
     };
   } finally {

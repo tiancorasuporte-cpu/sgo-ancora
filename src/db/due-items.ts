@@ -209,7 +209,7 @@ export async function getDueItemById(id: number) {
   return row ? toDueItem(row) : null;
 }
 
-export const DEFAULT_OVERDUE_NOTIFICATION_DAYS = 10;
+export const DEFAULT_OVERDUE_NOTIFICATION_DAYS = 2;
 
 export async function getDueItemsForNotification(targetDate: string) {
   const db = await getDb();

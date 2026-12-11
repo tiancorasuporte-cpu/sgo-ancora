@@ -23,11 +23,11 @@ async function runNotificationsOnce() {
   if (notifyInProgress) return;
   notifyInProgress = true;
   try {
-    // Banco fresco na janela D-1/atraso; o gate Omie ao vivo ainda bloqueia pagos.
+    // Banco fresco na janela D+2; o gate Omie ao vivo ainda bloqueia pagos.
     // Usa o mesmo lock do sync manual — senão o botão fica em 0% e a Omie recebe 2 syncs juntos.
     try {
-      const daysBack = 12;
-      const daysAhead = 2;
+      const daysBack = 4;
+      const daysAhead = 1;
       console.info("[sync-notify] start", { daysBack, daysAhead });
       await runExclusiveSync(daysBack, daysAhead, undefined, { mode: "quick" });
       lastSyncAt = Date.now();
