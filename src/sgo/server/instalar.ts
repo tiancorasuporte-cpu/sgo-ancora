@@ -55,6 +55,8 @@ async function instalar() {
   await garantirTicketEmTeste(sql);
   const { garantirPostosServico } = await import("./postos-servico");
   await garantirPostosServico(sql);
+  const { garantirRastreamento } = await import("./rastreamento");
+  await garantirRastreamento(sql);
   await copiarArquivosIniciais();
   await atualizarAjuda();
 }
@@ -163,6 +165,18 @@ async function garantirMoniVinculos(sql: ReturnType<typeof sgoSql>) {
     )
     insert into sgo.usuario_permissoes (usuario_id, item_id)
     select p.usuario_id, n.id from sgo.usuario_permissoes p cross join novo n where p.item_id = 'mon-display'
+    on conflict do nothing
+  `);
+  // Monitoramento › Rastreamento (rastreadores da Full Track × contratos Omie × contas Moni). Quem via Contas monitoradas ganha o acesso.
+  await sql.unsafe(`
+    with novo as (
+      insert into sgo.menu_itens (id, grupo, titulo, ordem, destino, url, ativo, pai)
+      select 'mon-rast', 'Monitoramento', 'Rastreamento', coalesce((select ordem from sgo.menu_itens where id = 'mon-contas'), 66) + 1, 'novo', '/monitoramento/rastreamento', 1, null
+      on conflict (id) do nothing
+      returning id
+    )
+    insert into sgo.usuario_permissoes (usuario_id, item_id)
+    select p.usuario_id, n.id from sgo.usuario_permissoes p cross join novo n where p.item_id = 'mon-contas'
     on conflict do nothing
   `);
   // Faturamento › Contratos / Monitoramento (logo abaixo de Operações). Quem tinha Contas monitoradas ganha o acesso.
