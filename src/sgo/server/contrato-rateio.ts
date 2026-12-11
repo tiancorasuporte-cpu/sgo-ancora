@@ -319,7 +319,15 @@ export async function atenderRateio(request: Request): Promise<Response | null> 
         for (const l of calcular(e.total, e.partes).linhas) m[l.servico] = l.reais ?? 0;
         mapa[String(id)] = m;
       }
-      return json({ mapa });
+      // Postos de serviço ligados ao contrato (Postos de Serviço › Postos e funções).
+      const postos: Record<string, { codigo: string; nome: string; cliente: string; ativo: boolean }[]> = {};
+      try {
+        const ps = await sql`select omie_contrato_id id, codigo, nome, cliente, ativo from sgo.pst_postos where omie_contrato_id is not null and excluido_em is null order by codigo`;
+        for (const p of ps) (postos[String(p["id"])] ??= []).push({ codigo: String(p["codigo"] || ""), nome: String(p["nome"] || ""), cliente: String(p["cliente"] || ""), ativo: !!p["ativo"] });
+      } catch {
+        /* Postos de Serviço ainda não instalado */
+      }
+      return json({ mapa, postos });
     }
     if (request.method === "GET" && rota === "/historico") {
       const id = Number(url.searchParams.get("id"));

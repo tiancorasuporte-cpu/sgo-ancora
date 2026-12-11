@@ -156,6 +156,8 @@ export async function garantirPostosServico(sql: Sql) {
     "alter table sgo.pst_postos add column if not exists omie_app text, add column if not exists omie_projeto_id bigint, add column if not exists omie_projeto_nome text",
   );
   await sql.unsafe("alter table sgo.pst_postos add column if not exists omie_projeto_em timestamptz, add column if not exists omie_projeto_por text");
+  // Contrato da Omie que paga o posto (um contrato pode pagar vários postos). Aparece em Faturamento › Todos os contratos.
+  await sql.unsafe("alter table sgo.pst_postos add column if not exists omie_contrato_id bigint, add column if not exists omie_contrato_em timestamptz, add column if not exists omie_contrato_por text");
   // Veículos da Frota vinculados ao posto (ex.: vigilante motorizado). Os custos lançados no Frotas
   // (abastecimento, despesa, serviço) entre o início e o fim do vínculo entram no custo do posto, na
   // proporção \`pct\` (quando o mesmo veículo atende mais de um posto). Desvincular só fecha o período.
@@ -398,6 +400,16 @@ function cobraHora(f: Funcao) {
 async function lerFuncoes(sql: Sql) {
   return (await sql`select * from sgo.pst_funcoes order by ativo desc, nome`).map(funcaoJson);
 }
+const SIT_CTR: Record<string, string> = { "00": "Em elaboração", "10": "Ativo", "90": "Suspenso", "99": "Cancelado" };
+/** Contrato da Omie ligado ao posto, como a tela mostra. */
+function contratoJson(id: number, c: Record<string, unknown> | undefined, por = "") {
+  if (!c) return { id, empresa: "", numero: "", cliente: "", doc: "", situacao: "", valor: null as number | null, por, sumiu: true };
+  const sit = c["excluido_em"] ? "Excluído na Omie" : SIT_CTR[String(c["situacao"] ?? "")] || String(c["situacao"] ?? "");
+  return {
+    id, empresa: String(c["omie_app_name"] || ""), numero: String(c["numero"] || ""), cliente: String(c["cliente_nome"] || ""), doc: String(c["cnpj_cpf"] || ""),
+    situacao: sit, valor: c["valor_mensal"] == null ? null : Number(c["valor_mensal"]), por, sumiu: false,
+  };
+}
 /** "P0001 · CCO Fugini": código fixo do posto + nome. */
 const nomeP = (p: { codigo?: string; nome: string }) => (p.codigo ? p.codigo + " · " : "") + p.nome;
 /** Postos cadastrados. Os excluídos só entram com `comExcluidos` (fechamento: histórico dos meses). */
@@ -406,6 +418,11 @@ async function lerPostos(sql: Sql, comExcluidos = false) {
     ? await sql`select * from sgo.pst_postos order by ativo desc, cliente, nome`
     : await sql`select * from sgo.pst_postos where excluido_em is null order by ativo desc, cliente, nome`;
   const vagas = await sql`select v.*, to_char(v.inicio, 'YYYY-MM-DD') ini from sgo.pst_vagas v where v.ativo order by v.posto_id, v.ordem, v.id`;
+  const idsCtr = [...new Set(postos.map((p) => Number(p["omie_contrato_id"])).filter((n) => n > 0))];
+  const ctrs = new Map<number, Record<string, unknown>>();
+  if (idsCtr.length) {
+    for (const c of await sql`select id, omie_app_name, numero, cliente_nome, cnpj_cpf, situacao, valor_mensal, excluido_em from public.omie_contratos where id = any(${idsCtr})`) ctrs.set(Number(c["id"]), c);
+  }
   const veics = await sql`
     select l.*, to_char(l.inicio, 'YYYY-MM-DD') ini, to_char(l.fim, 'YYYY-MM-DD') fi from sgo.pst_veiculos l
     where l.fim is null or l.fim >= ${hojeSP()} order by l.posto_id, l.id`;
@@ -431,6 +448,7 @@ async function lerPostos(sql: Sql, comExcluidos = false) {
           por: (p["omie_projeto_por"] as string) || "",
         }
       : null,
+    contrato: p["omie_contrato_id"] ? contratoJson(Number(p["omie_contrato_id"]), ctrs.get(Number(p["omie_contrato_id"])), (p["omie_contrato_por"] as string) || "") : null,
     veiculos: veics
       .filter((l) => Number(l["posto_id"]) === Number(p["id"]))
       .map((l) => ({
@@ -977,6 +995,36 @@ export async function atenderPostosServico(request: Request): Promise<Response |
           omie_projeto_em = now(), omie_projeto_por = ${por}
         where id = ${id}`;
       return json({ ok: true, existente, projetoId, nome, empresa: app.name });
+    }
+    /* ---- contrato da Omie que paga o posto (só anota no SGO; não mexe na Omie) ---- */
+    if (metodo === "GET" && rota === "/contratos-omie") {
+      const q = String(url.searchParams.get("q") || "").trim();
+      const qd = q.replace(/\D/g, "");
+      const like = "%" + q.replace(/[%_\\]/g, "") + "%";
+      const rows = q.length < 2
+        ? []
+        : await sql`
+          select id, omie_app_name, numero, cliente_nome, cnpj_cpf, situacao, valor_mensal, excluido_em from public.omie_contratos
+          where (cliente_nome ilike ${like} or numero ilike ${like} or (${qd.length >= 3} and regexp_replace(coalesce(cnpj_cpf, ''), '[^0-9]', '', 'g') like ${"%" + qd + "%"}))
+          order by excluido_em is not null, situacao <> '10', cliente_nome, numero limit 30`;
+      return json({ itens: rows.map((c) => contratoJson(Number(c["id"]), c)) });
+    }
+    const mc = /^\/postos\/(\d+)\/contrato$/.exec(rota);
+    if (mc && metodo === "POST") {
+      const bloq = semUso(PERM_POSTOS, "Postos e funções");
+      if (bloq) return bloq;
+      const id = Number(mc[1]);
+      const b = await corpo();
+      const ctr = b["contratoId"] == null || b["contratoId"] === "" ? null : Number(b["contratoId"]);
+      const [p] = await sql`select id from sgo.pst_postos where id = ${id} and excluido_em is null`;
+      if (!p) return json({ erro: "Posto não encontrado." }, 404);
+      if (ctr != null) {
+        if (!Number.isFinite(ctr) || ctr <= 0) return json({ erro: "Contrato inválido." }, 400);
+        const [c] = await sql`select id from public.omie_contratos where id = ${ctr}`;
+        if (!c) return json({ erro: "Contrato não encontrado. Atualize os contratos da Omie." }, 404);
+      }
+      await sql`update sgo.pst_postos set omie_contrato_id = ${ctr}, omie_contrato_em = now(), omie_contrato_por = ${ctr == null ? null : por} where id = ${id}`;
+      return json({ ok: true });
     }
     if (m && m[1] && metodo === "DELETE") {
       if (!admin) return json({ erro: "Só o administrador pode excluir um posto. Você pode desativá-lo." }, 403);

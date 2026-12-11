@@ -269,8 +269,10 @@ function contratos() {
   if (todos) {
     var serv = S.servCtr || {};
     var temServ = function (x, s) { return !!serv[x.id] && serv[x.id][s] != null; };
+    var temPostos = function (x) { return !!(S.postosCtr || {})[x.id] || temServ(x, "postos"); };
     var TIPOS = [["", "Todos os contratos", function () { return true; }], ["com", "Com conta do Moni", function (x) { return x.contas > 0; }], ["sem", "Sem conta do Moni", function (x) { return x.contas === 0; }],
-      ["preventiva", "Com preventiva", function (x) { return temServ(x, "preventiva"); }], ["comodato", "Com locação / comodato", function (x) { return temServ(x, "comodato"); }]];
+      ["preventiva", "Com preventiva", function (x) { return temServ(x, "preventiva"); }], ["comodato", "Com locação / comodato", function (x) { return temServ(x, "comodato"); }],
+      ["postos", "Com postos de serviço", temPostos]];
     $("#f-vinc").innerHTML = TIPOS.map(function (t) { return '<option value="' + t[0] + '"' + (S.vinc === t[0] ? " selected" : "") + ">" + t[1] + " (" + num(base.filter(t[2]).length) + ")</option>"; }).join("");
     var fT = TIPOS.filter(function (t) { return t[0] === S.vinc; })[0] || TIPOS[0];
     base = base.filter(fT[2]);
@@ -312,12 +314,16 @@ function cardsTodos(F) {
   var fatia = function (s) { return function (x) { return serv[x.id] ? serv[x.id][s] || 0 : 0; }; };
   var com = F.filter(function (x) { return x.contas > 0; });
   var nPrev = F.filter(function (x) { return fatia("preventiva")(x) > 0; }).length, nCom = F.filter(function (x) { return fatia("comodato")(x) > 0; }).length;
+  // Postos de serviço: contrato ligado a um posto (Postos e funções) ou com parte "postos" no rateio. Vale a parte do rateio; sem rateio, o contrato inteiro.
+  var pst = S.postosCtr || {}, valPst = function (x) { return serv[x.id] && serv[x.id].postos != null ? serv[x.id].postos : pst[x.id] ? x.valor || 0 : 0; };
+  var LP = F.filter(function (x) { return !!pst[x.id] || (serv[x.id] && serv[x.id].postos != null); });
   var C = [
     ["Contratos no filtro", num(F.length), "", "#141414"],
     ["Valor mensal total", brl(soma(F, function (x) { return x.valor; })), "soma da mensalidade na Omie", "#FFD200"],
     ["Com conta do Moni", brl(soma(com, function (x) { return x.valor; })), num(com.length) + (com.length === 1 ? " contrato" : " contratos"), CORES.monit],
     ["Preventiva (rateio)", brl(soma(F, fatia("preventiva"))), num(nPrev) + (nPrev === 1 ? " contrato" : " contratos"), CORES.preventiva],
     ["Locação / Comodato (rateio)", brl(soma(F, fatia("comodato"))), num(nCom) + (nCom === 1 ? " contrato" : " contratos"), CORES.comodato],
+    ["Postos de serviço", brl(soma(LP, valPst)), num(LP.length) + (LP.length === 1 ? " contrato" : " contratos"), CORES.postos],
   ];
   $("#c-cards").innerHTML = C.map(function (c) { return '<div class="kc" style="border-left-color:' + c[3] + '"><div class="kc-v">' + c[1] + '</div><div class="kc-t">' + c[0] + "</div>" + (c[2] ? '<div class="sub">' + c[2] + "</div>" : "") + "</div>"; }).join("");
 }
@@ -339,6 +345,8 @@ function abrirContrato(id) {
     "<dt>Cliente</dt><dd>" + esc(x.cliente || "—") + "</dd><dt>CPF/CNPJ</dt><dd>" + esc(x.doc ? doc(x.doc) : "—") + "</dd>" +
     "<dt>Valor mensal</dt><dd>" + brl(x.valor) + "</dd><dt>Vigência</dt><dd>" + dataBR(x.inicio) + (x.fim ? " até " + dataBR(x.fim) : "") + "</dd>" +
     (x.descricao ? "<dt>Descrição</dt><dd>" + esc(x.descricao) + "</dd>" : "") + "</dl>";
+  var PS = (S.postosCtr || {})[id] || [];
+  if (PS.length) h += '<div class="sec">Postos de serviço ligados (' + PS.length + ')</div><div class="full lista-c">' + PS.map(function (p) { return '<div class="it-c"><div style="min-width:0"><div class="t">' + esc((p.codigo ? p.codigo + " · " : "") + p.nome) + (p.ativo ? "" : ' <span class="st st-cancelada">desativado</span>') + '</div><div class="sub">' + esc(p.cliente || "") + "</div></div></div>"; }).join("") + '<div class="sub" style="margin-top:4px">O vínculo é feito em Postos de Serviço › Postos e funções (Editar o posto).</div></div>';
   h += '<div class="sec">Rateio do contrato entre serviços</div><div class="full" id="gc-rat"><div class="sub">Carregando…</div></div>';
   h += '<div class="sec">Observação do contrato (Omie)</div><div class="full" id="gc-obs">' + obsHtml(x.observacao, x.dadosAdic, "Lendo a observação na Omie…") + "</div>";
   h += '<div class="sec">Contas ligadas (' + L.length + ")</div>";
@@ -633,7 +641,7 @@ $("#b-sync").onclick = function () {
 
 if (MODO_TODOS) {
   $("#c-cards").hidden = false;
-  api("GET", "/api/contrato-rateio/servicos").then(function (d) { S.servCtr = d.mapa || {}; contratos(); }).catch(function () {});
+  api("GET", "/api/contrato-rateio/servicos").then(function (d) { S.servCtr = d.mapa || {}; S.postosCtr = d.postos || {}; contratos(); }).catch(function () {});
   // Só a lista de todos os contratos: sem as abas de contas do Moni.
   $(".seg").hidden = true;
   $("#aba-contas").style.display = "none";

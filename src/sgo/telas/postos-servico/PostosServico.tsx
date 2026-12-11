@@ -71,7 +71,8 @@ function particResumo(pa: Partic): string {
 }
 type VeiculoPosto = { id: number; veiculoId: number; inicio: string; fim: string; pct: number; obs: string };
 type VeiculoFrota = { id: number; nome: string; placa: string; modelo: string; ativo: boolean };
-type Posto = { id: number; codigo: string; cliente: string; parceiroId: number | null; nome: string; endereco: string; cidade: string; contato: string; obs: string; refeicao: "posto" | "nos"; almocoPagoMin: number; ativo: boolean; vagas: Vaga[]; veiculos: VeiculoPosto[]; omie?: { app: string; projetoId: number; projetoNome: string; por: string } | null };
+type Posto = { id: number; codigo: string; cliente: string; parceiroId: number | null; nome: string; endereco: string; cidade: string; contato: string; obs: string; refeicao: "posto" | "nos"; almocoPagoMin: number; ativo: boolean; vagas: Vaga[]; veiculos: VeiculoPosto[]; omie?: { app: string; projetoId: number; projetoNome: string; por: string } | null; contrato?: ContratoOmie | null };
+type ContratoOmie = { id: number; empresa: string; numero: string; cliente: string; doc: string; situacao: string; valor: number | null; por?: string; sumiu?: boolean };
 type Colab = { id: number; nome: string; funcao: string; telefone: string; ativo: boolean; funcaoPrincipal: number | null; funcoesSec: number[] };
 type Opcao = { id: string; nome: string; dica?: string; paga?: boolean };
 type Celula = { vagaId: number; dia: string; prev: number | null; real: number | null; motivo: string; obs: string; valor: number | null; cobIni: string; cobFim: string; cobrar: boolean; valorCobrado: number | null; por: string; em: string };
@@ -2112,6 +2113,99 @@ function CriarProjetoOmie(props: { postoId: number; nomeProjeto: string; empresa
   );
 }
 
+/** Contrato da Omie que paga o posto: só anota no SGO (não mexe na Omie). Aparece em Faturamento › Todos os contratos. */
+function ContratoDoPosto(props: { postoId: number; atual: ContratoOmie | null; cliente: string; onFeito: (msg: string) => void }) {
+  const [busca, setBusca] = useState(props.atual ? "" : props.cliente);
+  const [abrir, setAbrir] = useState(false);
+  const [itens, setItens] = useState<ContratoOmie[] | null>(null);
+  const [erro, setErro] = useState("");
+  const [gravando, setGravando] = useState(false);
+  useEffect(() => {
+    if (!abrir) return;
+    const q = busca.trim();
+    if (q.length < 2) {
+      setItens(null);
+      return;
+    }
+    const t = setTimeout(() => {
+      apiDc("GET", "/api/postos-servico/contratos-omie?q=" + encodeURIComponent(q))
+        .then((r) => {
+          if (r.__status !== 200) throw new Error(String(r.erro || "Não foi possível buscar os contratos."));
+          setItens((r.itens as ContratoOmie[]) || []);
+        })
+        .catch((e) => setErro(e instanceof Error ? e.message : "Não foi possível buscar os contratos."));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [busca, abrir]);
+  async function gravar(c: ContratoOmie | null) {
+    setGravando(true);
+    setErro("");
+    try {
+      const r = await apiDc("POST", "/api/postos-servico/postos/" + props.postoId + "/contrato", { contratoId: c ? c.id : null });
+      if (r.__status !== 200) throw new Error(String(r.erro || "Não foi possível gravar o contrato."));
+      props.onFeito(c ? "Contrato " + (c.numero || "s/ nº") + " ligado ao posto." : "Contrato desligado do posto.");
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível gravar o contrato.");
+      setGravando(false);
+    }
+  }
+  const linha = (c: ContratoOmie) => (
+    <>
+      <b>{c.numero || "s/ nº"}</b> · {c.cliente || "—"}
+      <span className="os-mute">
+        {" "}· {c.empresa} · {c.situacao}
+        {c.valor != null ? " · " + brl(c.valor) + "/mês" : ""}
+      </span>
+    </>
+  );
+  return (
+    <div className="ps-situacao">
+      <span className="flabel">Contrato na Omie</span>
+      {props.atual ? (
+        <span>
+          {props.atual.sumiu ? <b>Contrato {props.atual.id} não está mais na lista da Omie</b> : linha(props.atual)}
+          {props.atual.por ? <span className="os-mute"> · ligado por {props.atual.por}</span> : null}
+        </span>
+      ) : (
+        <span className="os-mute">Nenhum contrato ligado. Ligando, o posto aparece em Faturamento › Todos os contratos.</span>
+      )}
+      {!abrir ? (
+        <div className="ps-ctr-acoes">
+          <button type="button" className="btn-ghost sm" onClick={() => setAbrir(true)}>
+            {props.atual ? "Trocar contrato…" : "Ligar contrato…"}
+          </button>
+          {props.atual ? (
+            <button type="button" className="lnk-btn" disabled={gravando} onClick={() => { if (window.confirm("Desligar o contrato deste posto?")) void gravar(null); }}>
+              Desligar
+            </button>
+          ) : null}
+        </div>
+      ) : (
+        <div className="ps-ctr-busca">
+          <input className="field" type="search" value={busca} placeholder="Buscar contrato pelo cliente, número ou CNPJ" aria-label="Buscar contrato na Omie" onChange={(e) => setBusca(e.target.value)} />
+          {itens && !itens.length ? <span className="os-mute">Nenhum contrato encontrado.</span> : null}
+          {(itens || []).map((c) => (
+            <div key={c.id} className="ps-ctr-it">
+              <span>{linha(c)}</span>
+              {props.atual?.id === c.id ? (
+                <span className="os-mute">ligado</span>
+              ) : (
+                <button type="button" className="btn-dark sm" disabled={gravando} onClick={() => void gravar(c)}>
+                  Ligar
+                </button>
+              )}
+            </div>
+          ))}
+          <button type="button" className="lnk-btn ps-add" onClick={() => setAbrir(false)}>
+            Cancelar
+          </button>
+        </div>
+      )}
+      {erro ? <span className="os-erro">{erro}</span> : null}
+    </div>
+  );
+}
+
 function FormPosto(props: { inicial: Posto; funcoes: Funcao[]; empresas: { id: string; nome: string }[]; podeExcluir: boolean; onFechar: () => void; onSalvo: (msg: string) => void }) {
   const [f, setF] = useState(props.inicial);
   const [cli, setCli] = useState<Parceiro[]>([]);
@@ -2399,6 +2493,7 @@ function FormPosto(props: { inicial: Posto; funcoes: Funcao[]; empresas: { id: s
           )}
         </div>
       ) : null}
+      {f.id ? <ContratoDoPosto postoId={f.id} atual={props.inicial.contrato || null} cliente={props.inicial.cliente} onFeito={(m) => props.onSalvo(m)} /> : null}
       {f.id ? (
         <div className="ps-situacao">
           <span className="flabel">Situação do posto</span>

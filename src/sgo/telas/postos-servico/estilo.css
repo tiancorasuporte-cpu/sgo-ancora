@@ -249,3 +249,6 @@
 .tela-os .ps-cob-fora{background:#F6F6F2;color:#5a5a5a}
 .tela-os .ps-cob-motivo{font-size:12px;color:#8E1B14;font-weight:600}
 .tela-os .ps-cob-24{display:block;background:#FFF1D6;color:#7A4A00;border-left:4px solid #E0A100;border-radius:6px;padding:6px 8px;font:600 12px/1.4 Inter,system-ui,sans-serif}
+.tela-os .ps-ctr-acoes{display:flex;gap:10px;align-items:center}
+.tela-os .ps-ctr-busca{display:flex;flex-direction:column;gap:6px}
+.tela-os .ps-ctr-it{display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid #EEEEEA;border-radius:8px;padding:6px 10px;font-size:13px}
