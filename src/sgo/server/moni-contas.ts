@@ -534,7 +534,7 @@ export async function atenderMoniContas(request: Request): Promise<Response | nu
   const { usuarioSgo, ehAdminSgo } = await import("./sessao");
   const eu = (await usuarioSgo(request)) as Eu | null;
   if (!eu) return json({ erro: "Faça login para continuar." }, 401);
-  if (!ehAdminSgo(eu as never) && !eu.permissoes.includes("fat-contratos")) return json({ erro: "Sem permissão para Contratos / Monitoramento." }, 403);
+  if (!ehAdminSgo(eu as never) && !eu.permissoes.includes("fat-contratos") && !eu.permissoes.includes("fat-todos")) return json({ erro: "Sem permissão para Faturamento / Contratos." }, 403);
   const rota = url.pathname.slice("/api/moni-contas".length) || "/";
   try {
     if (request.method === "GET") {

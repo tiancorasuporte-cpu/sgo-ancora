@@ -106,3 +106,40 @@ table.tbl{width:100%;border-collapse:collapse;font:400 13.5px Inter,sans-serif;m
 @media (max-width:700px){.dl{grid-template-columns:1fr}}
 .tbl tr.lin.alerta td{background:#FDECEA}.tbl tr.lin.alerta:hover td{background:#FAD9D5}
 .obs-c{white-space:pre-wrap;background:#F6F6F2;border-radius:8px;padding:10px 12px;font-size:13.5px;line-height:1.5;box-shadow:inset 0 0 0 1px #E6E6E0;overflow-wrap:anywhere}
+/* rateio do contrato entre serviços */
+.rat-msg{padding:10px 12px;border-radius:10px;border:1px solid #E8C76A;background:#FFF8E1;color:#3A3000;font-size:13px;line-height:1.5}
+.rat-tbl td{vertical-align:middle}
+.rat-tbl .field{min-height:36px;padding:6px 8px;font-size:13px}
+.rat-tbl input.field{text-align:right;width:96px}
+.rat-tbl td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rat-res{display:flex;gap:16px;flex-wrap:wrap;padding:10px 12px;border-radius:8px;background:#F6F6F2;font-size:13px}
+.rat-res b{font-variant-numeric:tabular-nums}
+.rat-res .ruim{color:#8E1B1B}
+.rat-acerto{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 12px;border-radius:10px;border:1px solid #E8C76A;background:#FFF8E1;font-size:13px}
+.rat-barra{display:flex;height:10px;border-radius:6px;overflow:hidden;background:#E6E6E0;margin:6px 0 8px}
+.rat-barra span{display:block;height:100%}
+.rat-leg{display:flex;flex-direction:column;gap:3px;font-size:13px}
+.rat-leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+@media (max-width:640px){.rat-tbl input.field{width:84px}}
+#mrat{z-index:70}
+.rat-acerto[hidden],.rat-msg[hidden]{display:none}
+table.tbl.rat-tbl{min-width:620px}
+.rat-tbl td,.rat-tbl th{padding:8px 6px}
+.rat-tbl select.field{width:100%;min-width:130px}
+.btn[hidden]{display:none}
+a.btn{text-decoration:none}
+.seg[hidden],.chips[hidden]{display:none}
+.sel-f{display:flex;gap:10px;flex:2 1 520px;flex-wrap:wrap}
+.sel-f[hidden]{display:none}
+.sel-f select.field{flex:1 1 170px;width:auto;min-height:42px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.kcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.kcards[hidden]{display:none}
+.kc{background:#fff;border:1px solid #E6E6E0;border-left:4px solid #141414;border-radius:10px;padding:10px 14px}
+.kc-v{font:800 20px Inter,sans-serif;color:#141414;white-space:nowrap}
+.kc-t{font:600 12.5px Inter,sans-serif;color:#3A3A3A;margin-top:2px}
+#aba-contratos .filtros{flex-wrap:nowrap}
+#aba-contratos .busca{flex:1 1 220px;min-width:180px}
+.sel-f{flex:3 1 540px;flex-wrap:nowrap}
+.sel-f select.field{flex:1 1 0;min-width:0}
+@media (max-width:900px){#aba-contratos .filtros,.sel-f{flex-wrap:wrap}.sel-f select.field{flex:1 1 160px}}

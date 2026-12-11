@@ -48,6 +48,8 @@ async function instalar() {
   await garantirMoniVinculos(sql);
   const { garantirPreventivas } = await import("./preventivas");
   await garantirPreventivas(sql);
+  const { garantirRateio } = await import("./contrato-rateio");
+  await garantirRateio(sql);
   const { garantirTicketRecorrencias } = await import("./ticket-recorrencias");
   await garantirTicketRecorrencias(sql);
   await garantirTicketEmTeste(sql);
@@ -167,12 +169,29 @@ async function garantirMoniVinculos(sql: ReturnType<typeof sgoSql>) {
   await sql.unsafe(`
     with novo as (
       insert into sgo.menu_itens (id, grupo, titulo, ordem, destino, url, ativo, pai)
-      values ('fat-contratos', 'Faturamento', 'Contratos / Monitoramento', 76, 'novo', '/faturamento/contratos', 1, null)
+      values ('fat-contratos', 'Faturamento / Contratos', 'Contas Moni', 76, 'novo', '/faturamento/contratos', 1, null)
       on conflict (id) do nothing
       returning id
     )
     insert into sgo.usuario_permissoes (usuario_id, item_id)
     select p.usuario_id, n.id from sgo.usuario_permissoes p cross join novo n where p.item_id = 'mon-contas'
+    on conflict do nothing
+  `);
+  // Faturamento / Contratos: o grupo muda de nome, "Contratos / Monitoramento" vira "Contas Moni" e entra
+  // "Todos os contratos" (todos os contratos da Omie, com valor, observação e rateio). Quem via Contas Moni ganha o acesso.
+  await sql.unsafe(`
+    update sgo.menu_itens set grupo = 'Faturamento / Contratos' where grupo = 'Faturamento';
+    update sgo.menu_itens set titulo = 'Contas Moni' where id = 'fat-contratos' and titulo = 'Contratos / Monitoramento';
+  `);
+  await sql.unsafe(`
+    with novo as (
+      insert into sgo.menu_itens (id, grupo, titulo, ordem, destino, url, ativo, pai)
+      select 'fat-todos', 'Faturamento / Contratos', 'Todos os contratos', coalesce((select ordem from sgo.menu_itens where id = 'fat-contratos'), 76) + 1, 'novo', '/faturamento/todos-contratos', 1, null
+      on conflict (id) do nothing
+      returning id
+    )
+    insert into sgo.usuario_permissoes (usuario_id, item_id)
+    select p.usuario_id, n.id from sgo.usuario_permissoes p cross join novo n where p.item_id = 'fat-contratos'
     on conflict do nothing
   `);
   // Atualizações automáticas (Moni a cada 15 min; contratos Omie à meia-noite): última execução de cada uma.

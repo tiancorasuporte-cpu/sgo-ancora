@@ -84,3 +84,10 @@
 .tela-os .pv-neg{color:#B3261E}
 .tela-os .pv-kpi-dark .pv-neg{color:#FF8A80}
 .tela-os .pv-aviso{background:#FFF4E6;border:1px solid #F2C9A0;color:#7A4A00;border-radius:10px;padding:10px 12px;font:600 13px Inter,sans-serif}
+.tela-os .pv-rateio{border:1px solid #E8C76A;background:#FFF8E1;border-radius:10px;padding:10px 12px;font:400 13px/1.45 Inter,sans-serif;color:#3A3000;display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.tela-os .pv-rateio ul{margin:0;padding-left:18px}
+.tela-os .pv-rateio .btn-ghost{margin-left:4px}
+.tela-os .pv-rateio.pv-rateio-ok{display:block;background:#EEF7EE;border-color:#B9DDB9;color:#1F3A1F}
+.tela-os .pv-rateio.pv-semprev{margin:0 0 14px;background:#FDECEC;border-color:#E9A5A5;color:#5A1212}
+.tela-os .pv-semprev ul{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:6px}
+.tela-os .pv-semprev li{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}

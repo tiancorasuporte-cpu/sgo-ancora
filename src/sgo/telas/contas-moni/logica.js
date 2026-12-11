@@ -2,7 +2,9 @@
 
 "use strict";
 var $ = function (s) { return document.querySelector(s); };
-var S = { d: null, aba: "contas", q: "", emp: "todas", st: "pend", sel: {}, lim: 200, aberto: null, abertoCtr: null, alvo: null, q2: "", app2: "", sit2: null, sitM: "", lim2: 200 };
+// Faturamento / Contratos › Todos os contratos abre esta mesma tela com ?modo=todos.
+var MODO_TODOS = new URLSearchParams(location.search).get("modo") === "todos";
+var S = { d: null, aba: MODO_TODOS ? "todos" : "contas", vinc: "", q: "", emp: "todas", st: "pend", sel: {}, lim: 200, aberto: null, abertoCtr: null, alvo: null, q2: "", app2: "", sit2: null, sitM: "", lim2: 200 };
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
 function brl(n) { return n == null || n === "" ? "—" : Number(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }); }
 function num(n) { return Number(n || 0).toLocaleString("pt-BR"); }
@@ -160,6 +162,12 @@ function acao(corpo, ok) {
   });
 }
 function vincular(refs, contratoId) {
+  return conferirRateio(contratoId).then(function (r) {
+    if (r === "parar") { toast("Nada foi vinculado."); return; }
+    return vincularDireto(refs, contratoId);
+  });
+}
+function vincularDireto(refs, contratoId) {
   return acao({ acao: "vincular", contas: refs, contratoId: contratoId }, function (r) { return r.contas ? num(r.contas) + (r.contas === 1 ? " conta vinculada." : " contas vinculadas.") : "Já estava vinculada a este contrato."; });
 }
 function aceitarSugestoes(L) {
@@ -216,8 +224,11 @@ function abrir(k) {
   h += '<div class="sec">Contrato Omie</div><div class="full">' + (i.contrato ? celContrato(i) + '<div class="sub" style="margin-top:4px">Desde ' + dataBR(i.desde) + "</div>" : i.isencao ? "<b>Sem cobrança</b> · " + esc(i.isencao) + '<div class="sub">Desde ' + dataBR(i.desde) + "</div>" : '<span class="sub">Nenhum contrato.</span>') +
     (i.cancelada ? "" : '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn adv sm" id="g-ctr">' + (i.contrato ? "Trocar contrato" : "Escolher contrato") + '</button><button type="button" class="btn ghost sm" id="g-ise">Sem cobrança…</button>' + (i.contrato || i.isencao ? '<button type="button" class="btn danger sm" id="g-des">Desvincular</button>' : "") + "</div>") + "</div>";
   if (!i.contrato && !i.isencao && i.sugestoes.length) h += '<div class="sec">Sugestões</div><div class="full lista-c">' + i.sugestoes.map(function (x) { return '<div class="it-c sugerido"><div><div class="t">' + esc(x.numero || "s/ nº") + " · " + esc(x.cliente || "") + '</div><div class="sub">' + esc([x.app, x.doc ? doc(x.doc) : "", brl(x.valor), num(x.contas) + " conta(s)"].join(" · ")) + '</div></div><button type="button" class="btn adv sm" data-gv="' + x.id + '">Vincular</button></div>'; }).join("") + "</div>";
+  if (i.contrato) h += '<div class="sec">Rateio do contrato entre serviços</div><div class="full" id="gc-rat"><div class="sub">Carregando…</div></div>';
   h += '<div class="sec">Histórico</div><div class="hist" id="g-hist"><div class="sub">Carregando…</div></div>';
   $("#g-corpo").innerHTML = h;
+  S.ratId = i.contrato ? i.contrato.id : null;
+  if (i.contrato) carregarRateioGaveta(i.contrato.id);
   $("#fundo").classList.add("on"); $("#gav").classList.add("on");
   var r = ref(i), tit = "Conta " + i.conta + " · " + i.nome;
   if ($("#g-ctr")) $("#g-ctr").onclick = function () { escolherContrato([r], tit); };
@@ -249,34 +260,66 @@ var SITC = { "10": "Ativo", "00": "Em elaboração", "90": "Suspenso", "99": "Ca
 function stCtr(x) { return '<span class="st ' + (x.situacao === "10" ? "st-vinculada" : x.situacao === "99" || x.situacao === "EX" ? "st-cancelada" : "st-sugerida") + '">' + esc(x.situacaoLabel || SITC[x.situacao] || x.situacao) + "</span>"; }
 function contasDoContrato(id) { return S.d.itens.filter(function (i) { return i.contrato && i.contrato.id === id; }); }
 function contratos() {
-  if (!S.d || S.aba === "contas") return;
-  var moni = S.aba === "moni";
-  var base = S.d.contratos.filter(function (x) { return moni ? x.contas > 0 : x.contas === 0; });
+  if (!S.d || S.aba === "contas") { if ($("#c-acerto")) $("#c-acerto").hidden = true; return; }
+  carregarAcerto(false);
+  var moni = S.aba === "moni", todos = S.aba === "todos";
+  var base = S.d.contratos.filter(function (x) { return todos || (moni ? x.contas > 0 : x.contas === 0); });
+  // Todos os contratos: filtros em seletores numa linha só (tipo · situação · empresa) no lugar dos botões.
+  $("#f-todos").hidden = !todos; $("#chips-sit").hidden = todos; $("#chips2").hidden = todos;
+  if (todos) {
+    var serv = S.servCtr || {};
+    var temServ = function (x, s) { return !!serv[x.id] && serv[x.id][s] != null; };
+    var TIPOS = [["", "Todos os contratos", function () { return true; }], ["com", "Com conta do Moni", function (x) { return x.contas > 0; }], ["sem", "Sem conta do Moni", function (x) { return x.contas === 0; }],
+      ["preventiva", "Com preventiva", function (x) { return temServ(x, "preventiva"); }], ["comodato", "Com locação / comodato", function (x) { return temServ(x, "comodato"); }]];
+    $("#f-vinc").innerHTML = TIPOS.map(function (t) { return '<option value="' + t[0] + '"' + (S.vinc === t[0] ? " selected" : "") + ">" + t[1] + " (" + num(base.filter(t[2]).length) + ")</option>"; }).join("");
+    var fT = TIPOS.filter(function (t) { return t[0] === S.vinc; })[0] || TIPOS[0];
+    base = base.filter(fT[2]);
+  }
   // situação: em "Demais" começa só nos ativos (os cancelados sem conta não interessam no dia a dia)
   var sits = {}; base.forEach(function (x) { sits[x.situacao] = (sits[x.situacao] || 0) + 1; });
   if (!moni && S.sit2 == null) S.sit2 = "10";
   var sit = moni ? S.sitM || "" : S.sit2 || "";
+  if (todos) $("#f-sit").innerHTML = '<option value="">Todas as situações (' + num(base.length) + ")</option>" + ["10", "90", "00", "99", "EX"].filter(function (k) { return sits[k]; }).map(function (k) { return '<option value="' + k + '"' + (sit === k ? " selected" : "") + ">" + SITC[k] + " (" + num(sits[k]) + ")</option>"; }).join("");
   $("#chips-sit").innerHTML = '<button type="button" class="chip' + (!sit ? " on" : "") + '" data-sit="">Todas as situações <em>' + num(base.length) + "</em></button>" +
     ["10", "90", "00", "99", "EX"].filter(function (k) { return sits[k]; }).map(function (k) { return '<button type="button" class="chip' + (sit === k ? " on" : "") + '" data-sit="' + k + '">' + SITC[k] + " <em>" + num(sits[k]) + "</em></button>"; }).join("");
   var L1 = base.filter(function (x) { return !sit || x.situacao === sit; }), apps = {};
   L1.forEach(function (x) { apps[x.app] = (apps[x.app] || 0) + 1; });
   if (S.app2 && !apps[S.app2]) S.app2 = "";
+  if (todos) $("#f-app").innerHTML = '<option value="">Todas as empresas (' + num(L1.length) + ")</option>" + Object.keys(apps).sort().map(function (a) { return '<option value="' + esc(a) + '"' + (S.app2 === a ? " selected" : "") + ">" + esc(a) + " (" + num(apps[a]) + ")</option>"; }).join("");
   $("#chips2").innerHTML = '<button type="button" class="chip' + (!S.app2 ? " on" : "") + '" data-app="">Todas as empresas Omie <em>' + num(L1.length) + "</em></button>" + Object.keys(apps).sort().map(function (a) { return '<button type="button" class="chip' + (S.app2 === a ? " on" : "") + '" data-app="' + esc(a) + '">' + esc(a) + " <em>" + num(apps[a]) + "</em></button>"; }).join("");
   var q = norm(S.q2), qd = S.q2.replace(/\D/g, "");
   var F = L1.filter(function (x) { return (!S.app2 || x.app === S.app2) && (!q || norm([x.numero, x.cliente, x.descricao, x.observacao, x.dadosAdic].join(" ")).indexOf(q) >= 0 || (qd.length >= 3 && String(x.doc || "").indexOf(qd) >= 0)); })
     .sort(function (a, b) { return moni ? (b.contas - a.contas) || String(a.cliente || "").localeCompare(String(b.cliente || ""), "pt-BR") : String(a.cliente || "").localeCompare(String(b.cliente || ""), "pt-BR"); });
-  $("#c-info").innerHTML = moni
+  $("#c-info").innerHTML = todos
+    ? "<b>Todos os contratos da Omie</b>, com ou sem conta do Moni ligada. Clique no contrato para ver valor, observação, rateio entre serviços e as contas ligadas."
+    : moni
     ? "Contratos da Omie que têm <b>conta do Moni ligada</b>. Clique no contrato para ver todas as contas dele. Em vermelho: contrato que não está ativo na Omie, mas tem conta ligada."
     : "Contratos da Omie <b>sem nenhuma conta do Moni</b>. Pode ser cobrança de quem não está sendo monitorado, ou contrato de outro serviço (portaria, rastreamento…). Clique para ligar contas a ele.";
-  $("#th2").innerHTML = "<tr><th>Empresa Omie</th><th>Contrato</th><th>Cliente</th><th>CPF/CNPJ</th><th>Situação</th><th style=\"text-align:right\">Valor mensal</th>" + (moni ? '<th style="text-align:right">Contas</th>' : "<th>Descrição</th>") + "</tr>";
+  $("#th2").innerHTML = "<tr><th>Empresa Omie</th><th>Contrato</th><th>Cliente</th><th>CPF/CNPJ</th><th>Situação</th><th style=\"text-align:right\">Valor mensal</th>" + (todos ? '<th style="text-align:right">Contas Moni</th><th>Descrição</th>' : moni ? '<th style="text-align:right">Contas</th>' : "<th>Descrição</th>") + "</tr>";
   $("#tb2").innerHTML = F.length ? F.slice(0, S.lim2).map(function (x) {
     var canc = moni ? contasDoContrato(x.id).filter(function (i) { return i.cancelada; }).length : 0;
     var alerta = moni && x.situacao !== "10";
     return '<tr class="lin' + (alerta ? " alerta" : "") + '" data-c="' + x.id + '" tabindex="0"><td>' + esc(x.app) + "</td><td><b>" + esc(x.numero || "s/ nº") + "</b></td><td>" + esc(x.cliente || "—") + "</td><td>" + esc(x.doc ? doc(x.doc) : "—") + "</td><td>" + stCtr(x) + '</td><td class="num">' + brl(x.valor) + "</td>" +
-      (moni ? '<td class="num"><b>' + num(x.contas) + "</b>" + (canc ? '<div class="al">' + canc + " cancelada(s) no Moni</div>" : "") + "</td>" : '<td class="sub">' + esc(x.descricao || "") + "</td>") + "</tr>";
-  }).join("") + (F.length > S.lim2 ? '<tr><td colspan="7"><div class="mais"><button type="button" class="btn ghost sm" id="b-mais2">Mostrar mais ' + num(Math.min(200, F.length - S.lim2)) + " de " + num(F.length - S.lim2) + "</button></div></td></tr>" : "")
-    : '<tr><td colspan="7" class="vazio">Nenhum contrato neste filtro.</td></tr>';
-  $("#contagem2").textContent = num(F.length) + (F.length === 1 ? " contrato" : " contratos") + (moni ? " · " + num(F.reduce(function (s, x) { return s + x.contas; }, 0)) + " contas ligadas" : "");
+      (todos ? '<td class="num">' + (x.contas ? "<b>" + num(x.contas) + "</b>" : '<span class="sub">—</span>') + '</td><td class="sub">' + esc(x.descricao || "") + "</td>" : moni ? '<td class="num"><b>' + num(x.contas) + "</b>" + (canc ? '<div class="al">' + canc + " cancelada(s) no Moni</div>" : "") + "</td>" : '<td class="sub">' + esc(x.descricao || "") + "</td>") + "</tr>";
+  }).join("") + (F.length > S.lim2 ? '<tr><td colspan="8"><div class="mais"><button type="button" class="btn ghost sm" id="b-mais2">Mostrar mais ' + num(Math.min(200, F.length - S.lim2)) + " de " + num(F.length - S.lim2) + "</button></div></td></tr>" : "")
+    : '<tr><td colspan="8" class="vazio">Nenhum contrato neste filtro.</td></tr>';
+  if (todos) cardsTodos(F);
+  $("#contagem2").textContent = num(F.length) + (F.length === 1 ? " contrato" : " contratos") + (moni || todos ? " · " + num(F.reduce(function (s, x) { return s + x.contas; }, 0)) + " contas ligadas" : "");
+}
+// Cards de Todos os contratos: somam só o que está no filtro (ativos, por padrão).
+function cardsTodos(F) {
+  var serv = S.servCtr || {}, soma = function (L, f) { return L.reduce(function (s, x) { return s + (f(x) || 0); }, 0); };
+  var fatia = function (s) { return function (x) { return serv[x.id] ? serv[x.id][s] || 0 : 0; }; };
+  var com = F.filter(function (x) { return x.contas > 0; });
+  var nPrev = F.filter(function (x) { return fatia("preventiva")(x) > 0; }).length, nCom = F.filter(function (x) { return fatia("comodato")(x) > 0; }).length;
+  var C = [
+    ["Contratos no filtro", num(F.length), "", "#141414"],
+    ["Valor mensal total", brl(soma(F, function (x) { return x.valor; })), "soma da mensalidade na Omie", "#FFD200"],
+    ["Com conta do Moni", brl(soma(com, function (x) { return x.valor; })), num(com.length) + (com.length === 1 ? " contrato" : " contratos"), CORES.monit],
+    ["Preventiva (rateio)", brl(soma(F, fatia("preventiva"))), num(nPrev) + (nPrev === 1 ? " contrato" : " contratos"), CORES.preventiva],
+    ["Locação / Comodato (rateio)", brl(soma(F, fatia("comodato"))), num(nCom) + (nCom === 1 ? " contrato" : " contratos"), CORES.comodato],
+  ];
+  $("#c-cards").innerHTML = C.map(function (c) { return '<div class="kc" style="border-left-color:' + c[3] + '"><div class="kc-v">' + c[1] + '</div><div class="kc-t">' + c[0] + "</div>" + (c[2] ? '<div class="sub">' + c[2] + "</div>" : "") + "</div>"; }).join("");
 }
 function obsHtml(obs, adic, carregando) {
   var h = "";
@@ -288,7 +331,7 @@ function obsHtml(obs, adic, carregando) {
 }
 function abrirContrato(id) {
   var x = S.d.contratos.filter(function (c) { return c.id === id; })[0]; if (!x) return;
-  S.aberto = null; S.abertoCtr = id;
+  S.aberto = null; S.abertoCtr = id; S.ratId = id;
   var L = contasDoContrato(id).sort(function (a, b) { return (a.empresa - b.empresa) || String(a.conta).localeCompare(String(b.conta), "pt-BR", { numeric: true }); });
   $("#g-k").textContent = x.app + " · contrato Omie";
   $("#g-t").textContent = (x.numero || "s/ nº") + " · " + (x.cliente || "");
@@ -296,6 +339,7 @@ function abrirContrato(id) {
     "<dt>Cliente</dt><dd>" + esc(x.cliente || "—") + "</dd><dt>CPF/CNPJ</dt><dd>" + esc(x.doc ? doc(x.doc) : "—") + "</dd>" +
     "<dt>Valor mensal</dt><dd>" + brl(x.valor) + "</dd><dt>Vigência</dt><dd>" + dataBR(x.inicio) + (x.fim ? " até " + dataBR(x.fim) : "") + "</dd>" +
     (x.descricao ? "<dt>Descrição</dt><dd>" + esc(x.descricao) + "</dd>" : "") + "</dl>";
+  h += '<div class="sec">Rateio do contrato entre serviços</div><div class="full" id="gc-rat"><div class="sub">Carregando…</div></div>';
   h += '<div class="sec">Observação do contrato (Omie)</div><div class="full" id="gc-obs">' + obsHtml(x.observacao, x.dadosAdic, "Lendo a observação na Omie…") + "</div>";
   h += '<div class="sec">Contas ligadas (' + L.length + ")</div>";
   h += L.length ? '<div class="full lista-c">' + L.map(function (i) {
@@ -304,6 +348,7 @@ function abrirContrato(id) {
   h += '<div class="sec">Ligar outra conta a este contrato</div><div class="full"><label for="gc-q" style="position:absolute;width:1px;height:1px;overflow:hidden">Buscar conta no Moni</label><input id="gc-q" class="field" type="search" placeholder="Buscar conta no Moni pelo código, nome ou endereço"><div class="lista-c" id="gc-l" style="margin-top:6px"></div></div>';
   $("#g-corpo").innerHTML = h;
   $("#fundo").classList.add("on"); $("#gav").classList.add("on");
+  carregarRateioGaveta(id);
   $("#g-corpo").onclick = function (e) {
     var v = e.target.closest("[data-ver]"); if (v) { abrir(v.dataset.ver); return; }
     var d = e.target.closest("[data-des]");
@@ -333,6 +378,170 @@ function abrirContrato(id) {
     }, 300);
   };
 }
+
+// ---------- rateio do contrato entre serviços (preventiva, portaria, comodato…) ----------
+var CORES = { preventiva: "#2F6FDB", portaria: "#141414", hibrida: "#6B6B6B", monit: "#1E8E5A", rastreio: "#8A5CD1", acesso: "#C27C0E", postos: "#0E7C86", comodato: "#D14E2B", outros: "#A3A39B" };
+// Serviços que vêm das contas do Moni: se o contrato já tem um deles, ligar mais contas não pergunta de novo.
+var SERV_MONI = { portaria: 1, hibrida: 1, monit: 1, rastreio: 1, acesso: 1, postos: 1 };
+function r2(n) { return Math.round(n * 100) / 100; }
+function numBr(t) { var v = String(t == null ? "" : t).trim(); if (!v) return NaN; return Number(v.indexOf(",") >= 0 ? v.replace(/\./g, "").replace(",", ".") : v); }
+function pctTxt(n) { return n == null ? "—" : String(r2(n)).replace(".", ",") + "%"; }
+/** Mesmo cálculo do servidor (contrato-rateio.ts): R$ de cada parte, o que sobra e se estourou. */
+function calcRat(total, linhas) {
+  var L = linhas.map(function (l) {
+    var v = l.modo === "restante" ? null : numBr(l.valor);
+    var reais = l.modo === "valor" ? (isNaN(v) ? null : v) : l.modo === "pct" ? (total == null || isNaN(v) ? null : r2(total * v / 100)) : null;
+    return { servico: l.servico, modo: l.modo, valor: l.valor, reais: reais };
+  });
+  var fixo = r2(L.reduce(function (s, l) { return s + (l.reais || 0); }, 0));
+  var temRest = L.some(function (l) { return l.modo === "restante"; });
+  var sobra = total == null ? null : r2(total - fixo);
+  L.forEach(function (l) { if (l.modo === "restante") l.reais = sobra == null ? null : Math.max(0, sobra); l.pct = total && l.reais != null ? r2(l.reais / total * 100) : null; });
+  return { linhas: L, fixo: fixo, sobra: sobra, estourado: total != null && fixo > total + 0.005, naoRateado: total == null || temRest ? 0 : Math.max(0, sobra || 0), temRest: temRest };
+}
+function nomeServ(id) { var s = (S.servicos || []).filter(function (x) { return x.id === id; })[0]; return s ? s.nome : id; }
+function barraRat(total, linhas, naoRateado) {
+  if (!total) return "";
+  return '<div class="rat-barra" aria-hidden="true">' + linhas.map(function (l) { return l.reais ? '<span style="width:' + Math.min(100, l.reais / total * 100) + "%;background:" + (CORES[l.servico] || "#999") + '"></span>' : ""; }).join("") + "</div>";
+}
+function resumoRatHtml(d) {
+  if (!d.linhas.length) return '<div class="sub">Este contrato ainda não foi dividido entre serviços.' + (d.origens && d.origens.contasMoni ? " Tem " + num(d.origens.contasMoni) + " conta(s) do Moni ligadas." : "") + "</div>";
+  var h = barraRat(d.total, d.linhas, d.naoRateado) + '<div class="rat-leg">' + d.linhas.map(function (l) {
+    return "<div><i style=\"background:" + (CORES[l.servico] || "#999") + '"></i>' + esc(l.nome) + ": <b>" + brl(l.reais) + "</b> (" + pctTxt(l.pct) + ")" + (l.modo === "restante" ? ' <span class="sub">· restante</span>' : l.modo === "pct" ? ' <span class="sub">· ' + pctTxt(l.valor) + " fixo</span>" : "") + "</div>";
+  }).join("");
+  if (d.naoRateado > 0.005) h += '<div class="al" style="color:#7A5A00">Sem serviço definido: ' + brl(d.naoRateado) + " (" + pctTxt(d.total ? d.naoRateado / d.total * 100 : null) + ")</div>";
+  if (d.estourado) h += '<div class="al">⚠ As partes somam ' + brl(d.fixo) + ", mais que o contrato (" + brl(d.total) + ")</div>";
+  return h + "</div>";
+}
+function carregarRateioGaveta(id) {
+  var el = $("#gc-rat"); if (!el) return;
+  api("GET", "/api/contrato-rateio?id=" + id).then(function (d) {
+    S.servicos = d.servicos;
+    var el2 = $("#gc-rat"); if (!el2 || S.ratId !== id) return;
+    var p = d.origens && d.origens.preventivas.length ? '<div class="sub" style="margin-top:6px">Preventiva cadastrada: ' + d.origens.preventivas.map(function (x) { return esc(x.cliente) + (x.ativo ? "" : " (encerrada)"); }).join(", ") + "</div>" : "";
+    el2.innerHTML = resumoRatHtml(d) + p + (d.editar ? '<div style="margin-top:8px"><button type="button" class="btn adv sm" id="gc-rat-ed">' + (d.linhas.length ? "Editar rateio" : "Dividir entre serviços") + "</button></div>" : "");
+    var b = $("#gc-rat-ed"); if (b) b.onclick = function () { abrirRateio(id, { dados: d, depois: function () { carregarRateioGaveta(id); carregarAcerto(true); } }); };
+  }).catch(function (e) { var el3 = $("#gc-rat"); if (el3) el3.innerHTML = '<div class="sub">' + esc(e.message) + "</div>"; });
+}
+/** Abre o editor de rateio. o: { dados, msg, linhas (pré-preenchidas), depois, pular, cancelar }. */
+function abrirRateio(id, o) {
+  o = o || {};
+  var pronto = o.dados ? Promise.resolve(o.dados) : api("GET", "/api/contrato-rateio?id=" + id);
+  return pronto.then(function (d) {
+    S.servicos = d.servicos;
+    S.rat = { id: id, d: d, o: o, linhas: o.linhas || d.linhas.map(function (l) { return { servico: l.servico, modo: l.modo, valor: l.valor == null ? "" : String(l.valor).replace(".", ",") }; }) };
+    var c = d.contrato;
+    $("#mr-t").textContent = (c.numero || "s/ nº") + " · " + (c.cliente || "");
+    $("#mr-sub").innerHTML = esc(c.empresa) + " · valor do contrato <b>" + brl(c.valor) + "/mês</b> · " + esc(c.situacaoLabel || "");
+    $("#mr-msg").hidden = !o.msg; $("#mr-msg").innerHTML = o.msg || "";
+    $("#mr-pular").hidden = !o.pular;
+    $("#mr-ok").textContent = o.pular ? "Salvar rateio e vincular" : "Salvar rateio";
+    $("#mr-ok").disabled = !d.editar;
+    if (!S.rat.linhas.length) S.rat.linhas.push({ servico: "", modo: "restante", valor: "" });
+    desenharRat();
+    $("#mrat").classList.add("on");
+  }).catch(function (e) { toast(e.message); if (o.cancelar) o.cancelar(); });
+}
+function desenharRat() {
+  var R = S.rat, total = R.d.contrato.valor, c = calcRat(total, R.linhas.filter(function (l) { return l.servico; }));
+  var usados = {}; R.linhas.forEach(function (l) { if (l.servico) usados[l.servico] = 1; });
+  var k = 0;
+  $("#mr-tb").innerHTML = R.linhas.map(function (l, i) {
+    var calc = l.servico ? c.linhas[k++] : null;
+    var opts = '<option value="">Escolha o serviço…</option>' + S.servicos.map(function (s) { return '<option value="' + s.id + '"' + (s.id === l.servico ? " selected" : "") + (usados[s.id] && s.id !== l.servico ? " disabled" : "") + ">" + esc(s.nome) + "</option>"; }).join("");
+    var outroRest = R.linhas.some(function (x, j) { return j !== i && x.modo === "restante"; });
+    var modos = [["restante", "Restante"], ["valor", "R$ fixo"], ["pct", "% do contrato"]].map(function (m) { return '<option value="' + m[0] + '"' + (m[0] === l.modo ? " selected" : "") + (m[0] === "restante" && outroRest ? " disabled" : "") + ">" + m[1] + "</option>"; }).join("");
+    return '<tr><td><label style="position:absolute;width:1px;height:1px;overflow:hidden" for="mr-s' + i + '">Serviço</label><select class="field" id="mr-s' + i + '" data-i="' + i + '" data-f="servico">' + opts + "</select></td>" +
+      '<td><label style="position:absolute;width:1px;height:1px;overflow:hidden" for="mr-m' + i + '">Forma</label><select class="field" id="mr-m' + i + '" data-i="' + i + '" data-f="modo">' + modos + "</select></td>" +
+      '<td class="num">' + (l.modo === "restante" ? '<span class="sub">o que sobra</span>' : '<label style="position:absolute;width:1px;height:1px;overflow:hidden" for="mr-v' + i + '">' + (l.modo === "pct" ? "Porcentagem" : "Valor em reais") + '</label><input class="field" id="mr-v' + i + '" inputmode="decimal" data-i="' + i + '" data-f="valor" value="' + esc(l.valor) + '" placeholder="' + (l.modo === "pct" ? "0 %" : "0,00") + '">') + "</td>" +
+      '<td class="num">' + (calc ? brl(calc.reais) : "—") + '</td><td class="num">' + (calc ? pctTxt(calc.pct) : "—") + "</td>" +
+      '<td><button type="button" class="btn ghost sm" data-rm="' + i + '" aria-label="Remover esta parte">×</button></td></tr>';
+  }).join("");
+  var h = "<span>Contrato: <b>" + brl(total) + "</b></span><span>Partes fixas: <b>" + brl(c.fixo) + "</b></span>";
+  if (c.estourado) h += '<span class="ruim">⚠ Passa do contrato em <b>' + brl(r2(c.fixo - total)) + "</b></span>";
+  else if (c.temRest) h += "<span>Restante: <b>" + brl(c.sobra) + "</b></span>";
+  else if (total != null) h += "<span" + (c.naoRateado > 0.005 ? ' class="ruim"' : "") + ">Sem serviço definido: <b>" + brl(c.naoRateado) + "</b></span>";
+  $("#mr-res").innerHTML = h;
+}
+function fecharRat(cancelou) {
+  $("#mrat").classList.remove("on");
+  var o = S.rat && S.rat.o; S.rat = null;
+  if (cancelou && o && o.cancelar) o.cancelar();
+}
+function salvarRat() {
+  var R = S.rat; if (!R) return;
+  var L = R.linhas.filter(function (l) { return l.servico; });
+  if (R.linhas.some(function (l) { return !l.servico && (l.modo !== "restante" || String(l.valor).trim()); })) { toast("Escolha o serviço de cada parte (ou remova a linha)."); return; }
+  var c = calcRat(R.d.contrato.valor, L);
+  if (c.estourado) { toast("A soma das partes passa do valor do contrato."); return; }
+  var partes = L.map(function (l) { return { servico: l.servico, modo: l.modo, valor: l.modo === "restante" ? null : String(l.valor).trim() === "" ? null : numBr(l.valor) }; });
+  $("#mr-ok").disabled = true;
+  api("POST", "/api/contrato-rateio", { id: R.id, partes: partes, origem: R.o.pular ? "vínculo Moni" : "contratos" }).then(function () {
+    var o = R.o; S.rat = null; $("#mrat").classList.remove("on");
+    toast("Rateio salvo.");
+    if (o.depois) o.depois();
+  }).catch(function (e) { toast(e.message); }).then(function () { $("#mr-ok").disabled = false; });
+}
+$("#mr-tb").oninput = function (e) { var t = e.target; if (t.dataset.f !== "valor") return; S.rat.linhas[Number(t.dataset.i)].valor = t.value; var pos = t.selectionStart; desenharRat(); var n = $("#mr-v" + t.dataset.i); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (er) { /* campo sem seleção */ } } };
+$("#mr-tb").onchange = function (e) { var t = e.target, f = t.dataset.f; if (!f || f === "valor") return; var l = S.rat.linhas[Number(t.dataset.i)]; l[f] = t.value; if (f === "modo" && t.value === "restante") l.valor = ""; desenharRat(); };
+$("#mr-tb").onclick = function (e) { var b = e.target.closest("[data-rm]"); if (!b) return; S.rat.linhas.splice(Number(b.dataset.rm), 1); desenharRat(); };
+$("#mr-add").onclick = function () { var rest = S.rat.linhas.some(function (l) { return l.modo === "restante"; }); S.rat.linhas.push({ servico: "", modo: rest ? "valor" : "restante", valor: "" }); desenharRat(); };
+$("#mr-ok").onclick = salvarRat;
+$("#mr-canc").onclick = function () { fecharRat(true); };
+$("#mr-x").onclick = function () { fecharRat(true); };
+$("#mr-pular").onclick = function () { var o = S.rat.o; S.rat = null; $("#mrat").classList.remove("on"); if (o.pular) o.pular(); };
+$("#mrat").onclick = function (e) { if (e.target === $("#mrat")) fecharRat(true); };
+
+/** Ao ligar a primeira conta do Moni a um contrato que já tem partes de outros serviços: pergunta o rateio antes. */
+function conferirRateio(contratoId) {
+  var c = S.d && S.d.contratos.filter(function (x) { return x.id === contratoId; })[0];
+  if (c && c.contas > 0) return Promise.resolve("seguir");
+  return api("GET", "/api/contrato-rateio?id=" + contratoId).then(function (d) {
+    S.servicos = d.servicos;
+    if (!d.linhas.length || d.linhas.some(function (l) { return SERV_MONI[l.servico]; })) return "seguir";
+    var total = d.contrato.valor;
+    var ja = d.linhas.map(function (l) { return esc(l.nome) + " <b>" + brl(l.reais) + "</b> (" + pctTxt(l.pct) + ")"; }).join(", ");
+    var rest = d.linhas.filter(function (l) { return l.modo === "restante"; })[0];
+    var linhas = d.linhas.map(function (l) { return { servico: l.servico, modo: l.modo, valor: l.valor == null ? "" : String(l.valor).replace(".", ",") }; });
+    var msg = "Este contrato (" + brl(total) + "/mês) já tem " + ja + ".<br>";
+    if (!rest) {
+      linhas.push({ servico: "monit", modo: "restante", valor: "" });
+      msg += "Disponível: <b>" + brl(d.disponivel) + "</b> (" + pctTxt(total ? d.disponivel / total * 100 : null) + "). Deixei o <b>restante</b> para o serviço destas contas: confira o serviço e salve.";
+    } else {
+      var lr = linhas.filter(function (l) { return l.modo === "restante"; })[0];
+      lr.modo = "valor"; lr.valor = "";
+      linhas.push({ servico: "monit", modo: "restante", valor: "" });
+      msg += "Hoje <b>" + esc(rest.nome) + "</b> fica com " + (d.linhas.length === 1 ? "o contrato inteiro" : "o restante") + ". Informe quanto dele é de " + esc(rest.nome) + "; o serviço destas contas fica com o restante.";
+    }
+    return new Promise(function (res) {
+      abrirRateio(contratoId, { dados: d, linhas: linhas, msg: msg, depois: function () { res("seguir"); }, pular: function () { res("seguir"); }, cancelar: function () { res("parar"); } });
+    });
+  }).catch(function () { return "seguir"; });
+}
+
+// ---------- contratos para acertar ----------
+function carregarAcerto(forcar) {
+  if (S.acerto && !forcar) { desenharAcerto(); return; }
+  api("GET", "/api/contrato-rateio/acerto").then(function (d) { S.acerto = d.itens; desenharAcerto(); }).catch(function () { S.acerto = []; desenharAcerto(); });
+}
+function desenharAcerto() {
+  var el = $("#c-acerto"), L = S.acerto || [];
+  if ($("#mace").classList.contains("on")) abrirAcerto();
+  if (!L.length || S.aba === "contas") { el.hidden = true; return; }
+  el.hidden = false;
+  el.innerHTML = "<span><b>" + num(L.length) + (L.length === 1 ? " contrato precisa" : " contratos precisam") + "</b> de acerto no rateio entre serviços.</span>" + '<button type="button" class="btn dark sm" id="b-acerto">Ver e acertar</button>';
+  $("#b-acerto").onclick = abrirAcerto;
+}
+function abrirAcerto() {
+  var L = S.acerto || [];
+  $("#ma-lista").innerHTML = L.length ? L.map(function (x) {
+    return '<div class="it-c"><div style="min-width:0"><div class="t">' + esc(x.numero || "s/ nº") + " · " + esc(x.cliente) + '</div><div class="sub">' + esc(x.empresa) + " · " + brl(x.valor) + "/mês · " + esc(x.partes) + '</div><div class="al">' + esc(x.motivo) + '</div></div>' + (x.tipo === "sem-preventiva" ? '<a class="btn adv sm" href="/assistencia/preventiva?novo=' + x.id + '">Cadastrar preventiva</a>' : '<button type="button" class="btn adv sm" data-ace="' + x.id + '">Acertar</button>') + "</div>";
+  }).join("") : '<div class="vazio">Nenhum contrato para acertar.</div>';
+  $("#mace").classList.add("on");
+}
+$("#ma-lista").onclick = function (e) { var b = e.target.closest("[data-ace]"); if (!b) return; abrirRateio(Number(b.dataset.ace), { depois: function () { carregarAcerto(true); } }); };
+$("#ma-x").onclick = function () { $("#mace").classList.remove("on"); };
+$("#mace").onclick = function (e) { if (e.target === $("#mace")) $("#mace").classList.remove("on"); };
 
 // ---------- eventos ----------
 $(".seg").onclick = function (e) {
@@ -393,11 +602,16 @@ $("#mi-ok").onclick = function () {
 $("#g-x").onclick = fechar; $("#fundo").onclick = fechar;
 document.addEventListener("keydown", function (e) {
   if (e.key !== "Escape") return;
-  if ($("#mise").classList.contains("on")) fecharIse();
+  if ($("#mrat").classList.contains("on")) fecharRat(true);
+  else if ($("#mace").classList.contains("on")) $("#mace").classList.remove("on");
+  else if ($("#mise").classList.contains("on")) fecharIse();
   else if ($("#mctr").classList.contains("on")) $("#mctr").classList.remove("on");
   else if (S.aberto) fechar();
 });
 $("#q2").oninput = function () { S.q2 = this.value; S.lim2 = 200; contratos(); };
+$("#f-vinc").onchange = function () { S.vinc = this.value; S.lim2 = 200; contratos(); };
+$("#f-sit").onchange = function () { S.sit2 = this.value; S.lim2 = 200; contratos(); };
+$("#f-app").onchange = function () { S.app2 = this.value; S.lim2 = 200; contratos(); };
 $("#chips2").onclick = function (e) { var b = e.target.closest("[data-app]"); if (!b) return; S.app2 = b.dataset.app; S.lim2 = 200; contratos(); };
 $("#chips-sit").onclick = function (e) { var b = e.target.closest("[data-sit]"); if (!b) return; if (S.aba === "moni") S.sitM = b.dataset.sit; else S.sit2 = b.dataset.sit; S.lim2 = 200; contratos(); };
 $("#tb2").onclick = function (e) {
@@ -417,4 +631,12 @@ $("#b-sync").onclick = function () {
     .then(function () { b.disabled = false; b.innerHTML = txt; });
 };
 
+if (MODO_TODOS) {
+  $("#c-cards").hidden = false;
+  api("GET", "/api/contrato-rateio/servicos").then(function (d) { S.servCtr = d.mapa || {}; contratos(); }).catch(function () {});
+  // Só a lista de todos os contratos: sem as abas de contas do Moni.
+  $(".seg").hidden = true;
+  $("#aba-contas").style.display = "none";
+  $("#aba-contratos").style.display = "flex";
+}
 carregar();

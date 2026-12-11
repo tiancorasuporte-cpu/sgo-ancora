@@ -2,7 +2,6 @@
   <div class="seg" role="group" aria-label="Ver">
     <button type="button" data-aba="contas" class="on">Contas monitoradas</button>
     <button type="button" data-aba="moni">Contratos Moni</button>
-    <button type="button" data-aba="demais">Demais contratos</button>
   </div>
   <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
     <div class="sinc" id="sinc"></div>
@@ -39,12 +38,19 @@
   </section>
 
   <section id="aba-contratos" style="display:none;flex-direction:column;gap:14px">
+    <div class="kcards" id="c-cards" hidden></div>
     <div class="info" id="c-info"></div>
+    <div class="rat-acerto" id="c-acerto" hidden></div>
     <div class="filtros">
       <div class="busca">
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5A5A5A" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
         <label for="q2" style="position:absolute;width:1px;height:1px;overflow:hidden">Buscar contrato</label>
         <input id="q2" class="field" type="search" placeholder="Buscar cliente, CPF/CNPJ, número ou descrição…">
+      </div>
+      <div class="sel-f" id="f-todos" hidden>
+        <label for="f-vinc" class="vh">Tipo de contrato</label><select id="f-vinc" class="field"></select>
+        <label for="f-sit" class="vh">Situação</label><select id="f-sit" class="field"></select>
+        <label for="f-app" class="vh">Empresa Omie</label><select id="f-app" class="field"></select>
       </div>
     </div>
     <div class="chips" id="chips-sit" aria-label="Filtrar por situação do contrato"></div>
@@ -88,6 +94,27 @@
     <div class="f"><label class="flabel" for="mi-obs">Observação (opcional)</label><textarea id="mi-obs" class="field" maxlength="500"></textarea></div>
     <div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn ghost" type="button" id="mi-canc">Cancelar</button><button class="btn adv" type="button" id="mi-ok">Marcar sem cobrança</button></div>
   </div>
+</section></div>
+
+<div class="modal" id="mrat"><section class="mbox" role="dialog" aria-modal="true" aria-labelledby="mr-t" style="max-width:760px">
+  <div class="g-topo" style="border-radius:14px 14px 0 0"><div><div class="kick" id="mr-k">Rateio do contrato</div><h2 id="mr-t">Rateio do contrato</h2></div><button class="x" type="button" id="mr-x" aria-label="Fechar">×</button></div>
+  <div class="m-corpo">
+    <div class="rat-msg" id="mr-msg" hidden></div>
+    <div class="sub" id="mr-sub"></div>
+    <div class="tw"><table class="tbl rat-tbl">
+      <thead><tr><th>Serviço</th><th>Forma</th><th style="text-align:right">Valor</th><th style="text-align:right">R$/mês</th><th style="text-align:right">%</th><th><span style="position:absolute;width:1px;height:1px;overflow:hidden">Remover</span></th></tr></thead>
+      <tbody id="mr-tb"></tbody>
+    </table></div>
+    <div><button type="button" class="btn ghost sm" id="mr-add">+ Adicionar serviço</button></div>
+    <div class="rat-res" id="mr-res" role="status"></div>
+    <div class="sub">A soma das partes nunca passa do valor do contrato. Em <b>%</b>, a parte acompanha o reajuste da Omie; em <b>R$</b>, fica fixa. O serviço com <b>Restante</b> (o principal) fica com o que sobra. Nada é enviado para a Omie.</div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap"><button class="btn ghost" type="button" id="mr-pular" hidden>Vincular sem mexer no rateio</button><button class="btn ghost" type="button" id="mr-canc">Cancelar</button><button class="btn adv" type="button" id="mr-ok">Salvar rateio</button></div>
+  </div>
+</section></div>
+
+<div class="modal" id="mace"><section class="mbox" role="dialog" aria-modal="true" aria-labelledby="ma-t" style="max-width:760px">
+  <div class="g-topo" style="border-radius:14px 14px 0 0"><div><div class="kick">Rateio do contrato</div><h2 id="ma-t">Contratos para acertar o rateio</h2></div><button class="x" type="button" id="ma-x" aria-label="Fechar">×</button></div>
+  <div class="m-corpo"><div class="sub">Contratos com as partes somando mais que o valor, ou com a preventiva ficando com o contrato inteiro mesmo tendo contas do Moni ligadas. Acerte cada um uma vez.</div><div class="lista-c" id="ma-lista"></div></div>
 </section></div>
 
 <div class="toast" id="toast" role="status"></div>

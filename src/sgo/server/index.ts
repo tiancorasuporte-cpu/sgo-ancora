@@ -423,6 +423,11 @@ export async function atenderSgo(request: Request): Promise<Response> {
       if (r) return r;
     }
   }
+  if (new URL(request.url).pathname.startsWith("/api/contrato-rateio")) {
+    const { atenderRateio } = await import("./contrato-rateio");
+    const r = await atenderRateio(request);
+    if (r) return r;
+  }
   if (new URL(request.url).pathname.startsWith("/api/preventivas")) {
     const { atenderPreventivas } = await import("./preventivas");
     const r = await atenderPreventivas(request);

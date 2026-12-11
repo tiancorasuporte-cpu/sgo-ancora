@@ -4,7 +4,7 @@ import { TelaIsolada } from "@/sgo/components/TelaIsolada";
 import { exigirLogin } from "@/sgo/lib/guarda";
 import { tela } from "@/sgo/telas/contas-moni";
 
-/** SGO Âncora — Faturamento · Contratos / Monitoramento (contas do Moni × contratos Omie). */
+/** SGO Âncora — Faturamento / Contratos · Contas Moni (contas do Moni × contratos Omie). */
 export const Route = createFileRoute("/faturamento/contratos")({
   beforeLoad: exigirLogin,
   ssr: false,
