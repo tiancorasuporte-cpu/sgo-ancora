@@ -291,13 +291,13 @@ function contratos() {
   $("#chips2").innerHTML = '<button type="button" class="chip' + (!S.app2 ? " on" : "") + '" data-app="">Todas as empresas Omie <em>' + num(L1.length) + "</em></button>" + Object.keys(apps).sort().map(function (a) { return '<button type="button" class="chip' + (S.app2 === a ? " on" : "") + '" data-app="' + esc(a) + '">' + esc(a) + " <em>" + num(apps[a]) + "</em></button>"; }).join("");
   var q = norm(S.q2), qd = S.q2.replace(/\D/g, "");
   var F = L1.filter(function (x) { return (!S.app2 || x.app === S.app2) && (!q || norm([x.numero, x.cliente, x.descricao, x.observacao, x.dadosAdic].join(" ")).indexOf(q) >= 0 || (qd.length >= 3 && String(x.doc || "").indexOf(qd) >= 0)); })
-    .sort(function (a, b) { return moni ? (b.contas - a.contas) || String(a.cliente || "").localeCompare(String(b.cliente || ""), "pt-BR") : String(a.cliente || "").localeCompare(String(b.cliente || ""), "pt-BR"); });
+    .sort(function (a, b) { return S.ord2 ? ordCtr(a, b) : moni ? (b.contas - a.contas) || String(a.cliente || "").localeCompare(String(b.cliente || ""), "pt-BR") : String(a.cliente || "").localeCompare(String(b.cliente || ""), "pt-BR"); });
   $("#c-info").innerHTML = todos
     ? "<b>Todos os contratos da Omie</b>, com ou sem conta do Moni ligada. Clique no contrato para ver valor, observação, rateio entre serviços e as contas ligadas."
     : moni
     ? "Contratos da Omie que têm <b>conta do Moni ligada</b>. Clique no contrato para ver todas as contas dele. Em vermelho: contrato que não está ativo na Omie, mas tem conta ligada."
     : "Contratos da Omie <b>sem nenhuma conta do Moni</b>. Pode ser cobrança de quem não está sendo monitorado, ou contrato de outro serviço (portaria, rastreamento…). Clique para ligar contas a ele.";
-  $("#th2").innerHTML = "<tr><th>Empresa Omie</th><th>Contrato</th><th>Cliente</th><th>CPF/CNPJ</th><th>Situação</th><th style=\"text-align:right\">Valor mensal</th>" + (todos ? '<th style="text-align:right">Contas Moni</th><th>Descrição</th>' : moni ? '<th style="text-align:right">Contas</th>' : "<th>Descrição</th>") + "</tr>";
+  $("#th2").innerHTML = "<tr>" + thOrd("app", "Empresa Omie") + thOrd("numero", "Contrato") + thOrd("cliente", "Cliente") + thOrd("doc", "CPF/CNPJ") + thOrd("situacao", "Situação") + thOrd("valor", "Valor mensal", 1) + (todos ? thOrd("contas", "Contas Moni", 1) + thOrd("descricao", "Descrição") : moni ? thOrd("contas", "Contas", 1) : thOrd("descricao", "Descrição")) + "</tr>";
   $("#tb2").innerHTML = F.length ? F.slice(0, S.lim2).map(function (x) {
     var canc = moni ? contasDoContrato(x.id).filter(function (i) { return i.cancelada; }).length : 0;
     var alerta = moni && x.situacao !== "10";
@@ -308,6 +308,31 @@ function contratos() {
   if (todos) cardsTodos(F);
   $("#contagem2").textContent = num(F.length) + (F.length === 1 ? " contrato" : " contratos") + (moni || todos ? " · " + num(F.reduce(function (s, x) { return s + x.contas; }, 0)) + " contas ligadas" : "");
 }
+// Ordenação da tabela de contratos: clique no cabeçalho. Valor e contas começam do maior; texto e número começam do menor (A→Z, 1→9).
+var ORD_NUM = { valor: 1, contas: 1 };
+function thOrd(k, rot, dir) {
+  var o = S.ord2 && S.ord2.k === k ? S.ord2 : null;
+  return '<th class="ord' + (o ? " on" : "") + '" data-ord="' + k + '"' + (dir ? ' style="text-align:right"' : "") + ' tabindex="0" title="Ordenar por ' + esc(rot.toLowerCase()) + '"' + (o ? ' aria-sort="' + (o.asc ? "ascending" : "descending") + '"' : "") + ">" + esc(rot) + '<span class="seta">' + (o ? (o.asc ? " ▲" : " ▼") : " ↕") + "</span></th>";
+}
+function ordCtr(a, b) {
+  var k = S.ord2.k, r;
+  if (ORD_NUM[k]) r = (Number(a[k]) || 0) - (Number(b[k]) || 0);
+  else if (k === "situacao") r = String(SITC[a.situacao] || a.situacao || "").localeCompare(String(SITC[b.situacao] || b.situacao || ""), "pt-BR");
+  else {
+    var va = String(a[k] == null ? "" : a[k]).trim(), vb = String(b[k] == null ? "" : b[k]).trim();
+    if (!va !== !vb) return va ? -1 : 1; // vazios sempre no fim
+    r = va.localeCompare(vb, "pt-BR", { numeric: true, sensitivity: "base" });
+  }
+  return (S.ord2.asc ? r : -r) || String(a.cliente || "").localeCompare(String(b.cliente || ""), "pt-BR");
+}
+function clicaOrd(e) {
+  var th = e.target.closest("th[data-ord]"); if (!th) return;
+  var k = th.dataset.ord;
+  S.ord2 = S.ord2 && S.ord2.k === k ? { k: k, asc: !S.ord2.asc } : { k: k, asc: !ORD_NUM[k] };
+  S.lim2 = 200; contratos();
+}
+$("#th2").onclick = clicaOrd;
+$("#th2").onkeydown = function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); clicaOrd(e); } };
 // Cards de Todos os contratos: somam só o que está no filtro (ativos, por padrão).
 function cardsTodos(F) {
   var serv = S.servCtr || {}, soma = function (L, f) { return L.reduce(function (s, x) { return s + (f(x) || 0); }, 0); };
@@ -358,7 +383,7 @@ function abrirContrato(id) {
   $("#fundo").classList.add("on"); $("#gav").classList.add("on");
   carregarRateioGaveta(id);
   $("#g-corpo").onclick = function (e) {
-    var v = e.target.closest("[data-ver]"); if (v) { abrir(v.dataset.ver); return; }
+    var v = e.target.closest("[data-ver]"); if (v) { if (MODO_TODOS) location.href = "/monitoramento/contas?conta=" + encodeURIComponent(v.dataset.ver); else abrir(v.dataset.ver); return; }
     var d = e.target.closest("[data-des]");
     if (d) { var i = porChave(d.dataset.des); if (i && confirm("Desvincular a conta " + i.conta + " · " + i.nome + " deste contrato? Ela volta a ficar pendente.")) acao({ acao: "desvincular", contas: [ref(i)] }, function () { return "Conta desvinculada."; }); return; }
     var b = e.target.closest("[data-lig]");

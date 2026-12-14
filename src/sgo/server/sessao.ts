@@ -35,6 +35,7 @@ export const MODULOS_POR_PERMISSAO: Record<string, AppModuleId[]> = {
   "com-orc": ["orcamentos"],
   "com-leads": ["crm"],
   "mon-contas": ["contratos", "contratos_valores"],
+  "mon-rast": ["contratos", "contratos_valores"],
   "fat-contratos": ["contratos", "contratos_valores"],
   "fat-todos": ["contratos", "contratos_valores"],
 };

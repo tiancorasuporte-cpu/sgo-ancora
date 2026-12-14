@@ -143,3 +143,14 @@ a.btn{text-decoration:none}
 .sel-f{flex:3 1 540px;flex-wrap:nowrap}
 .sel-f select.field{flex:1 1 0;min-width:0}
 @media (max-width:900px){#aba-contratos .filtros,.sel-f{flex-wrap:wrap}.sel-f select.field{flex:1 1 160px}}
+
+/* cabeçalho que ordena a tabela de contratos */
+#th2 th.ord { cursor: pointer; user-select: none; white-space: nowrap; }
+#th2 th.ord:hover, #th2 th.ord:focus-visible { color: #fff; outline: none; }
+#th2 th.ord .seta { opacity: .45; font-size: .85em; }
+#th2 th.ord.on .seta { opacity: 1; }
+
+/* contas ligadas na gaveta: os itens não podem ser espremidos pela rolagem da lista */
+.lista-c>.it-c{flex:none}
+.g-corpo>.lista-c{max-height:none;overflow:visible}
+.g-corpo #gc-l{max-height:40vh;overflow:auto}

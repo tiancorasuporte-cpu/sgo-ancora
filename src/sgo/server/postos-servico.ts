@@ -38,6 +38,7 @@ export const DIAS_COBERTOS: Record<string, string> = {
   todos: "Todos os dias",
   "seg-sex": "Segunda a sexta",
   "seg-sab": "Segunda a sábado",
+  sab: "Só sábado",
   dom: "Só domingo",
 };
 /** Tipos de custo extra do posto (o motivo vai na descrição). */
@@ -94,6 +95,7 @@ function cobre(dias: string, iso: string) {
   const w = semana(iso);
   if (dias === "seg-sex") return w >= 1 && w <= 5;
   if (dias === "seg-sab") return w >= 1;
+  if (dias === "sab") return w === 6;
   if (dias === "dom") return w === 0;
   return true;
 }
