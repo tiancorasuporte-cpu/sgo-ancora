@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { apiDc } from "@/sgo/lib/dc";
 import { gravarFotosOs, IncluirFoto } from "@/sgo/telas/os/IncluirFoto";
 import { ligarFinanceiroOs, ligarOmieEnvio } from "@/sgo/telas/os/complementos";
+import { baixarViaCliente, baixarViaInterna, type OsCard } from "@/sgo/telas/os/os-pdf";
 
 /* Assistência › OS finalizadas: OS que já passaram do passo 8 (fechamento com o cliente).
  * Cartões "A enviar para a Omie" / "Enviadas" / "Todas" filtram a lista; as enviadas mostram os números gerados na Omie.
@@ -183,6 +184,7 @@ export function OsFinalizadas() {
   const [sitUltima, setSitUltima] = useState(0);
   const [sitRodando, setSitRodando] = useState(false);
   const [fotoBusy, setFotoBusy] = useState("");
+  const [pdfBusy, setPdfBusy] = useState<"cli" | "int" | "">("");
 
   async function carregarSit() {
     const r = await apiDc("GET", "/api/os/omie-situacao");
@@ -268,6 +270,22 @@ export function OsFinalizadas() {
   function fechar() {
     setAbertaId(null);
     setAberta(null);
+    setPdfBusy("");
+  }
+
+  async function baixarPdf(tipo: "cli" | "int") {
+    if (!aberta?.card) return;
+    setPdfBusy(tipo);
+    setErro("");
+    try {
+      const card = aberta.card as OsCard;
+      if (tipo === "cli") await baixarViaCliente(card);
+      else await baixarViaInterna(card);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível gerar o PDF.");
+    } finally {
+      setPdfBusy("");
+    }
   }
   useEffect(() => {
     if (!abertaId) return;
@@ -753,6 +771,25 @@ export function OsFinalizadas() {
                     </div>
                   </div>
                   )}
+
+                  <div className="os-pdf-row" role="group" aria-label="Baixar PDF da OS">
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      disabled={!!pdfBusy}
+                      onClick={() => void baixarPdf("cli")}
+                    >
+                      {pdfBusy === "cli" ? "Gerando…" : "PDF · via do cliente"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      disabled={!!pdfBusy}
+                      onClick={() => void baixarPdf("int")}
+                    >
+                      {pdfBusy === "int" ? "Gerando…" : "PDF · nossa via"}
+                    </button>
+                  </div>
 
                   <div className="hist-fatos">
                     <span>Técnico: {x.equipe || d.tecnico || "—"}</span>

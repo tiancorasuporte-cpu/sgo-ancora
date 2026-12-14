@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { apiDc } from "@/sgo/lib/dc";
 import { gravarFotosOs, IncluirFoto } from "@/sgo/telas/os/IncluirFoto";
 import { ligarFinanceiroOs } from "@/sgo/telas/os/complementos";
+import { baixarViaCliente, baixarViaInterna, type OsCard } from "@/sgo/telas/os/os-pdf";
 
 type FinOs = { abrir: (id: string) => void; pode: () => Promise<boolean> };
 function finOs(): FinOs | null {
@@ -93,6 +94,8 @@ export function HistoricoOs() {
   const [situacao, setSituacao] = useState<Situacao>("finalizadas");
   const [verFin, setVerFin] = useState(false);
   const [fotoBusy, setFotoBusy] = useState("");
+  const [card, setCard] = useState<OsCard | null>(null);
+  const [pdfBusy, setPdfBusy] = useState<"cli" | "int" | "">("");
 
   // Análise financeira da OS: só para quem tem "Vê análise financeira" (ou administrador)
   useEffect(() => {
@@ -175,11 +178,16 @@ export function HistoricoOs() {
   function fechar() {
     setAberta(null);
     setOs(null);
+    setCard(null);
+    setPdfBusy("");
   }
 
   async function abrir(id: string, silencioso?: boolean) {
     setAberta(id);
-    if (!silencioso) setOs(null);
+    if (!silencioso) {
+      setOs(null);
+      setCard(null);
+    }
     setErro("");
     try {
       const r = await apiDc("GET", "/api/os/historico?id=" + encodeURIComponent(id));
@@ -189,9 +197,24 @@ export function HistoricoOs() {
         return;
       }
       setOs(r.os as Detalhe);
+      setCard((r.card as OsCard) || null);
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível abrir a OS.");
       setAberta(null);
+    }
+  }
+
+  async function baixarPdf(tipo: "cli" | "int") {
+    if (!card || !os || os.excluida) return;
+    setPdfBusy(tipo);
+    setErro("");
+    try {
+      if (tipo === "cli") await baixarViaCliente(card);
+      else await baixarViaInterna(card);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível gerar o PDF.");
+    } finally {
+      setPdfBusy("");
     }
   }
 
@@ -437,6 +460,26 @@ export function HistoricoOs() {
                     <span>Agenda: {os.agenda || "—"}</span>
                     <span>Finalizada: {quando(os.quando) || "—"}</span>
                   </div>
+                  {!os.excluida && card ? (
+                    <div className="os-pdf-row" role="group" aria-label="Baixar PDF da OS">
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        disabled={!!pdfBusy}
+                        onClick={() => void baixarPdf("cli")}
+                      >
+                        {pdfBusy === "cli" ? "Gerando…" : "PDF · via do cliente"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        disabled={!!pdfBusy}
+                        onClick={() => void baixarPdf("int")}
+                      >
+                        {pdfBusy === "int" ? "Gerando…" : "PDF · nossa via"}
+                      </button>
+                    </div>
+                  ) : null}
                   {verFin ? (
                     <button
                       type="button"

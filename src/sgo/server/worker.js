@@ -1270,7 +1270,11 @@ async function historicoOs(env, url) {
     if (!row || Number(row.stage) < 7) return json({ erro: "OS finalizada não encontrada." }, 404);
     let d = {};
     try { d = JSON.parse(row.dados || "{}"); } catch { d = {}; }
-    return json({ os: detalheHistorico(d, row) });
+    return json({
+      os: detalheHistorico(d, row),
+      // Card completo para PDF (via do cliente + nossa via) no Histórico / Finalizadas
+      card: Object.assign({}, d, { id: row.id, num: row.num, stage: Number(row.stage) || 7 }),
+    });
   }
   const todos = [];
   // OS excluídas: a OS some do banco, mas a auditoria guarda o número, quem excluiu e quando
