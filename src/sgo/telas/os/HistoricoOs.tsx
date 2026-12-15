@@ -33,7 +33,7 @@ const SITUACOES: { v: Situacao; label: string }[] = [
   { v: "todas", label: "Todas" },
 ];
 
-type Item = { qtd: string; nome: string; st: string };
+type Item = { qtd: string; nome: string; st: string; usado?: number | null; dev?: number | null };
 type CheckItem = {
   id?: string;
   rotulo: string;
@@ -535,7 +535,9 @@ export function HistoricoOs() {
                       <ul className="hist-ul">
                         {os.itens.map((item, i) => (
                           <li key={item.nome + i}>
-                            {item.qtd} {item.nome}
+                            {item.st === "aplicado" && item.usado != null
+                              ? item.usado + "× " + item.nome + (item.dev ? " · devolvido " + item.dev : "")
+                              : item.qtd + " " + item.nome}
                           </li>
                         ))}
                       </ul>

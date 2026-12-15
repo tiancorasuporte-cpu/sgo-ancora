@@ -57,7 +57,7 @@ type Detalhe = {
   obs: string;
   subproblema: { nome: string; problema: string } | null;
   rel: { texto: string; fotos: string[]; assinatura: string; assinNome: string; por: string; quando: string };
-  itens: { qtd: string; nome: string; st: string }[];
+  itens: { qtd: string; nome: string; st: string; usado?: number | null; dev?: number | null }[];
   checks: { id?: string; nome: string; status: string; obs: string; itens: CheckItem[] }[];
   hist: { quando: string; quem: string; acao: string }[];
 };
@@ -930,7 +930,9 @@ export function OsFinalizadas() {
                       <ul className="hist-ul">
                         {d.itens.map((it, i) => (
                           <li key={it.nome + i}>
-                            {it.qtd} {it.nome}
+                            {it.st === "aplicado" && it.usado != null
+                              ? it.usado + "× " + it.nome + (it.dev ? " · devolvido " + it.dev : "")
+                              : it.qtd + " " + it.nome}
                           </li>
                         ))}
                       </ul>

@@ -902,7 +902,13 @@ function detalheHistorico(d, row) {
     obs: txt(d.obs, 2000),
     subproblema: d.subproblema && d.subproblema.nome ? { nome: txt(d.subproblema.nome, 120), problema: txt(d.subproblema.problema, 120) } : null,
     rel: { texto: txt(rel.texto, 4000), fotos, assinatura, assinNome: txt(rel.assinNome, 120), por: txt(rel.por, 120), quando: txt(rel.quando, 40) },
-    itens: (Array.isArray(d.itens) ? d.itens : []).slice(0, 80).map((i) => ({ qtd: txt(i.qtd, 20), nome: txt(i.nome, 160), st: txt(i.st, 20) })),
+    itens: (Array.isArray(d.itens) ? d.itens : []).slice(0, 80).map((i) => ({
+      qtd: txt(i.qtd, 20),
+      nome: txt(i.nome, 160),
+      st: txt(i.st, 20),
+      usado: i.usado == null || i.usado === "" ? null : osQtdNum(i.usado),
+      dev: i.dev == null || i.dev === "" ? null : osQtdNum(i.dev)
+    })),
     checks: (Array.isArray(d.checks) ? d.checks : []).slice(0, 20).map((ch) => ({
       id: String(ch.id || ""),
       nome: txt(ch.nome, 120),
@@ -1003,16 +1009,39 @@ async function garantirMenuFinalizadas(env) {
   await env.DB.prepare("INSERT INTO menu_itens (id, grupo, titulo, ordem, pai, destino, url, ativo) VALUES (?,?,?,?,?,?,?,1)").bind("at-fin", base.grupo, "OS finalizadas", Number(base.ordem || 0) + 1, base.pai || null, "novo", "/assistencia/finalizadas").run();
   await env.DB.prepare("INSERT INTO usuario_permissoes (usuario_id, item_id) SELECT usuario_id, 'at-fin' FROM usuario_permissoes p WHERE p.item_id = 'at-os' AND NOT EXISTS (SELECT 1 FROM usuario_permissoes x WHERE x.usuario_id = p.usuario_id AND x.item_id = 'at-fin')").run();
 }
+/* Qtd numérica de item da OS ("100x", 90, "90,5"). */
+function osQtdNum(q) {
+  const n = parseFloat(String(q == null ? "" : q).replace(",", ".").replace(/x$/i, ""));
+  return isFinite(n) ? n : 0;
+}
+function osNomeNorm(s) {
+  return String(s == null ? "" : s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+/* Mapa nome → quantidade realmente aplicada (conferência técnico/estoque). */
+function osUsadoPorNome(d) {
+  const out = {};
+  for (const t of Array.isArray(d && d.itens) ? d.itens : []) {
+    if (!t || !t.nome || t.st !== "aplicado") continue;
+    if (t.usado == null || t.usado === "") continue;
+    out[osNomeNorm(t.nome)] = Math.max(0, osQtdNum(t.usado));
+  }
+  return out;
+}
 /* Prévia do que vai para a Omie (mesma regra do envio: produtos da OS/orçamento + material adicional não coberto;
- * mão de obra do fechamento ou, sem fechamento, a prevista no orçamento). O valor final é conferido no envio. */
+ * mão de obra do fechamento ou, sem fechamento, a prevista no orçamento). O valor final é conferido no envio.
+ * Qtd cobrada: se o item foi conferido como aplicado, usa `usado` (o que realmente ficou no cliente), não a qtd do orçamento/saída. */
 function faturamentoPrevio(d) {
   const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
   const f = d.fech && typeof d.fech === "object" ? d.fech : {};
+  const usadoPorNome = osUsadoPorNome(d);
   const produtos = (Array.isArray(d.produtosOrc) ? d.produtosOrc : []).filter((p) => p && (Number(p.qtd) > 0 || p.nome || p.descricao)).map((p) => {
-    const q = Math.max(1, Math.round(Number(p.qtd) || 1));
-    const u = Number(p.preco) || (Number(p.total) || 0) / q;
-    return { descricao: txt(p.descricao || p.nome, 160), codigo: txt(p.codigo, 40), qtd: q, unit: r2(u), total: r2(u * q), origem: d.orcamento && d.orcamento.num ? "Orçamento " + txt(d.orcamento.num, 30) : "Produtos da OS" };
-  });
+    const nome = p.descricao || p.nome;
+    const qOrc = osQtdNum(p.qtd);
+    const k = osNomeNorm(nome);
+    const q = Object.prototype.hasOwnProperty.call(usadoPorNome, k) ? usadoPorNome[k] : Math.max(1, Math.round(qOrc || 1));
+    const u = Number(p.preco) || (qOrc > 0 ? (Number(p.total) || 0) / qOrc : 0);
+    return { descricao: txt(nome, 160), codigo: txt(p.codigo, 40), qtd: q, unit: r2(u), total: r2(u * q), origem: d.orcamento && d.orcamento.num ? "Orçamento " + txt(d.orcamento.num, 30) : "Produtos da OS" };
+  }).filter((p) => p.qtd > 0);
   for (const m of Array.isArray(f.mat) ? f.mat : []) {
     if (!m || !(Number(m.qtd) > 0)) continue;
     const u = m.coberto ? 0 : Number(m.preco) || 0;
@@ -7226,7 +7255,18 @@ async function finCalcular(env, rows) {
       const it = (c.itens || []).find((x) => x && x.pid && finNorm(x.nome) === finNorm(m.descricao));
       itens.push({ descricao: String(m.descricao || ""), codigo: String(m.codigo || ""), pid: it ? Number(it.pid) || null : null, qtd: Number(m.qtd), venda: m.coberto ? 0 : finR2(Number(m.qtd) * (Number(m.preco) || 0)), origem: m.coberto ? "Adicional coberto (sem cobrança)" : "Adicional da OS" });
     }
-    return { r, c, fe, itens, orc };
+    /* orçamento traz a qtd prevista; se a conferência marcou `usado`, cobra só o aplicado */
+    const usadoMap = osUsadoPorNome(c);
+    for (const i of itens) {
+      const k = finNorm(i.descricao);
+      if (!Object.prototype.hasOwnProperty.call(usadoMap, k)) continue;
+      const qOld = Number(i.qtd) || 0;
+      const qNew = usadoMap[k];
+      if (!(qOld > 0) || qNew === qOld) { i.qtd = qNew; continue; }
+      i.venda = finR2((Number(i.venda) || 0) * (qNew / qOld));
+      i.qtd = qNew;
+    }
+    return { r, c, fe, itens: itens.filter((i) => Number(i.qtd) > 0), orc };
   });
   // produtos do cadastro: por id e, sem id, pelo código
   const cods = [...new Set(porOs.flatMap((x) => x.itens.filter((i) => !i.pid && i.codigo).map((i) => i.codigo)))];

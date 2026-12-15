@@ -52,10 +52,32 @@ if (typeof window !== "undefined") {
   }
 
   /* ---------- produtos da OS: orçamento (com descontos) + material adicional do fechamento ---------- */
+  function nomeNorm(s) {
+    return String(s == null ? "" : s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  }
+  function qtdNum(q) {
+    var n = parseFloat(String(q == null ? "" : q).replace(",", ".").replace(/x$/i, ""));
+    return isFinite(n) ? n : 0;
+  }
+  /* Conferência técnico/estoque: cobra a qtd `usado`, não a prevista no orçamento/saída. */
+  function aplicarUsado(c, itens) {
+    var mapa = {};
+    (c.itens || []).forEach(function (t) {
+      if (!t || !t.nome || t.st !== "aplicado") return;
+      if (t.usado == null || t.usado === "") return;
+      mapa[nomeNorm(t.nome)] = Math.max(0, qtdNum(t.usado));
+    });
+    return (itens || []).map(function (p) {
+      var k = nomeNorm(p.descricao);
+      if (!Object.prototype.hasOwnProperty.call(mapa, k)) return p;
+      return Object.assign({}, p, { qtd: mapa[k] });
+    }).filter(function (p) { return Number(p.qtd) > 0; });
+  }
   function deProdutosOrc(c) {
     return (c.produtosOrc || []).filter(function (p) { return p && (Number(p.qtd) > 0 || p.nome || p.descricao); }).map(function (p) {
-      var q = Math.max(1, Math.round(Number(p.qtd) || 1));
-      var u = Number(p.preco) || (q ? (Number(p.total) || 0) / q : 0);
+      var qOrc = qtdNum(p.qtd);
+      var q = Math.max(1, Math.round(qOrc || 1));
+      var u = Number(p.preco) || (qOrc > 0 ? (Number(p.total) || 0) / qOrc : 0);
       return { descricao: String(p.descricao || p.nome || ""), codigo: p.codigo || "", qtd: q, unit: Math.round(u * 100) / 100, origem: "Produtos vinculados da OS" };
     });
   }
@@ -64,7 +86,7 @@ if (typeof window !== "undefined") {
     var extras = (fe.mat || []).filter(function (m) { return m.qtd > 0 && !m.coberto; }).map(function (m) { return { descricao: m.descricao, codigo: m.codigo || "", qtd: m.qtd, unit: Number(m.preco) || 0, origem: "Adicional da OS" }; });
     var ligados = deProdutosOrc(c);
     var orc = c.orcamento && c.orcamento.id;
-    if (!orc) return Promise.resolve({ itens: (ligados.length ? ligados : []).concat(extras), desconto: Number(c.descontoProd) || 0 });
+    if (!orc) return Promise.resolve({ itens: aplicarUsado(c, (ligados.length ? ligados : []).concat(extras)), desconto: Number(c.descontoProd) || 0 });
     return fetch("/api/orcamento-ver/" + encodeURIComponent(orc), { credentials: "same-origin", headers: { "x-sgo": "1" } })
       .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error("não consegui abrir o orçamento " + (c.orcamento.num || ""))); })
       .then(function (j) {
@@ -80,7 +102,7 @@ if (typeof window !== "undefined") {
           var u = (Number(i.preco) || 0) * (1 - Math.min(100, Math.max(0, Number(i.desc) || 0)) / 100) * fator;
           return { descricao: String(i.descricao || ""), codigo: i.codigo || "", qtd: q, unit: Math.round(u * 100) / 100, origem: "Orçamento " + (c.orcamento.num || "") };
         });
-        return { itens: itens.concat(extras), desconto: Math.round(dg * pr / (sub || 1) * 100) / 100 };
+        return { itens: aplicarUsado(c, itens.concat(extras)), desconto: Math.round(dg * pr / (sub || 1) * 100) / 100 };
       });
   }
 
