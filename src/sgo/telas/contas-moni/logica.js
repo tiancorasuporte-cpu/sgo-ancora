@@ -58,6 +58,7 @@ function passaStatus(i, st) {
   if (st === "todas") return true;
   if (st === "cancelada") return i.cancelada && !i.excluida;
   if (st === "excluida") return !!i.excluida;
+  if (st === "resolvido") return alertaResolvido(i);
   if (i.cancelada) return st === "alerta" && i.alertas.length > 0;
   if (st === "pend") return i.status === "sem" || i.status === "sugerida";
   if (st === "alerta") return i.alertas.length > 0;
@@ -65,6 +66,10 @@ function passaStatus(i, st) {
   if (st === "nova") return i.nova && (i.status === "sem" || i.status === "sugerida");
   return i.status === st;
 }
+/** Alerta resolvido e ainda valendo (mesma situação, antes da data de revisão). */
+function alertaResolvido(i) { return !!(i.resolucao && !i.resolucao.vencida && i.alertasResolvidos && i.alertasResolvidos.length); }
+/** Pode marcar na tabela: conta normal, ou cancelada/excluída só para resolver ou reabrir alerta. */
+function selecionavel(i) { return !i.semMoni && (!i.cancelada || i.alertas.length > 0 || alertaResolvido(i)); }
 function lista() {
   var q = norm(S.q).trim(), qd = S.q.replace(/\D/g, "");
   return S.d.itens.filter(function (i) {
@@ -77,18 +82,19 @@ function lista() {
 // ---------- desenho ----------
 function desenhar() {
   if (!S.d) return;
-  var base = S.d.itens.filter(daEmpresa), c = { sem: 0, sugerida: 0, vinculada: 0, isenta: 0, alerta: 0, nova: 0, cancelada: 0, excluida: 0, osp: 0 };
+  var base = S.d.itens.filter(daEmpresa), c = { sem: 0, sugerida: 0, vinculada: 0, isenta: 0, alerta: 0, nova: 0, cancelada: 0, excluida: 0, osp: 0, resolvido: 0 };
   base.forEach(function (i) {
     if (i.alertas.length) c.alerta++;
+    if (alertaResolvido(i)) c.resolvido++;
     if (i.osPendente) c.osp++;
     if (i.cancelada) { if (i.excluida) c.excluida++; else c.cancelada++; return; }
     c[i.status]++;
     if (i.nova && (i.status === "sem" || i.status === "sugerida")) c.nova++;
   });
-  var K = [["pend", "k-sem", c.sem + c.sugerida, "Pendentes (sem contrato)"], ["sugerida", "k-sug", c.sugerida, "Com sugestão pronta"], ["osp", "k-sug", c.osp, "Conectadas por OS · contrato pendente"], ["nova", "k-sem", c.nova, "Novas sem contrato (30 dias)"], ["vinculada", "k-vin", c.vinculada, "Vinculadas"], ["isenta", "k-ise", c.isenta, "Sem cobrança"], ["alerta", "k-al", c.alerta, "Com alerta"]];
+  var K = [["pend", "k-sem", c.sem + c.sugerida, "Pendentes (sem contrato)"], ["sugerida", "k-sug", c.sugerida, "Com sugestão pronta"], ["osp", "k-sug", c.osp, "Conectadas por OS · contrato pendente"], ["nova", "k-sem", c.nova, "Novas sem contrato (30 dias)"], ["vinculada", "k-vin", c.vinculada, "Vinculadas"], ["isenta", "k-ise", c.isenta, "Sem cobrança"], ["alerta", "k-al", c.alerta, "Com alerta"], ["resolvido", "k-vin", c.resolvido, "Alertas resolvidos"]];
   $("#kpis").innerHTML = K.map(function (k) { return '<button type="button" class="kpi ' + k[1] + (S.st === k[0] ? " on" : "") + '" data-st="' + k[0] + '"><b>' + num(k[2]) + "</b><span>" + k[3] + "</span></button>"; }).join("");
-  var CH = [["pend", "Pendentes"], ["sem", "Sem contrato"], ["sugerida", "Sugeridas"], ["vinculada", "Vinculadas"], ["isenta", "Sem cobrança"], ["alerta", "Com alerta"], ["osp", "Contrato pendente (OS)"], ["nova", "Novas"], ["cancelada", "Canceladas no Moni"], ["excluida", "Excluídas no Moni"], ["todas", "Todas"]];
-  var cc = { pend: c.sem + c.sugerida, sem: c.sem, sugerida: c.sugerida, vinculada: c.vinculada, isenta: c.isenta, alerta: c.alerta, osp: c.osp, nova: c.nova, cancelada: c.cancelada, excluida: c.excluida, todas: base.length };
+  var CH = [["pend", "Pendentes"], ["sem", "Sem contrato"], ["sugerida", "Sugeridas"], ["vinculada", "Vinculadas"], ["isenta", "Sem cobrança"], ["alerta", "Com alerta"], ["resolvido", "Alertas resolvidos"], ["osp", "Contrato pendente (OS)"], ["nova", "Novas"], ["cancelada", "Canceladas no Moni"], ["excluida", "Excluídas no Moni"], ["todas", "Todas"]];
+  var cc = { pend: c.sem + c.sugerida, sem: c.sem, sugerida: c.sugerida, vinculada: c.vinculada, isenta: c.isenta, alerta: c.alerta, resolvido: c.resolvido, osp: c.osp, nova: c.nova, cancelada: c.cancelada, excluida: c.excluida, todas: base.length };
   $("#chips").innerHTML = CH.map(function (x) { return '<button type="button" class="chip' + (S.st === x[0] ? " on" : "") + '" data-st="' + x[0] + '" aria-pressed="' + (S.st === x[0]) + '">' + x[1] + " <em>" + num(cc[x[0]]) + "</em></button>"; }).join("");
   var s = S.d.sincronizado, ag = S.d.agenda || {};
   $("#sinc").innerHTML = linhaAgenda("Moni", ag.moni, s.moni, "automático a cada 15 min", ag.auto !== false) + "<br>" + linhaAgenda("Contratos Omie", ag.omie, s.omie, "automático todo dia à meia-noite", ag.auto !== false);
@@ -129,15 +135,15 @@ function tabela() {
   if (!L.length) { tb.innerHTML = '<tr><td colspan="6" class="vazio">' + (S.d.itens.length ? "Nenhuma conta neste filtro." : "Nenhuma conta ainda. Clique em “Sincronizar Moni e Omie”.") + "</td></tr>"; }
   else tb.innerHTML = L.slice(0, S.lim).map(function (i) {
     var k = chave(i), sel = !!S.sel[k];
-    return '<tr class="lin' + (sel ? " sel" : "") + '" data-k="' + k + '"><td class="ck"><input type="checkbox" data-ck="' + k + '"' + (sel ? " checked" : "") + (i.cancelada || i.semMoni ? " disabled" : "") + ' aria-label="Selecionar conta ' + esc(i.conta) + '"></td>' +
+    return '<tr class="lin' + (sel ? " sel" : "") + '" data-k="' + k + '"><td class="ck"><input type="checkbox" data-ck="' + k + '"' + (sel ? " checked" : "") + (selecionavel(i) ? "" : " disabled") + ' aria-label="Selecionar conta ' + esc(i.conta) + '"></td>' +
       "<td><b>" + esc(i.conta) + "</b>" + (i.nova ? '<span class="tag t-nova">nova</span>' : "") + (i.suspensa ? '<span class="tag t-susp">suspensa</span>' : "") + '<div class="sub">' + (i.propria ? "" : '<span class="tag t-terc" style="margin:0">terceira</span> ') + esc(i.empresaNome) + "</div></td>" +
       "<td><div>" + esc(i.nome) + '</div><div class="sub">' + esc([i.doc ? doc(i.doc) : "sem CPF/CNPJ", i.endereco].filter(Boolean).join(" · ")) + "</div></td>" +
       "<td>" + (i.dono ? "<div>" + esc(i.dono.nome) + '</div><div class="sub">' + (i.dono.auto ? "achado pelo CPF/CNPJ" : "definido manualmente") + "</div>" : '<span class="sub">—</span>') + "</td>" +
-      '<td><span class="st st-' + i.status + '">' + ROT[i.status] + "</span>" + (i.osPendente ? '<div class="osp" title="Conectada no fechamento da OS ' + esc(i.osPendente.num) + '"><b>Contrato pendente</b> · OS ' + esc(i.osPendente.num) + (i.osPendente.valor != null ? " · " + brl(i.osPendente.valor) + "/mês" : "") + (i.osPendente.prazo ? " · " + i.osPendente.prazo + " meses" : "") + (i.osPendente.empresaMensal ? " · faturar na " + esc(i.osPendente.empresaMensal) : "") + (i.osPendente.quando ? " · conectada em " + i.osPendente.quando.split("-").reverse().join("/") : "") + "</div>" : "") + i.alertas.map(function (a) { return '<div class="al">⚠ ' + esc(a) + "</div>"; }).join("") + "</td>" +
+      '<td><span class="st st-' + i.status + '">' + ROT[i.status] + "</span>" + (i.osPendente ? '<div class="osp" title="Conectada no fechamento da OS ' + esc(i.osPendente.num) + '"><b>Contrato pendente</b> · OS ' + esc(i.osPendente.num) + (i.osPendente.valor != null ? " · " + brl(i.osPendente.valor) + "/mês" : "") + (i.osPendente.prazo ? " · " + i.osPendente.prazo + " meses" : "") + (i.osPendente.empresaMensal ? " · faturar na " + esc(i.osPendente.empresaMensal) : "") + (i.osPendente.quando ? " · conectada em " + i.osPendente.quando.split("-").reverse().join("/") : "") + "</div>" : "") + i.alertas.map(function (a) { return '<div class="al">⚠ ' + esc(a) + "</div>"; }).join("") + (i.alertaVoltou && i.alertas.length ? '<div class="sub">↺ alerta voltou: ' + esc(i.alertaVoltou) + "</div>" : "") + (alertaResolvido(i) ? '<div class="al-ok">✓ Alerta resolvido · ' + esc(i.resolucao.motivo) + (i.resolucao.revisarEm ? " · revisar em " + dataBR(i.resolucao.revisarEm) : "") + "</div>" : "") + "</td>" +
       "<td>" + celContrato(i) + "</td></tr>";
   }).join("") + (L.length > S.lim ? '<tr><td colspan="6"><div class="mais"><button type="button" class="btn ghost sm" id="b-mais">Mostrar mais ' + num(Math.min(200, L.length - S.lim)) + " de " + num(L.length - S.lim) + "</button></div></td></tr>" : "");
   $("#contagem").textContent = num(L.length) + (L.length === 1 ? " conta" : " contas");
-  var sels = L.filter(function (i) { return !i.cancelada && !i.semMoni; });
+  var sels = L.filter(selecionavel);
   var ckt = $("#ck-todas"); ckt.checked = sels.length > 0 && sels.every(function (i) { return S.sel[chave(i)]; }); ckt.indeterminate = !ckt.checked && sels.some(function (i) { return S.sel[chave(i)]; });
 }
 function selecionadas() { return Object.keys(S.sel).map(porChave).filter(Boolean); }
@@ -145,9 +151,12 @@ function lote() {
   var L = selecionadas(), el = $("#lote");
   if (!L.length) { el.hidden = true; return; }
   var comSug = L.filter(function (i) { return !i.contrato && !i.isencao && i.sugestoes.length; });
+  var comAl = L.filter(function (i) { return i.alertas.length > 0; }), resol = L.filter(alertaResolvido), soAlerta = L.some(function (i) { return i.cancelada; });
+  var bAl = (comAl.length ? '<button type="button" class="btn adv sm" data-l="ral">Resolver alerta (' + num(comAl.length) + ")…</button>" : "") + (resol.length ? '<button type="button" class="btn ghost sm" data-l="reab">Reabrir alerta (' + num(resol.length) + ")</button>" : "");
   el.hidden = false;
+  if (soAlerta) { el.innerHTML = "<span><b>" + num(L.length) + "</b> " + (L.length === 1 ? "conta selecionada" : "contas selecionadas") + ' <span class="sub">(com conta cancelada: só ações de alerta)</span></span>' + bAl + '<button type="button" class="btn ghost sm" data-l="lim">Limpar seleção</button>'; return; }
   el.innerHTML = "<span><b>" + num(L.length) + "</b> " + (L.length === 1 ? "conta selecionada" : "contas selecionadas") + "</span>" +
-    (comSug.length ? '<button type="button" class="btn adv sm" data-l="sug">Aceitar sugestões (' + num(comSug.length) + ")</button>" : "") +
+    (comSug.length ? '<button type="button" class="btn adv sm" data-l="sug">Aceitar sugestões (' + num(comSug.length) + ")</button>" : "") + bAl +
     '<button type="button" class="btn ghost sm" data-l="ctr">Vincular a um contrato…</button><button type="button" class="btn ghost sm" data-l="ise">Sem cobrança…</button><button type="button" class="btn ghost sm" data-l="des">Desvincular</button><button type="button" class="btn ghost sm" data-l="lim">Limpar seleção</button>';
 }
 
@@ -202,6 +211,18 @@ function buscarContratos() {
     }).catch(function (e) { el.innerHTML = '<div class="vazio">' + esc(e.message) + "</div>"; });
   }, q ? 300 : 0);
 }
+function resolverAlerta(refs, titulo) {
+  if (!refs.length) return;
+  S.ralAlvo = refs; $("#ra-sub").textContent = titulo;
+  $("#ra-mot").innerHTML = '<option value="">Escolha…</option>' + (S.d.motivosAlerta || []).map(function (m) { return "<option>" + esc(m) + "</option>"; }).join("");
+  $("#ra-obs").value = ""; $("#ra-rev").value = "";
+  var am = new Date(Date.now() + 86400000); $("#ra-rev").min = am.toISOString().slice(0, 10);
+  $("#mral").classList.add("on"); setTimeout(function () { $("#ra-mot").focus(); }, 60);
+}
+function reabrirAlerta(refs) {
+  if (!refs.length || !confirm(refs.length === 1 ? "Reabrir o alerta desta conta? Ele volta para a fila de alertas." : "Reabrir o alerta de " + refs.length + " contas? Eles voltam para a fila de alertas.")) return;
+  acao({ acao: "reabrir-alerta", contas: refs }, function (r) { S.sel = {}; return num(r.contas) + (r.contas === 1 ? " alerta reaberto." : " alertas reabertos."); });
+}
 function isentar(refs, titulo) {
   S.iseAlvo = refs; $("#mi-sub").textContent = titulo;
   $("#mi-mot").value = ""; $("#mi-outro").value = ""; $("#mi-obs").value = ""; $("#mi-outro-f").hidden = true;
@@ -224,6 +245,12 @@ function abrir(k) {
   h += '<div class="sec">Contrato Omie</div><div class="full">' + (i.contrato ? celContrato(i) + '<div class="sub" style="margin-top:4px">Desde ' + dataBR(i.desde) + "</div>" : i.isencao ? "<b>Sem cobrança</b> · " + esc(i.isencao) + '<div class="sub">Desde ' + dataBR(i.desde) + "</div>" : '<span class="sub">Nenhum contrato.</span>') +
     (i.cancelada ? "" : '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn adv sm" id="g-ctr">' + (i.contrato ? "Trocar contrato" : "Escolher contrato") + '</button><button type="button" class="btn ghost sm" id="g-ise">Sem cobrança…</button>' + (i.contrato || i.isencao ? '<button type="button" class="btn danger sm" id="g-des">Desvincular</button>' : "") + "</div>") + "</div>";
   if (!i.contrato && !i.isencao && i.sugestoes.length) h += '<div class="sec">Sugestões</div><div class="full lista-c">' + i.sugestoes.map(function (x) { return '<div class="it-c sugerido"><div><div class="t">' + esc(x.numero || "s/ nº") + " · " + esc(x.cliente || "") + '</div><div class="sub">' + esc([x.app, x.doc ? doc(x.doc) : "", brl(x.valor), num(x.contas) + " conta(s)"].join(" · ")) + '</div></div><button type="button" class="btn adv sm" data-gv="' + x.id + '">Vincular</button></div>'; }).join("") + "</div>";
+  if (i.alertas.length || i.resolucao) {
+    h += '<div class="sec">Alerta</div><div class="full">';
+    if (i.alertas.length) h += i.alertas.map(function (a) { return '<div class="al">⚠ ' + esc(a) + "</div>"; }).join("") + (i.alertaVoltou ? '<div class="sub">↺ Voltou: ' + esc(i.alertaVoltou) + (i.resolucao ? " · antes: " + esc(i.resolucao.motivo) : "") + "</div>" : "") + '<div style="margin-top:8px"><button type="button" class="btn adv sm" id="g-ral">Resolver alerta…</button></div>';
+    else if (alertaResolvido(i)) h += '<div class="al-ok">✓ Resolvido: ' + esc(i.resolucao.motivo) + "</div>" + (i.resolucao.obs ? '<div style="margin-top:4px;white-space:pre-wrap">' + esc(i.resolucao.obs) + "</div>" : "") + '<div class="sub">' + esc(i.resolucao.por) + " em " + quando(i.resolucao.em) + " · alerta: " + esc(i.alertasResolvidos.join(" · ")) + (i.resolucao.revisarEm ? " · volta em " + dataBR(i.resolucao.revisarEm) : "") + '</div><div style="margin-top:8px"><button type="button" class="btn ghost sm" id="g-reab">Reabrir alerta</button></div>';
+    h += '<div class="hist" id="g-alh" style="margin-top:8px"></div></div>';
+  }
   if (i.contrato) h += '<div class="sec">Rateio do contrato entre serviços</div><div class="full" id="gc-rat"><div class="sub">Carregando…</div></div>';
   h += '<div class="sec">Histórico</div><div class="hist" id="g-hist"><div class="sub">Carregando…</div></div>';
   $("#g-corpo").innerHTML = h;
@@ -233,6 +260,12 @@ function abrir(k) {
   var r = ref(i), tit = "Conta " + i.conta + " · " + i.nome;
   if ($("#g-ctr")) $("#g-ctr").onclick = function () { escolherContrato([r], tit); };
   if ($("#g-ise")) $("#g-ise").onclick = function () { isentar([r], tit); };
+  if ($("#g-ral")) $("#g-ral").onclick = function () { resolverAlerta([r], tit); };
+  if ($("#g-reab")) $("#g-reab").onclick = function () { reabrirAlerta([r]); };
+  if ($("#g-alh")) api("GET", "/api/moni-contas/alertas-historico?empresa=" + i.empresa + "&conta=" + i.codigo).then(function (d) {
+    var ant = d.itens.filter(function (x) { return !x.ativo; });
+    $("#g-alh").innerHTML = ant.length ? '<div class="sub" style="margin-bottom:4px">Resoluções anteriores</div>' + ant.map(function (x) { return "<div><b>" + esc(x.motivo) + '</b><div class="sub">' + esc(x.por) + " em " + quando(x.em) + (x.reabertoPor ? " · reaberto por " + esc(x.reabertoPor) + " em " + quando(x.reabertoEm) : " · substituída") + (x.obs ? " · " + esc(x.obs) : "") + "</div></div>"; }).join("") : "";
+  }).catch(function () { /* histórico é complemento */ });
   if ($("#g-des")) $("#g-des").onclick = function () { if (confirm("Desvincular a conta " + i.conta + "? Ela volta a ficar pendente.")) acao({ acao: "desvincular", contas: [r] }, function () { return "Conta desvinculada."; }); };
   if ($("#g-cx")) $("#g-cx").onclick = function () { acao({ acao: "dono", contas: [r], parceiroId: null }, function () { return "Dono retirado."; }); };
   $("#g-corpo").onclick = function (e) {
@@ -334,6 +367,7 @@ function clicaOrd(e) {
 $("#th2").onclick = clicaOrd;
 $("#th2").onkeydown = function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); clicaOrd(e); } };
 // Cards de Todos os contratos: somam só o que está no filtro (ativos, por padrão).
+function brlReal(v) { return brl(v); }
 function cardsTodos(F) {
   var serv = S.servCtr || {}, soma = function (L, f) { return L.reduce(function (s, x) { return s + (f(x) || 0); }, 0); };
   var fatia = function (s) { return function (x) { return serv[x.id] ? serv[x.id][s] || 0 : 0; }; };
@@ -342,6 +376,8 @@ function cardsTodos(F) {
   // Postos de serviço: contrato ligado a um posto (Postos e funções) ou com parte "postos" no rateio. Vale a parte do rateio; sem rateio, o contrato inteiro.
   var pst = S.postosCtr || {}, valPst = function (x) { return serv[x.id] && serv[x.id].postos != null ? serv[x.id].postos : pst[x.id] ? x.valor || 0 : 0; };
   var LP = F.filter(function (x) { return !!pst[x.id] || (serv[x.id] && serv[x.id].postos != null); });
+  // Totais em R$ só para quem tem "Vê os totais em R$" (ou é administrador); os demais veem as quantidades.
+  var brl = S.d && S.d.verValores === false ? function () { return '<span class="oculto" title="Sem permissão para ver os totais em R$">R$ •••••</span>'; } : brlReal;
   var C = [
     ["Contratos no filtro", num(F.length), "", "#141414"],
     ["Valor mensal total", brl(soma(F, function (x) { return x.valor; })), "soma da mensalidade na Omie", "#FFD200"],
@@ -611,6 +647,8 @@ $("#lote").onclick = function (e) {
   if (b.dataset.l === "lim") { S.sel = {}; tabela(); lote(); return; }
   if (b.dataset.l === "sug") { aceitarSugestoes(L.filter(function (i) { return !i.contrato && !i.isencao && i.sugestoes.length; })); return; }
   if (b.dataset.l === "ctr") { escolherContrato(refs, tit); return; }
+  if (b.dataset.l === "ral") { resolverAlerta(L.filter(function (i) { return i.alertas.length > 0; }).map(ref), tit); return; }
+  if (b.dataset.l === "reab") { reabrirAlerta(L.filter(alertaResolvido).map(ref)); return; }
   if (b.dataset.l === "ise") { isentar(refs, tit); return; }
   if (b.dataset.l === "des" && confirm("Desvincular " + tit + "? Elas voltam a ficar pendentes.")) acao({ acao: "desvincular", contas: refs }, function (r) { S.sel = {}; return num(r.contas) + " conta(s) desvinculadas."; });
 };
@@ -624,6 +662,17 @@ $("#mc-x").onclick = function () { $("#mctr").classList.remove("on"); };
 $("#mctr").onclick = function (e) { if (e.target === $("#mctr")) $("#mctr").classList.remove("on"); };
 $("#mi-mot").onchange = function () { $("#mi-outro-f").hidden = this.value !== "outro"; };
 function fecharIse() { $("#mise").classList.remove("on"); }
+function fecharRal() { $("#mral").classList.remove("on"); }
+$("#ra-x").onclick = fecharRal; $("#ra-canc").onclick = fecharRal;
+$("#mral").onclick = function (e) { if (e.target === $("#mral")) fecharRal(); };
+$("#ra-ok").onclick = function () {
+  var mot = $("#ra-mot").value, obs = $("#ra-obs").value.trim(), rev = $("#ra-rev").value;
+  if (!mot) { toast("Escolha o motivo."); $("#ra-mot").focus(); return; }
+  if (mot === "Outro" && !obs) { toast("Com o motivo “Outro”, escreva a observação."); $("#ra-obs").focus(); return; }
+  var b = this; b.disabled = true;
+  acao({ acao: "resolver-alerta", contas: S.ralAlvo, motivo: mot, obs: obs, revisarEm: rev || null }, function (r) { S.sel = {}; fecharRal(); return num(r.contas) + (r.contas === 1 ? " alerta resolvido." : " alertas resolvidos."); })
+    .then(function () { b.disabled = false; });
+};
 $("#mi-x").onclick = fecharIse; $("#mi-canc").onclick = fecharIse;
 $("#mise").onclick = function (e) { if (e.target === $("#mise")) fecharIse(); };
 $("#mi-ok").onclick = function () {

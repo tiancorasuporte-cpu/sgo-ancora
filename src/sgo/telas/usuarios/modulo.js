@@ -198,6 +198,9 @@
                       (a.ver_fin_os
                         ? ' <span class="pf" style="background:#E8F5E9;color:#1B5E20">Lucro da OS</span>'
                         : "") +
+                      (a.ver_val_ctr
+                        ? ' <span class="pf" style="background:#E8F5E9;color:#1B5E20">Totais contratos</span>'
+                        : "") +
                       "</td><td>" +
                       o(U(a)) +
                       '</td><td><span class="st ' +
@@ -372,6 +375,7 @@
                   bonifica_os: !!u.bonifica_os,
                   ver_financeiro: !!u.ver_financeiro,
                   ver_fin_os: !!u.ver_fin_os,
+                  ver_val_ctr: !!u.ver_val_ctr,
                   permissoes: u.permissoes || [],
                   veiculos_ids: u.veiculos_ids || [],
                 })
@@ -426,6 +430,7 @@
             ["ue-bonif", "bonifica_os", "Pode bonificar OS", "pede e aprova a bonificação no passo 8 (precisa de 2 pessoas autorizadas)"],
             ["ue-finos", "ver_fin_os", "Vê o lucro da OS", "custo, impostos e lucro da OS finalizada no quadro (o Relatório financeiro tem permissão própria, por aba)"],
           ],
+          "fat-todos": [["ue-valctr", "ver_val_ctr", "Vê os totais em R$", "valor mensal total e valores por serviço nos cards de Todos os contratos e Contas Moni"]],
           "com-orc": [["ue-fin", "ver_financeiro", "Vê análise financeira", "custo, impostos, comissão e lucro do orçamento"]],
         }[id];
         if (!F) return "";
@@ -880,6 +885,7 @@
                 bonifica_os: !!(u.querySelector("#ue-bonif") && u.querySelector("#ue-bonif").checked),
                 ver_financeiro: !!(u.querySelector("#ue-fin") && u.querySelector("#ue-fin").checked),
                 ver_fin_os: !!(u.querySelector("#ue-finos") && u.querySelector("#ue-finos").checked),
+                ver_val_ctr: !!(u.querySelector("#ue-valctr") && u.querySelector("#ue-valctr").checked),
                 veiculos_ids: Array.prototype.slice
                   .call(u.querySelectorAll("[data-veic]:checked"))
                   .map(function (b) {

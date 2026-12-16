@@ -368,6 +368,7 @@ export async function listarContas() {
     } as (typeof itens)[number]);
   }
   itens.push(...semMoni);
+  await aplicarResolucoes(sql, itens as unknown as ItemAlerta[]);
 
   // Contratos ativos sem nenhuma conta vinculada
   // Todos os contratos Omie com a quantidade de contas ligadas (abas "Contratos Moni" e "Demais contratos").
@@ -382,6 +383,7 @@ export async function listarContas() {
     sincronizado: { moni: ult[0]?.["moni"] ?? null, omie: ult[0]?.["omie"] ?? null },
     agenda: await infoAtualizacoes(),
     contratosAtivos: ativos.length,
+    motivosAlerta: MOTIVOS_ALERTA,
   };
 }
 
@@ -428,6 +430,117 @@ export async function historicoConta(empresa: number, conta: number) {
   }));
 }
 
+// ---------------------------------------------------------------- alertas resolvidos
+/** Motivos para resolver um alerta (o texto livre vai na observação). */
+export const MOTIVOS_ALERTA = [
+  "Faturado antecipado (anual / 12 meses)",
+  "Cancelamento em andamento (falta acertar na Omie ou no Moni)",
+  "Cliente em negociação / acordo",
+  "Contrato cobre outro serviço que continua ativo",
+  "Corrigido no Moni ou na Omie (aguardando sincronizar)",
+  "Outro",
+];
+type ItemAlerta = {
+  empresa: number; codigo: number; status: string; alertas: string[];
+  contrato: { id: number; situacao: string } | null;
+  alertasResolvidos?: string[];
+  resolucao?: Record<string, unknown> | null;
+  alertaVoltou?: string | null;
+};
+/** A "assinatura" do alerta: se a situação mudar (contrato, situação do contrato, status da conta), o alerta volta. */
+function assinaturaAlerta(i: ItemAlerta) {
+  return [i.status, i.contrato?.id ?? "", i.contrato?.situacao ?? "", i.alertas.join(";")].join("|");
+}
+async function aplicarResolucoes(sql: ReturnType<typeof sgoSql>, itens: ItemAlerta[]) {
+  let rows: Linha[] = [];
+  try {
+    rows = await sql`select * from sgo.moni_alerta_resolucao where ativo order by resolvido_em`;
+  } catch {
+    return; // tabela ainda não criada
+  }
+  if (!rows.length) return;
+  const por = new Map(rows.map((r) => [`${r["empresa"]}:${r["conta"]}`, r]));
+  const hoje = new Date().toISOString().slice(0, 10);
+  for (const i of itens) {
+    const r = i.codigo ? por.get(`${i.empresa}:${i.codigo}`) : undefined;
+    if (!r) continue;
+    const revisar = r["revisar_em"] ? new Date(r["revisar_em"] as string).toISOString().slice(0, 10) : null;
+    const info = {
+      id: Number(r["id"]), motivo: r["motivo"], obs: r["obs"] || null, por: r["resolvido_por"],
+      em: new Date(r["resolvido_em"] as string).toISOString(), revisarEm: revisar, alertas: r["alertas"] || null,
+    };
+    if (!i.alertas.length) continue; // sem alerta hoje: a resolução fica guardada, sem efeito
+    if (String(r["assinatura"]) !== assinaturaAlerta(i)) {
+      i.alertaVoltou = "A situação mudou depois da resolução de " + info.em.slice(0, 10).split("-").reverse().join("/");
+      i.resolucao = { ...info, vencida: true };
+      continue;
+    }
+    if (revisar && revisar <= hoje) {
+      i.alertaVoltou = "Data de revisão chegou (" + revisar.split("-").reverse().join("/") + ")";
+      i.resolucao = { ...info, vencida: true };
+      continue;
+    }
+    i.alertasResolvidos = i.alertas;
+    i.alertas = [];
+    i.resolucao = info;
+  }
+}
+
+async function resolverAlertas(b: Linha, lista: Ref[], eu: Eu) {
+  const sql = sgoSql();
+  const motivo = String(b["motivo"] ?? "").trim();
+  if (!MOTIVOS_ALERTA.includes(motivo)) return json({ erro: "Escolha o motivo." }, 400);
+  const obs = String(b["obs"] ?? "").trim().slice(0, 1000) || null;
+  if (motivo === "Outro" && !obs) return json({ erro: "Com o motivo \"Outro\", escreva a observação." }, 400);
+  const revisar = /^\d{4}-\d{2}-\d{2}$/.test(String(b["revisarEm"] ?? "")) ? String(b["revisarEm"]) : null;
+  if (revisar && revisar <= new Date().toISOString().slice(0, 10)) return json({ erro: "A data de revisão precisa ser no futuro." }, 400);
+  const { itens } = await listarContas();
+  const mapa = new Map((itens as unknown as ItemAlerta[]).map((i) => [`${i.empresa}:${i.codigo}`, i]));
+  const alvo = lista.map((r) => mapa.get(`${r.empresa}:${r.conta}`)).filter((i): i is ItemAlerta => !!i && i.alertas.length > 0 && i.codigo > 0);
+  if (!alvo.length) return json({ erro: "Nenhuma das contas escolhidas tem alerta em aberto." }, 400);
+  await sql.begin(async (tx) => {
+    for (const i of alvo) {
+      await tx`update sgo.moni_alerta_resolucao set ativo = false where empresa = ${i.empresa} and conta = ${i.codigo} and ativo`;
+      await tx`insert into sgo.moni_alerta_resolucao (empresa, conta, assinatura, alertas, motivo, obs, revisar_em, resolvido_por)
+        values (${i.empresa}, ${i.codigo}, ${assinaturaAlerta(i)}, ${i.alertas.join(" · ")}, ${motivo}, ${obs}, ${revisar}, ${eu.login})`;
+    }
+  });
+  await auditar(sql, eu, alvo.map((i) => `${i.empresa}:${i.codigo}`), "Alerta resolvido · " + motivo + (obs ? " · " + obs.slice(0, 120) : ""));
+  return json({ ok: true, contas: alvo.length });
+}
+
+async function reabrirAlertas(lista: Ref[], eu: Eu) {
+  const sql = sgoSql();
+  let n = 0;
+  for (const r of lista) {
+    const res = await sql`update sgo.moni_alerta_resolucao set ativo = false, reaberto_por = ${eu.login}, reaberto_em = now()
+      where empresa = ${r.empresa} and conta = ${r.conta} and ativo`;
+    n += res.count;
+  }
+  await auditar(sql, eu, lista.map((r) => `${r.empresa}:${r.conta}`), "Alerta reaberto");
+  return json({ ok: true, contas: n });
+}
+
+async function auditar(sql: ReturnType<typeof sgoSql>, eu: Eu, chaves: string[], acao: string) {
+  try {
+    for (const k of chaves) {
+      await sql`insert into sgo.auditoria (quando, email, colecao, doc_id, num, acao) values (${Date.now()}, ${eu.login}, ${"moni-conta"}, ${k}, ${null}, ${acao.slice(0, 300)})`;
+    }
+  } catch {
+    /* auditoria é complemento: não bloqueia */
+  }
+}
+
+export async function historicoAlertas(empresa: number, conta: number) {
+  const sql = sgoSql();
+  const rows = await sql`select * from sgo.moni_alerta_resolucao where empresa = ${empresa} and conta = ${conta} order by resolvido_em desc limit 30`;
+  return rows.map((r) => ({
+    motivo: r["motivo"], obs: r["obs"] || null, alertas: r["alertas"] || null, por: r["resolvido_por"],
+    em: new Date(r["resolvido_em"] as string).toISOString(), revisarEm: r["revisar_em"] ? new Date(r["revisar_em"] as string).toISOString().slice(0, 10) : null,
+    ativo: !!r["ativo"], reabertoPor: r["reaberto_por"] || null, reabertoEm: r["reaberto_em"] ? new Date(r["reaberto_em"] as string).toISOString() : null,
+  }));
+}
+
 // ---------------------------------------------------------------- ações
 type Ref = { empresa: number; conta: number };
 function refs(b: Linha): Ref[] {
@@ -441,6 +554,9 @@ export async function executarAcao(b: Linha, eu: Eu) {
   const lista = refs(b);
   if (!lista.length) return json({ erro: "Nenhuma conta informada." }, 400);
   if (lista.length > 1000) return json({ erro: "No máximo 1.000 contas por vez." }, 400);
+
+  if (acao === "resolver-alerta") return await resolverAlertas(b, lista, eu);
+  if (acao === "reabrir-alerta") return await reabrirAlertas(lista, eu);
 
   if (acao === "dono") {
     const pid = b["parceiroId"] == null || b["parceiroId"] === "" ? null : Number(b["parceiroId"]);
@@ -538,11 +654,12 @@ export async function atenderMoniContas(request: Request): Promise<Response | nu
   const rota = url.pathname.slice("/api/moni-contas".length) || "/";
   try {
     if (request.method === "GET") {
-      if (rota === "/") return json(await listarContas());
+      if (rota === "/") return json({ ...(await listarContas()), verValores: ehAdminSgo(eu as never) || !!(eu as { ver_val_ctr?: boolean }).ver_val_ctr });
       if (rota === "/contratos") return json({ itens: await buscarContratos(url.searchParams.get("q") ?? "", url.searchParams.get("todos") === "1") });
       if (rota === "/clientes") return json({ itens: await buscarClientes(url.searchParams.get("q") ?? "") });
       if (rota === "/contrato-obs") return json(await lerObservacaoContrato(Number(url.searchParams.get("id"))));
       if (rota === "/historico") return json({ itens: await historicoConta(Number(url.searchParams.get("empresa")), Number(url.searchParams.get("conta"))) });
+      if (rota === "/alertas-historico") return json({ itens: await historicoAlertas(Number(url.searchParams.get("empresa")), Number(url.searchParams.get("conta"))), motivos: MOTIVOS_ALERTA });
       return json({ erro: "Não encontrado." }, 404);
     }
     if (request.method === "POST") {

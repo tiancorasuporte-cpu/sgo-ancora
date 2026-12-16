@@ -154,3 +154,9 @@ a.btn{text-decoration:none}
 .lista-c>.it-c{flex:none}
 .g-corpo>.lista-c{max-height:none;overflow:visible}
 .g-corpo #gc-l{max-height:40vh;overflow:auto}
+
+/* alerta resolvido */
+.al-ok{color:#1E5A2D;font:600 12px Inter,sans-serif;margin-top:3px}
+
+/* total em R$ escondido para quem não tem permissão */
+.kc-v .oculto{color:#9A9A9A;letter-spacing:1px}

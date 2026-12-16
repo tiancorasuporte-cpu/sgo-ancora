@@ -84,6 +84,17 @@
   </div>
 </section></div>
 
+<div class="modal" id="mral"><section class="mbox" role="dialog" aria-modal="true" aria-labelledby="ra-t" style="max-width:500px">
+  <div class="g-topo" style="border-radius:14px 14px 0 0"><div><div class="kick">Contas Moni · alerta</div><h2 id="ra-t">Resolver alerta</h2></div><button class="x" type="button" id="ra-x" aria-label="Fechar">×</button></div>
+  <div class="m-corpo">
+    <div class="sub" id="ra-sub"></div>
+    <div class="f"><label class="flabel" for="ra-mot">Motivo</label><select id="ra-mot" class="field"></select></div>
+    <div class="f"><label class="flabel" for="ra-obs">Observação</label><textarea id="ra-obs" class="field" maxlength="1000" placeholder="Ex.: pagou 12 meses em janeiro/2026"></textarea></div>
+    <div class="f"><label class="flabel" for="ra-rev">Revisar em (opcional)</label><input id="ra-rev" class="field" type="date"><div class="sub" style="margin-top:4px">Nesta data o alerta volta sozinho para a fila. Ele também volta se a situação mudar (outro contrato, contrato cancelado, conta reativada…).</div></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn ghost" type="button" id="ra-canc">Cancelar</button><button class="btn adv" type="button" id="ra-ok">Resolver</button></div>
+  </div>
+</section></div>
+
 <div class="modal" id="mise"><section class="mbox" role="dialog" aria-modal="true" aria-labelledby="mi-t" style="max-width:480px">
   <div class="g-topo" style="border-radius:14px 14px 0 0"><div><div class="kick">Contratos / Monitoramento</div><h2 id="mi-t">Conta sem cobrança</h2></div><button class="x" type="button" id="mi-x" aria-label="Fechar">×</button></div>
   <div class="m-corpo">

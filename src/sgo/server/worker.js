@@ -97,7 +97,7 @@ async function usuarioDaSessao(request, env) {
   const id = await sha256(token);
   const agora = Date.now();
   const u = await env.DB.prepare(
-    `SELECT u.id, u.login, u.nome, u.email, u.setor_id, u.perfil, u.equipe, u.vendedor, u.comprador, u.autoriza_sc, u.abre_retrab, u.ver_financeiro, u.ver_fin_os, u.bonifica_os, s.nome AS setor_nome, ss.ultimo_uso
+    `SELECT u.id, u.login, u.nome, u.email, u.setor_id, u.perfil, u.equipe, u.vendedor, u.comprador, u.autoriza_sc, u.abre_retrab, u.ver_financeiro, u.ver_fin_os, u.ver_val_ctr, u.bonifica_os, s.nome AS setor_nome, ss.ultimo_uso
        FROM sessoes ss JOIN usuarios u ON u.id = ss.usuario_id LEFT JOIN setores s ON s.id = u.setor_id
       WHERE ss.id = ? AND ss.expira_em > ? AND u.ativo = 1`
   ).bind(id, agora).first();
@@ -110,6 +110,7 @@ async function usuarioDaSessao(request, env) {
   u.autoriza_sc = !!u.autoriza_sc;
   u.ver_financeiro = !!u.ver_financeiro;
   u.ver_fin_os = !!u.ver_fin_os;
+  u.ver_val_ctr = !!u.ver_val_ctr;
   u.abre_retrab = !!u.abre_retrab;
   u.bonifica_os = !!u.bonifica_os;
   if (!MENU_RELFIN_ABAS_OK) { try { await garantirAbasRelFin(env); MENU_RELFIN_ABAS_OK = true; } catch (e) { console.warn("[sgo] abas do relatório financeiro:", e && e.message); } }
@@ -341,7 +342,7 @@ function validarSenha(s) {
 var PERFIS = { superadmin: "Super Admin", administrador: "Administrador", usuario: "Usu\xE1rio", tecnico: "T\xE9cnico" };
 async function carregar(env) {
   const [us, setores, itens] = await env.DB.batch([
-    env.DB.prepare(`SELECT id, login, nome, email, setor_id, perfil, equipe, ativo, ultimo_acesso, bloqueado_ate, vendedor, comprador, autoriza_sc, abre_retrab, bonifica_os, ver_financeiro, ver_fin_os
+    env.DB.prepare(`SELECT id, login, nome, email, setor_id, perfil, equipe, ativo, ultimo_acesso, bloqueado_ate, vendedor, comprador, autoriza_sc, abre_retrab, bonifica_os, ver_financeiro, ver_fin_os, ver_val_ctr
                       FROM usuarios ORDER BY perfil = 'superadmin' DESC, nome COLLATE NOCASE`),
     env.DB.prepare("SELECT id, nome FROM setores WHERE ativo = 1 ORDER BY nome"),
     env.DB.prepare("SELECT id, grupo, titulo, ordem, pai, destino FROM menu_itens WHERE ativo = 1 ORDER BY ordem")
@@ -417,6 +418,7 @@ async function carregar(env) {
         autoriza_sc: !!u.autoriza_sc,
         ver_financeiro: !!u.ver_financeiro,
         ver_fin_os: !!u.ver_fin_os,
+        ver_val_ctr: !!u.ver_val_ctr,
         abre_retrab: !!u.abre_retrab,
         bonifica_os: !!u.bonifica_os,
         veiculos_ids: porUser.get(u.id) || [],
@@ -501,6 +503,7 @@ function limpar(d) {
     autoriza_sc: d.autoriza_sc ? 1 : 0,
     ver_financeiro: d.ver_financeiro ? 1 : 0,
     ver_fin_os: d.ver_fin_os ? 1 : 0,
+    ver_val_ctr: d.ver_val_ctr ? 1 : 0,
     abre_retrab: d.abre_retrab ? 1 : 0,
     bonifica_os: d.bonifica_os ? 1 : 0,
     veiculos_ids,
@@ -647,8 +650,8 @@ async function rotaUsuarios(request, env, url, eu) {
     const salt = aleatorio(16);
     enriquecerPermissoesFlags(v);
     const r = await env.DB.prepare(
-      "INSERT INTO usuarios (login, nome, email, setor_id, perfil, equipe, ativo, vendedor, comprador, autoriza_sc, abre_retrab, ver_financeiro, ver_fin_os, bonifica_os, senha_hash, senha_salt, senha_iter) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,100000)"
-    ).bind(v.login, v.nome, v.email, v.setor_id, v.perfil, v.equipe, v.ativo, v.vendedor, v.comprador, v.autoriza_sc, v.abre_retrab, v.ver_financeiro, v.ver_fin_os, v.bonifica_os, await hashSenha(v.senha, salt), salt).run();
+      "INSERT INTO usuarios (login, nome, email, setor_id, perfil, equipe, ativo, vendedor, comprador, autoriza_sc, abre_retrab, ver_financeiro, ver_fin_os, ver_val_ctr, bonifica_os, senha_hash, senha_salt, senha_iter) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,100000)"
+    ).bind(v.login, v.nome, v.email, v.setor_id, v.perfil, v.equipe, v.ativo, v.vendedor, v.comprador, v.autoriza_sc, v.abre_retrab, v.ver_financeiro, v.ver_fin_os, v.ver_val_ctr, v.bonifica_os, await hashSenha(v.senha, salt), salt).run();
     const novo = r.meta.last_row_id;
     await gravarPermissoes(env, novo, v.perfil === "tecnico" ? [] : v.permissoes_detalhe);
     await gravarSetoresUsuario(env, novo, v.setores_ids, v.setor_id);
@@ -667,8 +670,8 @@ async function rotaUsuarios(request, env, url, eu) {
     if (erro) return json({ erro }, 400);
     enriquecerPermissoesFlags(v);
     const ops = [env.DB.prepare(
-      "UPDATE usuarios SET login = ?, nome = ?, email = ?, setor_id = ?, perfil = ?, equipe = ?, ativo = ?, vendedor = ?, comprador = ?, autoriza_sc = ?, abre_retrab = ?, ver_financeiro = ?, ver_fin_os = ?, bonifica_os = ?, atualizado_em = datetime('now') WHERE id = ?"
-    ).bind(v.login, v.nome, v.email, v.setor_id, v.perfil, v.equipe, v.ativo, v.vendedor, v.comprador, v.autoriza_sc, v.abre_retrab, v.ver_financeiro, v.ver_fin_os, v.bonifica_os, id)];
+      "UPDATE usuarios SET login = ?, nome = ?, email = ?, setor_id = ?, perfil = ?, equipe = ?, ativo = ?, vendedor = ?, comprador = ?, autoriza_sc = ?, abre_retrab = ?, ver_financeiro = ?, ver_fin_os = ?, ver_val_ctr = ?, bonifica_os = ?, atualizado_em = datetime('now') WHERE id = ?"
+    ).bind(v.login, v.nome, v.email, v.setor_id, v.perfil, v.equipe, v.ativo, v.vendedor, v.comprador, v.autoriza_sc, v.abre_retrab, v.ver_financeiro, v.ver_fin_os, v.ver_val_ctr, v.bonifica_os, id)];
     if (v.senha) {
       const salt = aleatorio(16);
       ops.push(env.DB.prepare("UPDATE usuarios SET senha_hash = ?, senha_salt = ?, senha_iter = 100000, tentativas = 0, bloqueado_ate = 0 WHERE id = ?").bind(await hashSenha(v.senha, salt), salt, id));
@@ -5528,6 +5531,7 @@ async function cadRotas(request,env,url,u){const foto=await produtoFotoCad(reque
 /* Análise financeira: do orçamento (Usuários › Orçamentos) e da OS finalizada / Relatório financeiro (Usuários › Quadro de OS) */
 function verFinanceiro(u){return ehAdmin(u)||!!(u&&u.ver_financeiro)}
 function verFinOs(u){return ehAdmin(u)||!!(u&&u.ver_fin_os)}
+function verValCtr(u){return ehAdmin(u)||!!(u&&u.ver_val_ctr)}
 function podeBonificar(u){return ehAdmin(u)||!!(u&&u.bonifica_os)}
 function cmpAutoriza(u){return ehAdmin(u)||!!(u&&u.autoriza_sc)}
 async function cmpFila(env,u){const[osR,scR,cotR,pedR]=await env.DB.batch([env.DB.prepare("SELECT id, num, stage, dados, atualizado_em FROM ordens_servico WHERE stage < 7"),env.DB.prepare("SELECT * FROM compras_solicitacoes WHERE status IN ('pendente','aberto','cotacao','comprado') ORDER BY criado_em DESC LIMIT 300"),env.DB.prepare("SELECT id, num, status, dados, criado_em, atualizado_em FROM compras_cotacoes ORDER BY criado_em DESC LIMIT 60"),env.DB.prepare("SELECT * FROM compras_pedidos ORDER BY criado_em DESC LIMIT 60")]);const cat=await cmpCatalogo(env);const naCot=new Map;for(const c of cotR.results){if(c.status!=="aberta")continue;const d=JSON.parse(c.dados);for(const l of d.linhas||[])for(const o of l.origem||[])naCot.set(o.tipo==="os"?"os:"+o.os_id+":"+o.idx:cmpScChave(o.id,o.idx),c.num)}const prodInfo=pid=>{const p=pid?cat.porId.get(pid):null;return p?{id:p.id,codigo:p.codigo,descricao:p.descricao,unidade:p.unidade,estoque:p.estoque,custo:p.custo}:null};const origens=[];for(const r of osR.results){let d;try{d=JSON.parse(r.dados)}catch{continue}const stageOs=Number.isFinite(Number(d.stage))?Number(d.stage):Number(r.stage);if(!(stageOs>=1&&stageOs<=3))continue;const itens=[];(d.itens||[]).forEach((it,idx)=>{if(it.st!=="comprar"&&it.st!=="comprado")return;const k="os:"+r.id+":"+idx;const st=it.st==="comprado"?"comprado":naCot.has(k)?"cotacao":"aberto";itens.push({chave:k,idx:idx,qtd:cmpQtd(it.qtd),nome:it.nome,st:st,cot:naCot.get(k)||null,prev:it.prev||null,produto:prodInfo(cat.resolver(it.nome))})});if(!itens.length)continue;origens.push({tipo:"os",id:r.id,num:"OS "+r.num,cliente:d.cliente||"",cidade:d.cidade||"",agenda:d.agDate||d.agenda||"",desde:r.atualizado_em,osTipo:d.tipo,itens:itens})}for(const r of scR.results){const d=JSON.parse(r.dados);const its=cmpScItens(d);origens.push({tipo:"sc",id:r.id,num:r.num,pendente:r.status==="pendente",criado_por:r.criado_por,cliente:d.titulo||"",solicitante:d.solicitante,setor:d.setor,motivo:d.motivo||"",link:d.link||"",precisa:d.precisa||"",urgente:!!d.urgente,desde:r.criado_em,destino:d.destino,itens:its.map(function(it){const k=cmpScChave(r.id,it.idx);const stItem=it.st==="comprado"||r.status==="comprado"?"comprado":r.status==="pendente"?"pendente":naCot.has(k)?"cotacao":"aberto";return{chave:k,qtd:it.qtd,nome:it.descricao,st:stItem,cot:naCot.get(k)||null,prev:r.prev,produto:prodInfo(it.produto_id),un:it.unidade,link:it.link||""}})})}const cotacoes=cotR.results.map(c=>{const d=JSON.parse(c.dados);const resp=(d.forn||[]).map((f,i)=>(d.linhas||[]).filter(l=>cadNum((d.precos[l.k]||[])[i])!=null).length);return{id:c.id,num:c.num,status:c.status,criado_em:c.criado_em,empresa:d.empresa||"angela",origens:[...new Set((d.linhas||[]).flatMap(l=>(l.origem||[]).map(o=>o.num)))],produtos:(d.linhas||[]).length,forn:(d.forn||[]).map((f,i)=>({nome:f.nome,respondeu:resp[i]})),total:d.totalEscolha||null}});const pedidos=pedR.results.map(p=>Object.assign({},p,{dados:JSON.parse(p.dados)}));return json({hoje:cmpHoje(),origens:origens,cotacoes:cotacoes,pedidos:pedidos,podeAutorizar:cmpAutoriza(u)})}/* Guarda quem cancelou a solicitação (aparece no relatório). */
@@ -7965,6 +7969,7 @@ var worker_default = {
         bonifica_os: podeBonificar(u),
         ver_financeiro: verFinanceiro(u),
         ver_fin_os: verFinOs(u),
+        ver_val_ctr: verValCtr(u),
         modo_consulta: false,
       }, 200, extra);
     }
