@@ -2244,12 +2244,54 @@ function minha(c, u) {
 
 // src/tecnico.js
 const localClienteCache = new Map();
+function contatoUtil(s) {
+  const t = String(s || "").replace(/\s+/g, " ").trim();
+  if (!t || t === "—" || t === "-" || t === "–") return "";
+  return t;
+}
+/** Telefone escrito no contato do ticket, ex.: "Breno TI (16) 99645-8004". */
+function telNoTexto(s) {
+  const m = String(s || "").match(/(?:\(?\d{2}\)?[\s.-]*)?\d{4,5}[\s.-]?\d{4}/);
+  if (!m) return "";
+  let dig = m[0].replace(/\D+/g, "");
+  if (dig.length > 11 && dig.startsWith("55")) dig = dig.slice(2);
+  if (dig.length > 11) dig = dig.slice(-11);
+  return dig.length >= 10 ? dig : "";
+}
+async function dadosTicketOs(env, c) {
+  const num = String(c && c.ticket || "").trim();
+  if (!num) return null;
+  try {
+    const row = await env.DB.prepare("SELECT dados FROM tickets WHERE num = ?").bind(num).first();
+    if (!row || !row.dados) return null;
+    return typeof row.dados === "string" ? JSON.parse(row.dados) : row.dados;
+  } catch { return null; }
+}
+/** Quem abriu o ticket e o contato informado nele entram na OS, mesmo quando o cadastro do cliente tem outro telefone. */
+async function comContatoDoTicket(env, c, local) {
+  const tk = await dadosTicketOs(env, c);
+  const contato = contatoUtil(c && c.contato) || contatoUtil(tk && tk.contato) || contatoUtil(local && local.contato);
+  const ticketPor = contatoUtil(c && c.ticketPor) || contatoUtil(tk && tk.por);
+  const telTk = telNoTexto(contato);
+  const telefones = Array.isArray(local && local.telefones) ? local.telefones.slice() : [];
+  if (telTk && !telefones.some((x) => mesmoTel(x.numero, telTk))) {
+    telefones.unshift({ numero: telTk, rotulo: "Contato do ticket", texto: contato });
+  }
+  return Object.assign({}, local, {
+    contato,
+    ticketPor: ticketPor || (local && local.ticketPor) || "",
+    telefones,
+    telefone: (telefones[0] && (telefones[0].texto || telefones[0].numero)) || (local && local.telefone) || ""
+  });
+}
 /** Endereço digitado no ticket/OS (ou da conta do Moni) vale mais que o do cadastro. */
 async function localDoCliente(env, c) {
   const v = await localDoCadastro(env, c);
   const endOs = String(c.endereco || "").replace(/\s+/g, " ").trim();
-  if (!endOs || cadNorm(endOs) === cadNorm(v.endereco || "")) return v;
-  return Object.assign({}, v, { endereco: endOs, enderecoMapa: endOs.replace(/\s*·\s*/g, ", "), lat: null, lng: null });
+  const base = !endOs || cadNorm(endOs) === cadNorm(v.endereco || "")
+    ? v
+    : Object.assign({}, v, { endereco: endOs, enderecoMapa: endOs.replace(/\s*·\s*/g, ", "), lat: null, lng: null });
+  return comContatoDoTicket(env, c, base);
 }
 async function localDoCadastro(env, c) {
   const cidade = c.cidade && c.cidade !== "—" ? String(c.cidade) : "";
@@ -4627,7 +4669,9 @@ async function geoDaOs(env, id) {
     }
   }
   const telefone = telOs || (telefones[0] && (telefones[0].texto || telefones[0].numero)) || "";
-  const contato = parceiro ? String(parceiro.contato || "").replace(/\s+/g, " ").trim() : "";
+  const contatoParc = parceiro ? String(parceiro.contato || "").replace(/\s+/g, " ").trim() : "";
+  const doTicket = await comContatoDoTicket(env, d, { telefones, telefone, contato: contatoParc });
+  const contato = doTicket.contato || contatoParc;
   const email = parceiro ? String(parceiro.email || "").replace(/\s+/g, " ").trim() : "";
   const kmTxt = geoKmTxt(kmBase);
   let resumo = regiao || "Sem cidade";
@@ -4649,9 +4693,10 @@ async function geoDaOs(env, id) {
     resumo,
     regiao,
     kmBase,
-    telefone,
-    telefones,
+    telefone: doTicket.telefone || telefone,
+    telefones: doTicket.telefones || telefones,
     contato,
+    ticketPor: doTicket.ticketPor || "",
     email,
     documento: parceiro ? fmtCpfCnpj(parceiro.documento || "") : fmtCpfCnpj(d.documento || d.cpf || d.cnpj || ""),
     endereco: enderecoCurto,

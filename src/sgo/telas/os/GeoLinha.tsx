@@ -11,6 +11,7 @@ type Info = {
   telefone: string;
   telefones: Tel[];
   contato: string;
+  ticketPor: string;
   email: string;
   endereco: string;
 };
@@ -60,6 +61,7 @@ export function GeoLinha({ osId }: { osId?: string }) {
                 ? [{ numero: soDigitos(telefone), texto: telefone, rotulo: "Telefone" }]
                 : [],
           contato: String(r.contato || "").trim(),
+          ticketPor: String(r.ticketPor || "").trim(),
           email: String(r.email || "").trim(),
           endereco: String(r.endereco || "").trim(),
         });
@@ -72,13 +74,14 @@ export function GeoLinha({ osId }: { osId?: string }) {
   }, [osId]);
 
   if (!info) return null;
-  const temContato = !!(info.telefones.length || info.contato || info.email || info.endereco);
+  const temContato = !!(info.telefones.length || info.contato || info.ticketPor || info.email || info.endereco);
   return (
     <div className="z4h" style={{ display: "grid", gap: 6 }}>
       {info.resumo ? <div>{info.resumo}</div> : null}
       {temContato ? (
         <div style={{ display: "grid", gap: 2 }}>
           {info.endereco ? <div>Endereço: {info.endereco}</div> : null}
+          {info.ticketPor ? <div>Aberto por: {info.ticketPor}</div> : null}
           {info.contato ? <div>Contato: {info.contato}</div> : null}
           {info.telefones.length ? (
             info.telefones.map((t) => {

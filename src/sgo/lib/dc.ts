@@ -158,6 +158,9 @@ type AbrirOS = {
   /** Cliente não monitorado: endereço e telefone informados no ticket (só no SGO, não volta para a Omie). */
   endereco?: string | null;
   telefone?: string | null;
+  /** Quem abriu o ticket e o contato informado nele (nome e telefone). */
+  contato?: string | null;
+  abertoPor?: string | null;
   /** Retrabalho / garantia: OS finalizada de origem (vem do ticket). */
   vinculo?: Obj | null;
   /** Conta do Moni do ticket (cliente monitorado): vai para a OS com o endereço. */
@@ -185,6 +188,11 @@ export function instalarRuntime() {
               ? "Pedido aprovado · " + t.orc
               : "Orçamento · visita técnica";
       const desc = String(t.desc || "").replace(/\s+/g, " ").trim();
+      const contatoTk = String(t.contato || "").replace(/\s+/g, " ").trim();
+      const contatoOk = contatoTk && contatoTk !== "—" && contatoTk !== "-" ? contatoTk : "";
+      const abertoPor = String(t.abertoPor || "").replace(/\s+/g, " ").trim();
+      const telContato = (contatoOk.match(/(?:\(?\d{2}\)?[\s.-]*)?\d{4,5}[\s.-]?\d{4}/) || [""])[0].replace(/\D+/g, "");
+      const telDoContato = telContato.length >= 10 ? (telContato.length > 11 ? telContato.slice(-11) : telContato) : "";
       const m = t.moni && t.moni.conta ? t.moni : null;
       const endMoni = m ? m.enderecoCompleto || [m.endereco, m.bairro, m.cidade].filter(Boolean).join(" · ") : "";
       const cidMoni = m && m.cidade ? String(m.cidade).replace(/\s*-\s*[A-Z]{2}$/, "") : "";
@@ -197,7 +205,9 @@ export function instalarRuntime() {
         cidade: t.cidade || cidMoni || "—",
         moni: m,
         endereco: endMoni || String(t.endereco || "").trim() || null,
-        telefone: m ? undefined : String(t.telefone || "").trim() || undefined,
+        telefone: (m ? "" : String(t.telefone || "").trim()) || telDoContato || undefined,
+        contato: contatoOk || undefined,
+        ticketPor: abertoPor || undefined,
         servico: vc ? (vNome + " · " + (desc || "problema relatado no ticket")).slice(0, 140) : desc.length > 140 ? desc.slice(0, 137) + "…" : desc || rot,
         vinculo: vc
           ? {
@@ -234,6 +244,8 @@ export function instalarRuntime() {
             ? [t.endereco ? "Endereço: " + String(t.endereco).trim() : "", t.telefone ? "Telefone: " + String(t.telefone).trim() : ""].filter(Boolean).join("\n")
             : "",
           m ? "Conta monitorada " + m.conta + " · " + m.nome + (m.empresaNome ? " (" + m.empresaNome + ")" : "") + (endMoni ? "\nEndereço: " + endMoni : "") : "",
+          abertoPor ? "Ticket aberto por: " + abertoPor : "",
+          contatoOk ? "Contato do ticket: " + contatoOk : "",
           String(t.desc || "").trim(),
           t.obs ? "Ao abrir a OS (" + (t.quem || "Assistência") + "): " + String(t.obs).trim() : ""]
           .filter(Boolean)
