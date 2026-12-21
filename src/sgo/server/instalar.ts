@@ -57,6 +57,9 @@ async function instalar() {
   await garantirPostosServico(sql);
   const { garantirRastreamento } = await import("./rastreamento");
   await garantirRastreamento(sql);
+  const { garantirTicketBot, iniciarTicketBot } = await import("./ticket-bot");
+  await garantirTicketBot(sql);
+  iniciarTicketBot();
   await copiarArquivosIniciais();
   await atualizarAjuda();
 }

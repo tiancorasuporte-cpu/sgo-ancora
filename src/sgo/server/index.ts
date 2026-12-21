@@ -443,6 +443,11 @@ export async function atenderSgo(request: Request): Promise<Response> {
     const r = await atenderTicketRecorrencias(request);
     if (r) return r;
   }
+  if (new URL(request.url).pathname.startsWith("/api/ticket-bot")) {
+    const { atenderTicketBot } = await import("./ticket-bot");
+    const r = await atenderTicketBot(request);
+    if (r) return r;
+  }
   if (new URL(request.url).pathname.startsWith("/api/rastreamento")) {
     const { atenderRastreamento } = await import("./rastreamento");
     const r = await atenderRastreamento(request);

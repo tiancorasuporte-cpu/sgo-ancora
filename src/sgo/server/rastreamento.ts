@@ -149,18 +149,19 @@ async function talvezSincronizar(sql: Sql) {
 
 /* ---------------- montagem da lista ---------------- */
 
-/** "30/11/2026 23:07:14" -> ISO; "01/01/1970…" (vazio na Full Track) -> null. */
+/** "30/11/2026 23:07:14" -> ISO; "01/01/1970…" (vazio na Full Track) -> null.
+ * A Full Track manda data e hora em UTC (conferido: comunicação às 18:07 com o relógio em 15:07 de Brasília). Só data (sem hora) fica como dia local. */
 function dataFt(v: unknown): string | null {
   const s = String(v ?? "").trim();
   let m = /^(\d{2})\/(\d{2})\/(\d{4})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(s);
   if (m) {
     if (m[3] === "1970") return null;
-    return `${m[3]}-${m[2]}-${m[1]}T${m[4]}:${m[5]}:${m[6] ?? "00"}-03:00`;
+    return `${m[3]}-${m[2]}-${m[1]}T${m[4]}:${m[5]}:${m[6] ?? "00"}Z`;
   }
   m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(s);
   if (m) {
     if (m[1] === "1970" || m[1] === "0000") return null;
-    return `${m[1]}-${m[2]}-${m[3]}T${m[4] ?? "00"}:${m[5] ?? "00"}:${m[6] ?? "00"}-03:00`;
+    return m[4] ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] ?? "00"}Z` : `${m[1]}-${m[2]}-${m[3]}T00:00:00-03:00`;
   }
   return null;
 }
