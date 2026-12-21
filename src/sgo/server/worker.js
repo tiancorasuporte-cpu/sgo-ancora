@@ -2389,6 +2389,41 @@ function anexosImagemDeDados(dados) {
   }
   return out;
 }
+function urlLeve(v) {
+  const s = typeof v === "string" ? v : "";
+  if (!s || s.indexOf("data:") === 0 || s.length > 300) return "";
+  return s;
+}
+/** O app grava a lista inteira no celular. Foto e anexo em base64 estouram o limite do Android. */
+function enxugarOsTecnico(c) {
+  const out = Object.assign({}, c);
+  delete out.tl;
+  if (Array.isArray(out.anexos)) {
+    out.anexos = out.anexos.map((a) => ({
+      name: a && a.name,
+      mime: a && a.mime,
+      url: urlLeve(a && a.url)
+    })).filter((a) => a.url);
+    if (!out.anexos.length) delete out.anexos;
+  }
+  if (out.rel && typeof out.rel === "object") {
+    const fotos = (Array.isArray(out.rel.fotos) ? out.rel.fotos : []).map(urlLeve).filter(Boolean);
+    const assinatura = urlLeve(out.rel.assinatura);
+    out.rel = Object.assign({}, out.rel, { fotos, assinatura });
+  }
+  if (Array.isArray(out.checks)) {
+    out.checks = out.checks.map((ch) => Object.assign({}, ch, {
+      itens: (Array.isArray(ch && ch.itens) ? ch.itens : []).map((it) => Object.assign({}, it, {
+        fotos: (Array.isArray(it && it.fotos) ? it.fotos : []).map((f) => {
+          const s = String(f || "");
+          return s.indexOf("data:") === 0 || s.length > 300 ? "" : s;
+        }).filter(Boolean)
+      }))
+    }));
+  }
+  if (Array.isArray(out.hist) && out.hist.length > 40) out.hist = out.hist.slice(-40);
+  return out;
+}
 async function anexosDoTicketNum(env, ticketNum) {
   const num = String(ticketNum || "").trim();
   if (!num) return [];
@@ -2434,7 +2469,7 @@ async function listar(env, u) {
       if (!cacheTk.has(tk)) cacheTk.set(tk, await anexosDoTicketNum(env, tk));
       anexos = cacheTk.get(tk) || [];
     }
-    docs.push({ versao: r.versao, dados: Object.assign({}, c, local, anexos.length ? { anexos } : {}) });
+    docs.push({ versao: r.versao, dados: enxugarOsTecnico(Object.assign({}, c, local, anexos.length ? { anexos } : {})) });
   }
   return docs;
 }
