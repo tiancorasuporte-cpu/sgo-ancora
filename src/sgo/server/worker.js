@@ -2236,12 +2236,11 @@ function idTecIgual(a, b) {
   const x = Number(a), y = Number(b);
   return Number.isFinite(x) && Number.isFinite(y) && x > 0 && x === y;
 }
-/** Só OS do técnico logado (agendada/enviada/em execução com ele) — não da equipe toda. */
+/** OS do técnico logado: em aberto e também as que ele já resolveu (o app separa as duas listas). */
 function minha(c, u) {
   const uid = u && u.id;
   if (c.stage === 4 && c.envio && idTecIgual(c.envio.tecnicoId, uid)) return true;
-  if (idTecIgual(c.tecnicoId, uid) && (c.stage === 5 || (c.stage === 6 && c.confPend))) return true;
-  if (idTecIgual(c.tecnicoId, uid) && c.stage === 4) return true;
+  if (idTecIgual(c.tecnicoId, uid) && c.stage >= 4 && c.stage <= 7) return true;
   return false;
 }
 
@@ -2405,13 +2404,15 @@ async function anexosDoTicketNum(env, ticketNum) {
 async function listar(env, u) {
   const uid = Number(u.id);
   // Evita falso positivo do LIKE ("tecnicoId":5 bater em 50/51): filtra no JSON e confirma em minha().
+  const desdeFin = Date.now() - 45 * 864e5;
   const { results } = await env.DB.prepare(
     `SELECT id, versao, dados FROM ordens_servico
-      WHERE stage BETWEEN 4 AND 6
+      WHERE (stage BETWEEN 4 AND 6 OR (stage = 7 AND atualizado_em > ?))
         AND (
           dados LIKE ? OR dados LIKE ? OR dados LIKE ? OR dados LIKE ?
         )`
   ).bind(
+    desdeFin,
     `%"tecnicoId":${uid}%`,
     `%"tecnicoId": "${uid}"%`,
     `%"tecnicoId":"${uid}"%`,
@@ -2873,9 +2874,11 @@ function estFila(fn) {
   estFilaCauda = vez.catch(() => {});
   return vez;
 }
-// material de OS em execução, escolhido do estoque do técnico (eq), que ainda não saiu (sai no check-out / execução)
+// material da OS que já está no estoque do técnico e ainda não pode ser usado de novo:
+// o separado (campo) entra no estoque quando o técnico dá OK e só sai na conferência;
+// o extra escolhido no app fica reservado até o check-out.
 async function estReservado(env, eqId) {
-  const { results } = await env.DB.prepare("SELECT dados FROM ordens_servico WHERE stage = 5").all();
+  const { results } = await env.DB.prepare("SELECT dados FROM ordens_servico WHERE stage = 5 OR stage = 6").all();
   const res = {}, eqs = await estEquipes(env), eq = eqs.find((e) => Number(e.id) === Number(eqId));
   if (!eq) return res;
   let membros = [Number(eq.principal_id)].filter((id) => id > 0);
@@ -2890,12 +2893,18 @@ async function estReservado(env, eqId) {
   const itens = [];
   for (const r of results) {
     let c; try { c = JSON.parse(r.dados); } catch { continue; }
-    if (estExtraSaiu(c)) continue; // check-out feito: o material já saiu do saldo, não é mais reserva
     const tid = Number(c.tecnicoId);
     const daEquipe = (tid > 0 && membros.includes(tid)) || c.tecnico === eq.nome || tid === Number(eq.principal_id);
+    const stage = Number(c.stage);
     for (const i of c.itens || []) {
+      // Separado para a OS: já está no estoque da equipe, mas pertence a esta OS até a conferência.
+      if (i && i.st === "campo") {
+        if (daEquipe) itens.push({ i, os: c.num });
+        continue;
+      }
       // bolsa tem saldo próprio em team_stock — não reserva o estoque eq:
-      if (i.st !== "extra" || i.origem === "empresa" || i.fonte === "bolsa") continue;
+      if (!i || i.st !== "extra" || i.origem === "empresa" || i.fonte === "bolsa") continue;
+      if (stage !== 5 || estExtraSaiu(c)) continue; // check-out feito: o extra já saiu do saldo
       // item escolhido no app traz a equipe de onde saiu (local_id); itens antigos/do painel seguem a equipe da OS
       const dono = parseInt(i.local_id, 10);
       if (dono > 0 ? dono === Number(eq.id) : daEquipe) itens.push({ i, os: c.num });
