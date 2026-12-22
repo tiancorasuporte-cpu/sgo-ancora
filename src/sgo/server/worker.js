@@ -2443,6 +2443,11 @@ async function anexosDoTicketNum(env, ticketNum) {
     return [];
   }
 }
+function osResolvidaTecnico(c) {
+  const stage = Number(c && c.stage);
+  if (stage >= 6) return true;
+  return stage === 5 && !!c.co && !c.confPend;
+}
 async function listar(env, u) {
   const uid = Number(u.id);
   // Evita falso positivo do LIKE ("tecnicoId":5 bater em 50/51): filtra no JSON e confirma em minha().
@@ -2461,6 +2466,7 @@ async function listar(env, u) {
     `%"tecnicoId": ${uid}%`
   ).all();
   const docs = [];
+  const resolvidas = [];
   const cacheTk = new Map();
   for (const r of results) {
     let c;
@@ -2469,6 +2475,11 @@ async function listar(env, u) {
     // reforço: nunca devolver OS de outro técnico por coincidência no JSON
     const dono = idTecIgual(c.tecnicoId, uid) || (c.envio && idTecIgual(c.envio.tecnicoId, uid));
     if (!dono) continue;
+    // OS já encerrada não pode atrasar a lista do dia: o técnico com muitas finalizadas estourava o tempo do app.
+    if (osResolvidaTecnico(c)) {
+      resolvidas.push({ versao: r.versao, dados: enxugarOsTecnico(c) });
+      continue;
+    }
     const local = await localDoCliente(env, c);
     let anexos = anexosImagemDeDados(c);
     if (!anexos.length && c.ticket) {
@@ -2478,7 +2489,7 @@ async function listar(env, u) {
     }
     docs.push({ versao: r.versao, dados: enxugarOsTecnico(Object.assign({}, c, local, anexos.length ? { anexos } : {})) });
   }
-  return docs;
+  return { docs, resolvidas };
 }
 function diasEntreIso(de, ate) {
   const a = String(de || "").split("-").map(Number);
@@ -5016,7 +5027,8 @@ async function rotaTecnico(request, env, url, u) {
         criado_por: s.criado_por || ""
       })).filter((s) => s.faltam > 0);
     } catch (e) {}
-    return json({ docs: await listar(env, u), materiais, agora: Date.now(), eu: { id: u.id, nome: u.nome, equipe: u.equipe } });
+    const lista = await listar(env, u);
+    return json({ docs: lista.docs, resolvidas: lista.resolvidas, materiais, agora: Date.now(), eu: { id: u.id, nome: u.nome, equipe: u.equipe } });
   }
   if (caminho === "/api/tecnico/testes" && request.method === "GET") {
     const r = await listarTestes(env, u);
