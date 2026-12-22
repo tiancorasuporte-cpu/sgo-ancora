@@ -242,13 +242,16 @@ function parseSetoresTicket(raw) {
   }
   return [];
 }
-/** Regra A: setor (papel) + matriz opcional. Estoque também confere (6→7). */
+/** Regra A: setor (papel) + matriz opcional. Estoque também confere (6→7) e devolve a OS de Compras para Separação quando o último item chega (2→1). */
 function podeMoverOsStage(u, de, para, papelAtivo) {
   if (ehAdmin(u)) return true;
   de = Number(de);
   para = Number(para);
   if (!(de >= 0 && de <= 7 && para >= 0 && para <= 7) || de === para) return false;
   const papel = papelAtivo || papeisOsDoUsuario(u)[0] || "Assistência";
+  // A coluna Compras é do setor Compras, mas quem confirma a chegada é o Estoque.
+  // Sem isso o último "Chegou · dar entrada" muda a etapa 2→1 e o salvamento volta 403.
+  if (de === 2 && para === 1 && papel === "Estoque") return true;
   const dono = OS_STAGE_MOVER[de] || "Assistência";
   let setorOk = papel === dono;
   if (de === 6 && para === 7 && (papel === "Estoque" || papel === "Assistência")) setorOk = true;
@@ -782,6 +785,10 @@ async function salvarDoc(env, request, col, id, email, usuario) {
     const papelAtivo = papeis.includes(papel) ? papel : papeis[0];
     if (!podeMoverOsStage(usuario, atual.stage, dados.stage, papelAtivo)) {
       return json({ erro: "Voc\xEA n\xE3o pode mover esta OS de " + (Number(atual.stage) + 1) + " para " + (Number(dados.stage) + 1) + " com o seu setor/libera\xE7\xE3o." }, 403);
+    }
+    if (!ehAdmin(usuario) && Number(atual.stage) === 2 && Number(dados.stage) === 1) {
+      const falta = (Array.isArray(dados.itens) ? dados.itens : []).some((it) => it && (it.st === "comprar" || it.st === "comprado"));
+      if (falta) return json({ erro: "Ainda h\xE1 material aguardando compra ou chegada. A OS s\xF3 volta para Separa\xE7\xE3o depois que o Estoque der entrada no \xFAltimo item." }, 409);
     }
   }
   if (col === "tickets" && usuario && atual && !ehAdmin(usuario)) {

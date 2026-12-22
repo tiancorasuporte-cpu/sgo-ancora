@@ -398,12 +398,13 @@ export function montar(__EU) {
     if (EU_ADMIN) return EU ? ADMIN : papeis[0] || "Assist\xEAncia";
     return papeis[0] || "Assist\xEAncia";
   }
-  /** Espelha a regra do servidor: setor/papel + matriz opcional; Estoque confere 6→7. */
+  /** Espelha a regra do servidor: setor/papel + matriz opcional; Estoque confere 6→7 e devolve Compras→Separação na chegada. */
   function podeMoverOsCliente(de, para, papel) {
     if (papel === ADMIN) return true;
     de = +de;
     para = +para;
     if (!(de >= 0 && de <= 7 && para >= 0 && para <= 7) || de === para) return false;
+    if (de === 2 && para === 1 && papel === "Estoque") return true;
     var dono = STAGES[de] && STAGES[de].mover;
     var setorOk = papel === dono;
     if (de === 6 && para === 7 && (papel === "Estoque" || papel === "Assist\xEAncia")) setorOk = true;
