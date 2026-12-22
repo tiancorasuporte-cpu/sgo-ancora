@@ -2448,6 +2448,14 @@ function osResolvidaTecnico(c) {
   if (stage >= 6) return true;
   return stage === 5 && !!c.co && !c.confPend;
 }
+function osResolvidaDoDia(c, hoje) {
+  if (!osResolvidaTecnico(c)) return false;
+  const co = Number(c && c.co);
+  if (co && isoDia(co) === hoje) return true;
+  if (String((c && c.finDate) || "") === hoje) return true;
+  if (String((c && c.agDate) || "") === hoje) return true;
+  return false;
+}
 async function listar(env, u) {
   const uid = Number(u.id);
   // Evita falso positivo do LIKE ("tecnicoId":5 bater em 50/51): filtra no JSON e confirma em minha().
@@ -2468,6 +2476,7 @@ async function listar(env, u) {
   const docs = [];
   const resolvidas = [];
   const cacheTk = new Map();
+  const hoje = isoDia(Date.now());
   for (const r of results) {
     let c;
     try { c = JSON.parse(r.dados); } catch { continue; }
@@ -2477,7 +2486,7 @@ async function listar(env, u) {
     if (!dono) continue;
     // OS já encerrada não pode atrasar a lista do dia: o técnico com muitas finalizadas estourava o tempo do app.
     if (osResolvidaTecnico(c)) {
-      resolvidas.push({ versao: r.versao, dados: enxugarOsTecnico(c) });
+      if (osResolvidaDoDia(c, hoje)) resolvidas.push({ versao: r.versao, dados: enxugarOsTecnico(c) });
       continue;
     }
     const local = await localDoCliente(env, c);
