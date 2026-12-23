@@ -2982,25 +2982,33 @@ function EditReadingDialog({
     const pad = (n: number) => String(n).padStart(2, "0");
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }, [reading.occurredAt]);
+  const closed = Boolean(reading.closedAt) || reading.odometerClose != null;
+  const turno = Boolean(reading.profile || reading.odometerOpen != null || reading.odometerClose != null);
   const [occurredAt, setOccurredAt] = useState(occurredLocal);
+  const [odometerOpen, setOdometerOpen] = useState(
+    String(reading.odometerOpen ?? reading.odometer),
+  );
+  const [odometerClose, setOdometerClose] = useState(
+    String(reading.odometerClose ?? reading.odometer),
+  );
   const [odometer, setOdometer] = useState(String(reading.odometer));
   const [reason, setReason] = useState(reading.usageReason || reading.reason || "");
   const [notes, setNotes] = useState(reading.notes ?? "");
   const [monitorOperatorClose, setMonitorOperatorClose] = useState(
     reading.monitorOperatorClose ?? "",
   );
-  const [mode, setMode] = useState<"edit" | "close">(canClose ? "close" : "edit");
+  const [mode, setMode] = useState<"edit" | "close">("edit");
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setErr(null);
     try {
-      const km = Number(odometer);
-      if (!Number.isFinite(km) || km < 0) {
-        throw new Error("Informe um odômetro válido.");
-      }
       if (mode === "close" && canClose) {
+        const km = Number(odometer);
+        if (!Number.isFinite(km) || km < 0) {
+          throw new Error("Informe um odômetro válido.");
+        }
         await closeReadingFn({
           data: {
             id: reading.id,
@@ -3011,11 +3019,35 @@ function EditReadingDialog({
             notes: notes.trim() || null,
           },
         });
-      } else {
+      } else if (!turno) {
+        const km = Number(odometer);
+        if (!Number.isFinite(km) || km < 0) {
+          throw new Error("Informe um odômetro válido.");
+        }
         await updateReadingFn({
           data: {
             id: reading.id,
             odometer: km,
+            occurredAt: occurredAt ? new Date(occurredAt).toISOString() : null,
+            reason: reason.trim(),
+            notes: notes.trim() || null,
+          },
+        });
+      } else {
+        const openKm = Number(odometerOpen);
+        if (!Number.isFinite(openKm) || openKm < 0) {
+          throw new Error("Informe o KM de abertura.");
+        }
+        const closeKm = closed ? Number(odometerClose) : null;
+        if (closed && (!Number.isFinite(closeKm) || (closeKm ?? 0) < 0)) {
+          throw new Error("Informe o KM de fechamento.");
+        }
+        await updateReadingFn({
+          data: {
+            id: reading.id,
+            odometer: closed ? closeKm : openKm,
+            odometerOpen: openKm,
+            odometerClose: closeKm,
             occurredAt: occurredAt ? new Date(occurredAt).toISOString() : null,
             reason: reason.trim(),
             notes: notes.trim() || null,
@@ -3066,17 +3098,61 @@ function EditReadingDialog({
               onChange={(e) => setOccurredAt(e.target.value)}
             />
           </Field>
-          <Field label={mode === "close" ? "Odômetro fechamento (km)" : "Odômetro (km)"}>
-            <input
-              className={inputClass}
-              type="number"
-              min={0}
-              step="0.1"
-              value={odometer}
-              onChange={(e) => setOdometer(e.target.value)}
-              required
-            />
-          </Field>
+          {mode === "close" ? (
+            <Field label="Odômetro fechamento (km)">
+              <input
+                className={inputClass}
+                type="number"
+                min={0}
+                step="0.1"
+                value={odometer}
+                onChange={(e) => setOdometer(e.target.value)}
+                required
+              />
+            </Field>
+          ) : !turno ? (
+            <Field label="Odômetro (km)">
+              <input
+                className={inputClass}
+                type="number"
+                min={0}
+                step="0.1"
+                value={odometer}
+                onChange={(e) => setOdometer(e.target.value)}
+                required
+              />
+            </Field>
+          ) : (
+            <>
+              <Field label="KM de abertura">
+                <input
+                  className={inputClass}
+                  type="number"
+                  min={0}
+                  step="0.1"
+                  value={odometerOpen}
+                  onChange={(e) => setOdometerOpen(e.target.value)}
+                  required
+                />
+              </Field>
+              {closed ? (
+                <Field label="KM de fechamento">
+                  <input
+                    className={inputClass}
+                    type="number"
+                    min={0}
+                    step="0.1"
+                    value={odometerClose}
+                    onChange={(e) => setOdometerClose(e.target.value)}
+                    required
+                  />
+                </Field>
+              ) : null}
+              <p className="text-body-sm text-on-surface-variant">
+                Se o KM foi lançado errado, corrija aqui. O odômetro do veículo é recalculado ao salvar.
+              </p>
+            </>
+          )}
           {mode === "close" && reading.profile === "monitoramento" ? (
             <Field label="Operador monitoramento (fechamento)">
               <input

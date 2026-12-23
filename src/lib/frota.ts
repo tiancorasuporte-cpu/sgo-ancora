@@ -197,7 +197,9 @@ export const updateReadingFn = createServerFn({ method: "POST" })
     z
       .object({
         id: z.number().int().positive(),
-        odometer: z.number(),
+        odometer: z.number().optional().nullable(),
+        odometerOpen: z.number().optional().nullable(),
+        odometerClose: z.number().optional().nullable(),
         occurredAt: z.string().optional().nullable(),
         reason: z.string().trim().min(1, "Informe o motivo da atualização."),
         notes: z.string().optional().nullable(),
@@ -209,7 +211,9 @@ export const updateReadingFn = createServerFn({ method: "POST" })
     await boot();
     return updateReading({
       id: data.id,
-      odometer: data.odometer,
+      odometer: data.odometer ?? null,
+      odometerOpen: data.odometerOpen ?? null,
+      odometerClose: data.odometerClose ?? null,
       occurredAt: data.occurredAt ?? null,
       reason: data.reason,
       notes: data.notes ?? null,

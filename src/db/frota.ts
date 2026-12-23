@@ -382,7 +382,9 @@ async function syncVehicleOdometerFromReadings(vehicleId: number) {
 
 export async function updateReading(input: {
   id: number;
-  odometer: number;
+  odometer?: number | null;
+  odometerOpen?: number | null;
+  odometerClose?: number | null;
   occurredAt?: string | null;
   reason?: string | null;
   notes?: string | null;
@@ -390,24 +392,89 @@ export async function updateReading(input: {
   if (!Number.isFinite(input.id) || input.id <= 0) {
     throw new Error("Lançamento inválido.");
   }
-  if (!Number.isFinite(input.odometer) || input.odometer < 0) {
-    throw new Error("Informe o odômetro (km) válido.");
-  }
   const reason = nullableStr(input.reason);
   if (!reason) throw new Error("Informe o motivo da atualização do KM.");
   const db = await getDb();
   const [row] = (await db`
-    select id, vehicle_id from fleet_readings where id = ${input.id} limit 1
-  `) as Array<{ id: number; vehicle_id: number }>;
+    select
+      id, vehicle_id,
+      odometer::float as odometer,
+      odometer_open::float as odometer_open,
+      odometer_close::float as odometer_close,
+      closed_at::text as closed_at,
+      profile
+    from fleet_readings
+    where id = ${input.id}
+    limit 1
+  `) as Array<{
+    id: number;
+    vehicle_id: number;
+    odometer: number;
+    odometer_open: number | null;
+    odometer_close: number | null;
+    closed_at: string | null;
+    profile: string | null;
+  }>;
   if (!row) throw new Error("Lançamento de KM não encontrado.");
 
+  const turno = Boolean(row.profile || row.odometer_open != null || row.odometer_close != null || row.closed_at);
+  if (!turno) {
+    const km = Number(input.odometer ?? input.odometerOpen);
+    if (!Number.isFinite(km) || km < 0) {
+      throw new Error("Informe o odômetro (km) válido.");
+    }
+    const occurredAt = input.occurredAt?.trim() || null;
+    await db`
+      update fleet_readings
+      set odometer = ${km},
+          reason = ${reason.slice(0, 200)},
+          notes = ${nullableStr(input.notes)},
+          occurred_at = coalesce(${occurredAt}::timestamptz, occurred_at)
+      where id = ${input.id}
+    `;
+    await syncVehicleOdometerFromReadings(row.vehicle_id);
+    return { ok: true as const, id: input.id, vehicleId: row.vehicle_id };
+  }
+
+  const openKm = Number(
+    input.odometerOpen ?? input.odometer ?? row.odometer_open ?? row.odometer,
+  );
+  if (!Number.isFinite(openKm) || openKm < 0) {
+    throw new Error("Informe o odômetro de abertura (km) válido.");
+  }
+
+  const closed = Boolean(row.closed_at) || row.odometer_close != null;
+  let closeKm: number | null = null;
+  if (closed) {
+    closeKm = Number(input.odometerClose ?? input.odometer ?? row.odometer_close ?? row.odometer);
+    if (!Number.isFinite(closeKm) || closeKm < 0) {
+      throw new Error("Informe o odômetro de fechamento (km) válido.");
+    }
+    if (closeKm + 0.05 < openKm) {
+      throw new Error(
+        `Odômetro de fechamento (${closeKm} km) não pode ser menor que a abertura (${openKm} km).`,
+      );
+    }
+  }
+
   const occurredAt = input.occurredAt?.trim() || null;
+  const currentKm = closed ? closeKm! : openKm;
   await db`
     update fleet_readings
-    set odometer = ${input.odometer},
+    set odometer = ${currentKm},
+        odometer_open = ${openKm},
+        odometer_close = ${closeKm},
         reason = ${reason.slice(0, 200)},
         notes = ${nullableStr(input.notes)},
-        occurred_at = coalesce(${occurredAt}::timestamptz, occurred_at)
+        occurred_at = coalesce(${occurredAt}::timestamptz, occurred_at),
+        opened_at = case
+          when closed_at is null then coalesce(${occurredAt}::timestamptz, opened_at)
+          else opened_at
+        end,
+        closed_at = case
+          when closed_at is not null then coalesce(${occurredAt}::timestamptz, closed_at)
+          else closed_at
+        end
     where id = ${input.id}
   `;
   await syncVehicleOdometerFromReadings(row.vehicle_id);
