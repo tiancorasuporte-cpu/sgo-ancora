@@ -11,6 +11,13 @@ type Open = {
   id?: string;
   stage?: number;
   mensal?: Mensal | null;
+  /** O que foi orçado, quando o conectado no fechamento ficou diferente */
+  mensalOrc?: Mensal | null;
+  comodato?: { ativo?: boolean; mensalidade?: number; meses?: number } | null;
+  fech?: {
+    mensalAjuste?: { motivo?: string; aprovadoPor?: string } | null;
+    comodatoAjuste?: { mensalidade?: number; mensalidadeOrc?: number; acrescimo?: number; motivo?: string; aprovadoPor?: string } | null;
+  } | null;
   irma?: Irma | null;
   omieEmpresaMensal?: string | null;
   conexao?: { moniEmpresa?: number; moniEmpresaNome?: string; conta?: string; contaNome?: string | null } | null;
@@ -29,7 +36,11 @@ export function OsMensal({ os }: { os?: Open }) {
   if (!os) return null;
   const m = os.mensal && os.mensal.itens && os.mensal.itens.length ? os.mensal : null;
   const irma = os.irma && os.irma.id ? os.irma : null;
-  if (!m && !irma) return null;
+  const com = os.comodato && os.comodato.ativo ? os.comodato : null;
+  const cAj = os.fech?.comodatoAjuste || null;
+  const mOrc = os.mensalOrc && m && Math.abs((Number(os.mensalOrc.total) || 0) - (Number(m.total) || 0)) > 0.009 ? os.mensalOrc : null;
+  const mAj = os.fech?.mensalAjuste || null;
+  if (!m && !irma && !com) return null;
   const emp = os.omieEmpresaMensal || "";
   const nomeEmp = EMPRESAS.find((e) => e[0] === emp)?.[1] || "";
   const finalizada = Number(os.stage) >= 7;
@@ -56,6 +67,20 @@ export function OsMensal({ os }: { os?: Open }) {
         </div>
       ) : null}
 
+      {com ? (
+        <div style={{ padding: "8px 12px", borderRadius: 10, background: "#fff", boxShadow: "inset 0 0 0 1.5px #D14E2B", fontSize: 13 }}>
+          <b style={{ color: "#A33A1D" }}>Comodato Angela</b> · {brl(cAj ? cAj.mensalidade : com.mensalidade)}/mês
+          {com.meses ? " · " + com.meses + " meses" : ""}
+          {cAj ? (
+            <div style={{ marginTop: 4 }}>
+              Recalculado no fechamento: orçado {brl(cAj.mensalidadeOrc)} → <b>{brl(cAj.mensalidade)}/mês</b> (+{brl(cAj.acrescimo)} em equipamentos)
+              {cAj.motivo ? " · " + cAj.motivo : ""}
+              {cAj.aprovadoPor ? " · aprovado por " + cAj.aprovadoPor : ""}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {m ? (
         <div style={{ padding: "10px 12px", borderRadius: 10, background: "#fff", boxShadow: "inset 0 0 0 1.5px #1D3F6E", fontSize: 13, display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
@@ -76,6 +101,13 @@ export function OsMensal({ os }: { os?: Open }) {
               </span>
             ))}
           </div>
+          {mOrc ? (
+            <div style={{ padding: "6px 9px", borderRadius: 8, background: "#FFF1D6", color: "#7A4A00" }}>
+              <b>Conectado diferente do orçado:</b> orçado {brl(mOrc.total)}/mês ({(mOrc.itens || []).map((s) => (Number(s.qtd) > 1 ? Math.round(Number(s.qtd)) + "x " : "") + s.descricao).join(", ")}) → conectado <b>{brl(m.total)}/mês</b>
+              {mAj?.motivo ? " · " + mAj.motivo : ""}
+              {mAj?.aprovadoPor ? " · aprovado por " + mAj.aprovadoPor : ""}
+            </div>
+          ) : null}
           <label style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontWeight: 600 }}>
             Empresa da mensalidade
             {podeEditar ? (

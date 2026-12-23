@@ -1120,6 +1120,10 @@ export function montar(__EU) {
                 { fech: fe, auxiliar: fe.auxiliar },
                 fe.conexao ? { conexao: fe.conexao } : {},
                 fe.conexao && fe.conexao.empresaMensal ? { omieEmpresaMensal: fe.conexao.empresaMensal } : {},
+                /* serviço mensal conectado diferente do orçado: a OS passa a valer o conectado e guarda o orçado */
+                fe.mensalAjuste && o.mensal
+                  ? { mensal: Object.assign({}, o.mensal, { itens: fe.mensalAjuste.itens, total: fe.mensalAjuste.total }), mensalOrc: o.mensalOrc || o.mensal }
+                  : {},
               )),
                 Q.showToast(
                   "ok",

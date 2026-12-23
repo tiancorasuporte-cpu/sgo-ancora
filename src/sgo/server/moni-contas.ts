@@ -338,18 +338,30 @@ export async function listarContas() {
 
   // Contas conectadas por OS (fechamento da OS de conectar): enquanto não tiverem contrato, ficam como "contrato pendente".
   const cxs = await sql`
-    select id, num, dados::jsonb->'conexao' cx, dados::jsonb->'mensal' m, dados::jsonb->>'cliente' cli, dados::jsonb->>'cidade' cid, dados::jsonb->>'omieEmpresaMensal' emp
-    from sgo.ordens_servico where stage = 7 and dados::jsonb->'conexao'->>'conta' is not null`.catch(() => []);
+    select o.id, o.num, o.dados::jsonb->'conexao' cx, o.dados::jsonb->'mensal' m, o.dados::jsonb->'mensalOrc' mo, o.dados::jsonb->'fech'->'mensalAjuste' aj,
+      o.dados::jsonb->>'cliente' cli, o.dados::jsonb->>'cidade' cid, o.dados::jsonb->>'omieEmpresaMensal' emp,
+      i.num inum, i.dados::jsonb->'comodato' com, i.dados::jsonb->'fech'->'comodatoAjuste' caj
+    from sgo.ordens_servico o
+    left join sgo.ordens_servico i on i.id = o.dados::jsonb->'irma'->>'id'
+    where o.stage = 7 and o.dados::jsonb->'conexao'->>'conta' is not null`.catch(() => []);
   const EMPM: Record<string, string> = { angela: "Angela", ancora: "Âncora", belfer: "Belfer" };
   const porConta = new Map(itens.map((i) => [`${i.empresa}:${i.conta}`, i] as const));
   const semMoni: typeof itens = [];
   for (const r of cxs) {
     const cx = r["cx"] as { moniEmpresa: number; moniEmpresaNome?: string; conta: string; contaNome?: string | null; quando?: number };
     const m = r["m"] as { total?: number; prazo_meses?: number | null; inicio?: string } | null;
+    // Conectado diferente do orçado (fechamento da OS) e o comodato da OS de instalação ligada, já recalculado se houve material a mais
+    const mo = r["mo"] as { total?: number } | null, aj = r["aj"] as { motivo?: string; aprovadoPor?: string } | null;
+    const com = r["com"] as { ativo?: boolean; mensalidade?: number; meses?: number } | null, caj = r["caj"] as { mensalidade?: number; mensalidadeOrc?: number; motivo?: string } | null;
     const os = {
       id: String(r["id"]), num: String(r["num"]), quando: cx.quando ? new Date(cx.quando).toISOString().slice(0, 10) : null,
       valor: m?.total ?? null, prazo: m?.prazo_meses ?? null, inicio: m?.inicio || null,
       empresaMensal: r["emp"] ? EMPM[String(r["emp"])] ?? String(r["emp"]) : null,
+      valorOrcado: mo && mo.total != null && m?.total != null && Math.abs(Number(mo.total) - Number(m.total)) > 0.009 ? Number(mo.total) : null,
+      ajuste: aj ? { motivo: aj.motivo || "", aprovadoPor: aj.aprovadoPor || "" } : null,
+      comodato: com && com.ativo
+        ? { os: String(r["inum"] ?? ""), valor: Number(caj?.mensalidade ?? com.mensalidade) || 0, orcado: caj ? Number(caj.mensalidadeOrc) || 0 : null, meses: com.meses ?? null, motivo: caj?.motivo || null }
+        : null,
     };
     const conta = String(cx.conta).trim();
     const it = porConta.get(`${cx.moniEmpresa}:${conta}`) ?? porConta.get(`${cx.moniEmpresa}:${conta.padStart(4, "0")}`);

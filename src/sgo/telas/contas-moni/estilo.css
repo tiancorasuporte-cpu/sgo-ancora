@@ -160,3 +160,4 @@ a.btn{text-decoration:none}
 
 /* total em R$ escondido para quem não tem permissão */
 .kc-v .oculto{color:#9A9A9A;letter-spacing:1px}
+.osp-ac{display:inline-block;margin-left:2px;padding:0 6px;border-radius:5px;background:#FFF1D6;color:#7A4A00;font-weight:700}

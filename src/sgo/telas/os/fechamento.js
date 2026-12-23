@@ -91,7 +91,30 @@ if (typeof window !== "undefined") {
       .then(function (r) { return r.ok ? r.json() : { itens: [] }; })
       .then(function (j) { (j.itens || []).forEach(function (p, k) { var m = mat[k]; if (!m) return; m.achou = !!p.produto_id; m.codigo = p.codigo || ""; if (p.preco != null && m.preco === "") m.preco = Number(p.preco).toFixed(2).replace(".", ","); }); })
       .catch(function () {}).then(function () { matCarregando = false; if (document.body.contains(f)) desenhar(); });
-    function totalMat() { return mat.reduce(function (t, m) { var p = num(m.preco); return t + (isFinite(p) ? p * m.qtd : 0); }, 0); }
+    function r2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
+    function nomeN(s) { return norm(s).replace(/[^a-z0-9]+/g, " ").trim(); }
+    /* Comodato: cada material lançado a mais pelo técnico entra no comodato (recalcula a mensalidade com as
+       mesmas condições do orçamento), é cobrado à parte ou não é cobrado (consumo / cortesia). */
+    var C0 = card.comodato && card.comodato.ativo ? card.comodato : null;
+    var DESTS = [["comodato", "Entra no comodato"], ["cobrar", "Cobrar à parte"], ["nao", "Não cobrar (consumo / cortesia)"]];
+    function calcCom(base) {
+      var pct = Number(C0.pct_mes) || 0, meses = Number(C0.meses) || 0, dep = Number(C0.pct_depreciacao) || 0, dp = Number(C0.desc_pct) || 0;
+      if (!meses) return Number(C0.mensalidade) || 0;
+      var taxa = r2(base * (pct / 100) * meses), parcela = Math.ceil((base + taxa) / meses), cheia = Math.round(parcela * (1 + dep / 100));
+      return r2(cheia - r2(cheia * dp / 100));
+    }
+    if (C0) mat.forEach(function (m) { m.dest = ""; });
+    // item que já estava no orçamento: mesmo preço unitário do orçamento (com o desconto do item)
+    if (C0 && mat.length && card.orcamento && card.orcamento.id) fetch("/api/orcamento-ver/" + encodeURIComponent(card.orcamento.id), { credentials: "same-origin", headers: { "x-sgo": "1" } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var mp = {};
+        ((j && j.item && j.item.dados && j.item.dados.itens) || []).forEach(function (i) { if (i.tipo === "servico") return; mp[nomeN(i.descricao || i.nome)] = r2((Number(i.preco) || 0) * (1 - Math.min(100, Math.max(0, Number(i.desc) || 0)) / 100)); });
+        mat.forEach(function (m) { var u = mp[nomeN(m.nome)]; if (u != null && u > 0) { m.preco = u.toFixed(2).replace(".", ","); m.doOrc = true; } });
+      })
+      .catch(function () {}).then(function () { if (document.body.contains(f)) desenhar(); });
+    function comAcr() { return C0 ? r2(mat.reduce(function (t, m) { var p = num(m.preco); return t + (m.dest === "comodato" && isFinite(p) ? p * m.qtd : 0); }, 0)) : 0; }
+    function totalMat() { return mat.reduce(function (t, m) { var p = num(m.preco); return t + (m.dest === "comodato" || m.dest === "nao" ? 0 : isFinite(p) ? p * m.qtd : 0); }, 0); }
     var st = {
       manual: !minCheck, horasMan: "", minMan: "",
       marcados: pessoas.slice(), aux: card.auxiliar || "",
@@ -127,6 +150,16 @@ if (typeof window !== "undefined") {
     var ehCx = temMensal || (card.tipo === "monit" && norm(card.sub) === "conectar");
     var EMPM = [["angela", "Angela"], ["ancora", "Âncora"], ["belfer", "Belfer"]];
     function mensalDoMoni(nome) { var n = norm(nome); return n.indexOf("angela") >= 0 ? "angela" : n.indexOf("ancora") >= 0 ? "ancora" : n.indexOf("belfer") >= 0 ? "belfer" : ""; }
+    /* Serviço mensal: o que foi conectado de fato (pode passar do orçado: mais um ponto, outro serviço) */
+    var mOrcTot = temMensal ? r2(card.mensal.total) : 0, svcMes = [];
+    st.mx = temMensal ? card.mensal.itens.map(function (i) { var q = Math.round(Number(i.qtd) || 0); return { codigo: i.codigo || "", descricao: i.descricao || "", unidade: i.unidade || "MÊS", preco: Number(i.preco) || 0, desc: Number(i.desc) || 0, orc: q, qtd: String(q), obs: i.obs || "" }; }) : [];
+    st.ajMot = ""; st.ajAprov = "";
+    if (temMensal) fetch("/api/precos", { credentials: "same-origin", headers: { "x-sgo": "1" } })
+      .then(function (r) { return r.ok ? r.json() : { servicos: [] }; }).catch(function () { return { servicos: [] }; })
+      .then(function (j) { svcMes = (j.servicos || []).filter(function (s) { return /mes/.test(norm(s.unidade)) && s.preco_venda != null; }); if (document.body.contains(f)) desenhar(); });
+    function mxTot(x) { return r2((parseInt(x.qtd, 10) || 0) * (num(x.preco) || 0) * (1 - Math.min(100, Math.max(0, x.desc)) / 100)); }
+    function mxTotal() { return r2(st.mx.reduce(function (t, x) { return t + mxTot(x); }, 0)); }
+    function ajMensal() { return temMensal && Math.abs(mxTotal() - mOrcTot) > 0.009; }
     var cx0 = card.conexao || {};
     st.cx = { emp: cx0.moniEmpresa || 3, conta: cx0.conta || "", mensal: card.omieEmpresaMensal || "", mensalAuto: !card.omieEmpresaMensal, achada: null, buscando: false };
     var empresasMoni = [{ codigo: 3, nome: "ANCORA SEGURANCA" }], tBusca = null;
@@ -175,7 +208,7 @@ if (typeof window !== "undefined") {
     f.querySelector(".fx-x").onclick = fechar; f.querySelector("[data-x]").onclick = fechar;
     function desenhar() {
       var ae = document.activeElement, foco = null, pos = null;
-      if (ae && f.contains(ae)) { foco = ae.id ? "#" + ae.id : ae.dataset && ae.dataset.q ? '[data-q="' + ae.dataset.q + '"]' : ae.dataset && ae.dataset.mp ? '[data-mp="' + ae.dataset.mp + '"]' : null; try { pos = ae.selectionStart; } catch (e) { pos = null; } }
+      if (ae && f.contains(ae)) { foco = ae.id ? "#" + ae.id : ae.dataset && ae.dataset.q ? '[data-q="' + ae.dataset.q + '"]' : ae.dataset && ae.dataset.mp ? '[data-mp="' + ae.dataset.mp + '"]' : ae.dataset && ae.dataset.mx ? '[data-mx="' + ae.dataset.mx + '"]' : ae.dataset && ae.dataset.mxp ? '[data-mxp="' + ae.dataset.mxp + '"]' : null; try { pos = ae.selectionStart; } catch (e) { pos = null; } }
       var mi = minutos(), s = sug(), tot = totalItens(), fin = st.valor === "" ? tot : num(st.valor);
       var h = st.err ? '<div class="fx-err" role="alert">' + esc(st.err) + "</div>" : "";
       if (ehCx) {
@@ -186,8 +219,39 @@ if (typeof window !== "undefined") {
           "</div>";
         var ac = st.cx.achada;
         h += '<div class="fx-dica">' + (!st.cx.conta.trim() ? "Informe a conta que o técnico conectou no Moni." : st.cx.buscando ? "Procurando a conta no Moni…" : ac ? "<b>Conta " + esc(ac.conta) + " no Moni:</b> " + esc(ac.nome) + (ac.enderecoCompleto ? " · " + esc(ac.enderecoCompleto) : "") + (ac.cancelada ? " · <b>cancelada no Moni</b>" : "") : "Conta ainda não encontrada no Moni (ele sincroniza a cada 15 min). Pode finalizar assim mesmo; ela entra quando aparecer.") + "</div>";
-        if (temMensal) h += '<div class="fx-dica">Mensalidade: ' + brl(card.mensal.total) + "/mês" + (card.mensal.prazo_meses ? " · " + card.mensal.prazo_meses + " meses" : "") + ". Ao finalizar, a conta fica como <b>contrato pendente</b> em Faturamento › Contratos / Monitoramento.</div>";
+        if (temMensal) {
+          var mt = mxTotal(), dm = r2(mt - mOrcTot);
+          h += '<div class="fx-h" style="margin-top:4px"><i>$</i>O que foi conectado</div>';
+          h += '<table class="fx-tb"><thead><tr><th>Serviço mensal</th><th class="r">Orçado</th><th class="r">Conectado</th><th class="r">Valor/mês</th></tr></thead><tbody>' + st.mx.map(function (x, k) {
+            return "<tr><td>" + esc(x.descricao) + ' <span class="fx-dica">· ' + (x.novo ? "fora do orçamento" : brl(x.preco) + (x.desc ? " (−" + String(x.desc).replace(".", ",") + "%)" : "") + " cada") + "</span>" +
+              (x.novo ? '<div class="fx-man" style="margin-top:4px"><span class="fx-dica">Valor unitário</span><input class="fx-in" inputmode="decimal" data-mxp="' + k + '" value="' + esc(x.preco) + '" style="width:110px" aria-label="Valor unitário de ' + esc(x.descricao) + '"><button type="button" class="fx-b sm" data-mxr="' + k + '">Remover</button></div>' : "") +
+              '</td><td class="r">' + (x.novo ? "—" : x.orc) + '</td><td class="r"><input inputmode="numeric" data-mx="' + k + '" value="' + esc(x.qtd) + '" aria-label="Quantidade conectada de ' + esc(x.descricao) + '"></td><td class="r">' + brl(mxTot(x)) + "</td></tr>";
+          }).join("") + "</tbody></table>";
+          if (svcMes.length) h += '<select id="fx-mxa" class="fx-in" style="max-width:460px"><option value="">+ Adicionar outro serviço mensal…</option>' + svcMes.map(function (s2, k) { return '<option value="' + k + '">' + esc((s2.codigo ? s2.codigo + " · " : "") + s2.descricao) + " · " + brl(s2.preco_venda) + "/mês</option>"; }).join("") + "</select>";
+          h += '<div class="fx-dica">Mensalidade orçada <b>' + brl(mOrcTot) + "/mês</b>" + (dm ? ' → conectada <b>' + brl(mt) + '/mês</b> <span class="fx-dif ' + (dm > 0 ? "up" : "dn") + '">' + (dm > 0 ? "+" : "−") + brl(Math.abs(dm)) + "</span>" : " · conectado igual ao orçado") + (card.mensal.prazo_meses ? " · " + card.mensal.prazo_meses + " meses" : "") + ". Ao finalizar, a conta fica como <b>contrato pendente</b> em Faturamento › Contratos / Monitoramento" + (dm ? ", já com o valor conectado" : "") + ".</div>";
+        }
         h += "</div>";
+      }
+      if (C0) {
+        var mOrcC = Number(C0.mensalidade) || 0, base0 = Number(C0.valor_base) || 0, acr = comAcr(), novaC = acr > 0 ? calcCom(r2(base0 + acr)) : mOrcC;
+        h += '<div class="fx-s fx-cx"><div class="fx-h"><i>✓</i>Comodato · material a mais</div>';
+        if (!mat.length) h += '<div class="fx-dica">O técnico não lançou material além do orçamento. A mensalidade do comodato continua <b>' + brl(mOrcC) + "/mês</b>.</div>";
+        else {
+          h += '<div class="fx-dica">Escolha o destino de cada item que o técnico lançou a mais. Equipamento que fica com o cliente entra no comodato; cabo, conector e fita costumam ser consumo.</div>';
+          h += '<table class="fx-tb"><thead><tr><th>Produto</th><th class="r">Qtd.</th><th class="r">Valor unit.</th><th>Destino</th></tr></thead><tbody>' + mat.map(function (m, k) {
+            return "<tr><td>" + esc(m.nome) + ' <span class="fx-dica">· ' + esc(m.origem) + (m.doOrc ? " · preço do orçamento" : m.achou === false ? " · sem cadastro" : "") + '</span></td><td class="r">' + m.qtd + '</td><td class="r"><input inputmode="decimal" data-mp="' + k + '" value="' + esc(m.preco) + '" placeholder="0,00" aria-label="Valor unitário de ' + esc(m.nome) + '"></td>' +
+              '<td><select class="fx-in' + (m.dest ? "" : " fx-falta") + '" data-cd="' + k + '" style="min-height:34px;font-size:13px;padding:4px 8px" aria-label="Destino de ' + esc(m.nome) + '"><option value="">Escolha…</option>' + DESTS.map(function (d) { return '<option value="' + d[0] + '"' + (m.dest === d[0] ? " selected" : "") + ">" + d[1] + "</option>"; }).join("") + "</select></td></tr>";
+          }).join("") + "</tbody></table>";
+          h += '<div class="fx-dica">Mensalidade do comodato <b>' + brl(mOrcC) + "/mês</b>" + (acr > 0 ? ' → <b>' + brl(novaC) + '/mês</b> <span class="fx-dif up">+' + brl(r2(novaC - mOrcC)) + "</span> · valor dos equipamentos " + brl(base0) + " + " + brl(acr) + " = " + brl(r2(base0 + acr)) : "") +
+            " · mesmas condições do orçamento: " + String(C0.pct_mes).replace(".", ",") + "% ao mês, " + C0.meses + " meses" + (Number(C0.pct_depreciacao) ? ", depreciação " + String(C0.pct_depreciacao).replace(".", ",") + "%" : "") + (Number(C0.desc_pct) ? ", desconto " + String(C0.desc_pct).replace(".", ",") + "%" : "") + ".</div>";
+        }
+        h += "</div>";
+      }
+      if (ajMensal() || comAcr() > 0) {
+        h += '<div class="fx-s fx-gar"><div class="fx-h"><i>!</i>Diferença em relação ao orçamento · obrigatório</div>' +
+          '<label class="fx-dica" for="fx-ajm">Motivo</label><input id="fx-ajm" class="fx-in" maxlength="300" value="' + esc(st.ajMot) + '" placeholder="Ex.: cliente pediu mais uma câmera na hora da instalação">' +
+          '<label class="fx-dica" for="fx-aja">Quem aprovou com o cliente</label><input id="fx-aja" class="fx-in" maxlength="160" value="' + esc(st.ajAprov) + '" placeholder="Ex.: João (cliente) aprovou por WhatsApp com o Gabriel">' +
+          '<div class="fx-dica">O orçamento original não muda. O orçado e o ajustado ficam no histórico da OS.</div></div>';
       }
       var cb0 = cobAtual(), cobMO = cb0.mo, cobMat = cb0.mat;
       if (vinc) {
@@ -244,7 +308,10 @@ if (typeof window !== "undefined") {
       // 4. material a cobrar
       var vm = totalMat();
       h += '<div class="fx-s"><div class="fx-h"><i>4</i>' + (cobMat ? "Material usado (" + COBTXT + ")" : "Material a cobrar do cliente") + "</div>";
-      if (!mat.length) h += '<div class="fx-dica">' + (temOrc ? "O material desta OS já está no orçamento" + (card.orc ? " " + esc(card.orc) : "") + ". Nenhum item adicional para cobrar." : "Nenhum material usado nesta OS.") + "</div>";
+      if (C0 && mat.length) {
+        var cob = mat.filter(function (m) { return m.dest === "cobrar"; });
+        h += cob.length ? '<table class="fx-tb"><thead><tr><th>Produto</th><th class="r">Qtd.</th><th class="r">Valor unit.</th><th class="r">Subtotal</th></tr></thead><tbody>' + cob.map(function (m) { var p = num(m.preco); return "<tr><td>" + esc(m.nome) + '</td><td class="r">' + m.qtd + '</td><td class="r">' + brl(isFinite(p) ? p : 0) + '</td><td class="r">' + brl(isFinite(p) ? p * m.qtd : 0) + "</td></tr>"; }).join("") + "</tbody></table>" : '<div class="fx-dica">Nenhum item marcado como "Cobrar à parte" no quadro do comodato.</div>';
+      } else if (!mat.length) h += '<div class="fx-dica">' + (temOrc ? "O material desta OS já está no orçamento" + (card.orc ? " " + esc(card.orc) : "") + ". Nenhum item adicional para cobrar." : "Nenhum material usado nesta OS.") + "</div>";
       else {
         if (matCarregando) h += '<div class="fx-dica">Buscando os preços no cadastro de produtos…</div>';
         h += '<table class="fx-tb"><thead><tr><th>Produto</th><th class="r">Qtd.</th><th class="r">Valor unit.</th><th class="r">Subtotal</th></tr></thead><tbody>' + mat.map(function (m, k) { var p = num(m.preco); return "<tr><td>" + esc(m.nome) + ' <span class="fx-dica">· ' + esc(m.origem) + (m.achou === false ? " · sem cadastro" : "") + '</span></td><td class="r">' + m.qtd + '</td><td class="r"><input inputmode="decimal" data-mp="' + k + '" value="' + esc(m.preco) + '" placeholder="0,00" aria-label="Valor unitário de ' + esc(m.nome) + '"></td><td class="r">' + brl(isFinite(p) ? p * m.qtd : 0) + "</td></tr>"; }).join("") + "</tbody></table>";
@@ -281,6 +348,19 @@ if (typeof window !== "undefined") {
       q("#fx-val").oninput = function () { st.valor = this.value; desenhar(); };
       if (q("#fx-mot")) q("#fx-mot").oninput = function () { st.motivo = this.value; };
       Array.prototype.forEach.call(f.querySelectorAll("[data-mp]"), function (i) { i.oninput = function () { mat[+i.dataset.mp].preco = i.value; desenhar(); }; });
+      Array.prototype.forEach.call(f.querySelectorAll("[data-cd]"), function (s) { s.onchange = function () { mat[+s.dataset.cd].dest = this.value; st.err = ""; desenhar(); }; });
+      Array.prototype.forEach.call(f.querySelectorAll("[data-mx]"), function (i) { i.oninput = function () { st.mx[+i.dataset.mx].qtd = i.value.replace(/\D/g, "").slice(0, 4); desenhar(); }; });
+      Array.prototype.forEach.call(f.querySelectorAll("[data-mxp]"), function (i) { i.oninput = function () { st.mx[+i.dataset.mxp].preco = i.value; desenhar(); }; });
+      Array.prototype.forEach.call(f.querySelectorAll("[data-mxr]"), function (b) { b.onclick = function () { st.mx.splice(+b.dataset.mxr, 1); desenhar(); }; });
+      if (q("#fx-mxa")) q("#fx-mxa").onchange = function () {
+        var s2 = svcMes[+this.value]; if (!s2) return;
+        var ja = st.mx.filter(function (x) { return x.codigo && x.codigo === s2.codigo; })[0];
+        if (ja) ja.qtd = String((parseInt(ja.qtd, 10) || 0) + 1);
+        else st.mx.push({ codigo: s2.codigo || "", descricao: s2.descricao, unidade: s2.unidade || "MÊS", preco: Number(s2.preco_venda).toFixed(2).replace(".", ","), desc: 0, orc: 0, qtd: "1", obs: "", novo: true });
+        desenhar();
+      };
+      if (q("#fx-ajm")) q("#fx-ajm").oninput = function () { st.ajMot = this.value; };
+      if (q("#fx-aja")) q("#fx-aja").oninput = function () { st.ajAprov = this.value; };
     }
     f.querySelector("#fx-ok").onclick = function () {
       var mi = Math.round(minutos()), s = sug(), tot = totalItens(), fin = st.valor === "" ? tot : num(st.valor);
@@ -293,6 +373,12 @@ if (typeof window !== "undefined") {
       // OS de monitoramento com serviço mensal: a empresa que fatura a mensalidade é obrigatória
       if (ehCx && !st.cx.conta.trim()) st.err = "Informe o número da conta conectada no Moni.";
       else if (temMensal && !st.cx.mensal) st.err = "Escolha a Empresa da mensalidade (Angela, Âncora ou Belfer).";
+      else if (temMensal && st.mx.some(function (x) { return x.novo && !(num(x.preco) > 0); })) st.err = "Informe o valor unitário do serviço mensal adicionado.";
+      else if (temMensal && !(mxTotal() > 0)) st.err = "A mensalidade conectada ficou zerada. Confira as quantidades conectadas.";
+      else if (C0 && mat.some(function (m) { return !m.dest; })) st.err = "Escolha o destino de cada material lançado a mais: comodato, cobrar à parte ou não cobrar.";
+      else if (C0 && mat.some(function (m) { return m.dest === "comodato" && !(num(m.preco) > 0); })) st.err = "Informe o valor unitário dos itens que entram no comodato.";
+      else if ((ajMensal() || comAcr() > 0) && st.ajMot.trim().length < 5) st.err = "Explique o motivo da diferença em relação ao orçamento.";
+      else if ((ajMensal() || comAcr() > 0) && st.ajAprov.trim().length < 3) st.err = "Informe quem aprovou a diferença com o cliente.";
       else if (!(mi > 0)) st.err = "Informe o tempo no cliente.";
       else if (!st.marcados.length) st.err = "Marque pelo menos um técnico que executou.";
       else if (!isFinite(fin) || fin < 0) st.err = "Valor final da mão de obra inválido.";
@@ -310,8 +396,21 @@ if (typeof window !== "undefined") {
         sugestao: s ? { valor: s.valor, texto: s.texto, horas: s.horas } : null,
         ajuste: !cobMO && s && Math.abs(fin - s.valor) > 0.009 ? st.motivo.trim() : null, obs: !cobMO && !s && st.motivo.trim() ? st.motivo.trim() : null
       };
-      fe.mat = mat.map(function (m) { var p = num(m.preco), v = isFinite(p) ? Math.round(p * 100) / 100 : 0; return cobMat ? { descricao: m.nome, codigo: m.codigo || "", qtd: m.qtd, preco: 0, precoRef: v, coberto: true, origem: m.origem } : { descricao: m.nome, codigo: m.codigo || "", qtd: m.qtd, preco: v, origem: m.origem }; });
-      fe.valorMat = Math.round(fe.mat.reduce(function (t, m) { return t + m.qtd * m.preco; }, 0) * 100) / 100;
+      fe.mat = mat.map(function (m) { var p = num(m.preco), v = isFinite(p) ? Math.round(p * 100) / 100 : 0; if (C0 && m.dest === "comodato") return { descricao: m.nome, codigo: m.codigo || "", qtd: m.qtd, preco: v, comodato: true, origem: m.origem }; if (C0 && m.dest === "nao") return { descricao: m.nome, codigo: m.codigo || "", qtd: m.qtd, preco: 0, precoRef: v, coberto: true, naoCobrado: true, origem: m.origem }; return cobMat ? { descricao: m.nome, codigo: m.codigo || "", qtd: m.qtd, preco: 0, precoRef: v, coberto: true, origem: m.origem } : { descricao: m.nome, codigo: m.codigo || "", qtd: m.qtd, preco: v, origem: m.origem }; });
+      fe.valorMat = Math.round(fe.mat.reduce(function (t, m) { return t + (m.comodato ? 0 : m.qtd * m.preco); }, 0) * 100) / 100;
+      var quemAj = (window.EU && EU.nome) || papelUsuario || "Assistência";
+      if (C0 && comAcr() > 0) {
+        var acrF = comAcr(), baseF = r2((Number(C0.valor_base) || 0) + acrF);
+        fe.comodatoAjuste = {
+          mensalidadeOrc: Number(C0.mensalidade) || 0, valorBaseOrc: Number(C0.valor_base) || 0, acrescimo: acrF, valorBase: baseF, mensalidade: calcCom(baseF),
+          itens: fe.mat.filter(function (m) { return m.comodato; }).map(function (m) { return { descricao: m.descricao, codigo: m.codigo, qtd: m.qtd, preco: m.preco }; }),
+          motivo: st.ajMot.trim(), aprovadoPor: st.ajAprov.trim(), quando: Date.now(), por: quemAj
+        };
+      }
+      if (ajMensal()) {
+        var itensMx = st.mx.filter(function (x) { return (parseInt(x.qtd, 10) || 0) > 0; }).map(function (x) { var q = parseInt(x.qtd, 10) || 0; return { codigo: x.codigo, descricao: x.descricao, unidade: x.unidade, qtd: q, preco: r2(num(x.preco)), desc: x.desc, total: mxTot(x), obs: x.obs, qtdOrc: x.orc || 0 }; });
+        fe.mensalAjuste = { totalOrc: mOrcTot, total: mxTotal(), itens: itensMx, motivo: st.ajMot.trim(), aprovadoPor: st.ajAprov.trim(), quando: Date.now(), por: quemAj };
+      }
       fe.valorTotal = Math.round((fe.valorMO + fe.valorMat) * 100) / 100;
       if (vinc) {
         var vsim = st.gar.conf === "sim";
@@ -336,6 +435,9 @@ if (typeof window !== "undefined") {
       }
       fe.resumo = (vinc ? (st.gar.conf === "sim" ? VNOME[card.tipo] + (card.tipo === "gar" ? " confirmada (" : " confirmado (") + causaTxt(st.gar.causa) + ") · " : VNOME[card.tipo] + (card.tipo === "gar" ? " negada (" : " negado (") + causaTxt(st.gar.causa) + ": " + st.gar.constat.trim() + ") · cobrado do cliente · ") : "") + "tempo no cliente " + durTxt(mi) + (st.manual ? " (corrigido à mão)" : "") + (cobMO ? " · mão de obra " + (vinc ? "coberta pela garantia" : "coberta pelo contrato de preventiva") + " (referência " + brl(fin) + ")" : " · mão de obra " + brl(fin) + (fe.ajuste ? " (ajustada: " + fe.ajuste + ")" : s ? " (conforme sugestão)" : "")) + (fe.mat.length ? " · material " + (cobMat ? COBTXT : brl(fe.valorMat)) + " · total " + brl(fe.valorTotal) : "");
       fe.valorTxt = brl(fe.valorTotal);
+      if (fe.mensalAjuste) fe.resumo += " · mensalidade conectada " + brl(fe.mensalAjuste.total) + "/mês (orçado " + brl(fe.mensalAjuste.totalOrc) + "; " + fe.mensalAjuste.motivo + "; aprovado por " + fe.mensalAjuste.aprovadoPor + ")";
+      if (fe.comodatoAjuste) fe.resumo += " · comodato recalculado " + brl(fe.comodatoAjuste.mensalidadeOrc) + " → " + brl(fe.comodatoAjuste.mensalidade) + "/mês (+" + brl(fe.comodatoAjuste.acrescimo) + " em equipamentos; " + fe.comodatoAjuste.motivo + "; aprovado por " + fe.comodatoAjuste.aprovadoPor + ")";
+      if (C0 && mat.some(function (m) { return m.dest === "nao"; })) fe.resumo += " · material a mais sem cobrança: " + mat.filter(function (m) { return m.dest === "nao"; }).map(function (m) { return m.qtd + "× " + m.nome; }).join(", ");
       if (ehCx) {
         var ach = st.cx.achada || null;
         fe.conexao = { moniEmpresa: Number(st.cx.emp), moniEmpresaNome: nomeEmpMoni(st.cx.emp), conta: st.cx.conta.trim(), contaNome: ach ? ach.nome : null, empresaMensal: temMensal ? st.cx.mensal : null, quando: Date.now(), por: quem };
