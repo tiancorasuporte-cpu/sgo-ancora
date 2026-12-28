@@ -53,6 +53,8 @@ async function instalar() {
   await garantirTicketEmTeste(sql);
   const { garantirPostosServico } = await import("./postos-servico");
   await garantirPostosServico(sql);
+  const { garantirOrcamentoPostos } = await import("./orcamento-postos");
+  await garantirOrcamentoPostos(sql);
   await copiarArquivosIniciais();
   await atualizarAjuda();
 }
@@ -63,7 +65,11 @@ async function instalar() {
  * no servidor, copia de novo a pasta ajuda (passo a passo, prints, manuais e a lista de manuais).
  */
 async function atualizarAjuda() {
-  const destino = resolve(process.cwd(), process.env["SGO_ARQUIVOS_DIR"] || "data/arquivos", "ajuda");
+  const destino = resolve(
+    process.cwd(),
+    process.env["SGO_ARQUIVOS_DIR"] || "data/arquivos",
+    "ajuda",
+  );
   const origem = resolve(process.cwd(), "sgo/arquivos-iniciais/ajuda");
   try {
     const nova = (await readFile(join(origem, "versao.txt"), "utf8")).trim();
@@ -90,20 +96,31 @@ async function atualizarAjuda() {
  *   Só um vínculo aberto (fim nulo) por conta.
  */
 async function garantirMoniVinculos(sql: ReturnType<typeof sgoSql>) {
-  const [t] = await sql`select to_regclass('public.moni_contas') is not null as m, to_regclass('public.omie_contratos') is not null as o`;
+  const [t] =
+    await sql`select to_regclass('public.moni_contas') is not null as m, to_regclass('public.omie_contratos') is not null as o`;
   if (!t?.["m"] || !t?.["o"]) return;
-  await sql.unsafe("alter table public.moni_contas add column if not exists cancelado boolean not null default false");
+  await sql.unsafe(
+    "alter table public.moni_contas add column if not exists cancelado boolean not null default false",
+  );
   await sql.unsafe("alter table public.moni_contas add column if not exists data_cadastro date");
-  await sql.unsafe("alter table public.moni_contas add column if not exists cortesia boolean not null default false");
+  await sql.unsafe(
+    "alter table public.moni_contas add column if not exists cortesia boolean not null default false",
+  );
   await sql.unsafe("alter table public.moni_contas add column if not exists documento varchar(20)");
   await sql.unsafe("alter table public.moni_contas add column if not exists visto_em timestamptz");
   await sql.unsafe("alter table public.moni_contas add column if not exists particao varchar(4)");
   await sql.unsafe("alter table public.omie_contratos add column if not exists dados_adic_nf text");
-  await sql.unsafe("alter table public.omie_contratos add column if not exists obs_lida_em timestamptz");
+  await sql.unsafe(
+    "alter table public.omie_contratos add column if not exists obs_lida_em timestamptz",
+  );
   await sql.unsafe("alter table public.moni_contas add column if not exists cidade varchar(80)");
   // Conta que sumiu do Moni (excluída lá) e contrato que sumiu da Omie: marcados no sincronismo, nunca apagados.
-  await sql.unsafe("alter table public.moni_contas add column if not exists excluido_em timestamptz");
-  await sql.unsafe("alter table public.omie_contratos add column if not exists excluido_em timestamptz");
+  await sql.unsafe(
+    "alter table public.moni_contas add column if not exists excluido_em timestamptz",
+  );
+  await sql.unsafe(
+    "alter table public.omie_contratos add column if not exists excluido_em timestamptz",
+  );
   await sql.unsafe(`
     create table if not exists sgo.moni_conta_dono (
       empresa smallint not null,
@@ -132,7 +149,9 @@ async function garantirMoniVinculos(sql: ReturnType<typeof sgoSql>) {
     )
   `);
   // Menu: "Contas monitoradas" abre a tela do SGO (em branco por enquanto).
-  await sql.unsafe("update sgo.menu_itens set url = '/monitoramento/contas' where id = 'mon-contas' and (url is null or url in ('', '/contratos'))");
+  await sql.unsafe(
+    "update sgo.menu_itens set url = '/monitoramento/contas' where id = 'mon-contas' and (url is null or url in ('', '/contratos'))",
+  );
   // Monitoramento › Painel de informações (antes "Recados / Informações") e o Display do painel
   // (permissão separada: abre o display em tela cheia, sem editar).
   await sql.unsafe(`
@@ -197,7 +216,9 @@ async function garantirMoniVinculos(sql: ReturnType<typeof sgoSql>) {
   await sql.unsafe(
     "create unique index if not exists moni_conta_vinculos_aberto_uidx on sgo.moni_conta_vinculos (empresa, conta) where fim is null",
   );
-  await sql.unsafe("create index if not exists moni_conta_vinculos_ctr_idx on sgo.moni_conta_vinculos (omie_contrato_id)");
+  await sql.unsafe(
+    "create index if not exists moni_conta_vinculos_ctr_idx on sgo.moni_conta_vinculos (omie_contrato_id)",
+  );
   // Traz os vínculos que já existiam na tela antiga de Contratos (1º por conta).
   await sql.unsafe(`
     insert into sgo.moni_conta_vinculos (empresa, conta, omie_contrato_id, inicio, criado_por, obs)
@@ -248,7 +269,9 @@ async function garantirTicketEmTeste(sql: ReturnType<typeof sgoSql>) {
 async function garantirLevantamentosVarios(sql: ReturnType<typeof sgoSql>) {
   await sql.unsafe("alter table sgo.levantamentos add column if not exists titulo text");
   await sql.unsafe("alter table sgo.levantamentos add column if not exists chave text");
-  await sql.unsafe("alter table sgo.levantamentos drop constraint if exists levantamentos_os_id_key");
+  await sql.unsafe(
+    "alter table sgo.levantamentos drop constraint if exists levantamentos_os_id_key",
+  );
   await sql.unsafe("drop index if exists sgo.levantamentos_os_id_key");
   await sql.unsafe("create index if not exists levantamentos_os_idx on sgo.levantamentos (os_id)");
   await sql.unsafe(
@@ -258,7 +281,9 @@ async function garantirLevantamentosVarios(sql: ReturnType<typeof sgoSql>) {
 
 async function garantirPrecificacao(sql: ReturnType<typeof sgoSql>) {
   await sql.unsafe("alter table sgo.produtos add column if not exists markup double precision");
-  await sql.unsafe("alter table sgo.produtos add column if not exists preco_pendente double precision");
+  await sql.unsafe(
+    "alter table sgo.produtos add column if not exists preco_pendente double precision",
+  );
   await sql.unsafe("alter table sgo.produtos add column if not exists foto_em bigint");
   await sql.unsafe(`
     create table if not exists sgo.produtos_precos_hist (
@@ -333,15 +358,25 @@ async function garantirExtrasUsuarios(sql: ReturnType<typeof sgoSql>) {
     end $$;
   `);
   // Compras: "Autoriza solicitação de compra" no usuário e status pendente/recusado na solicitação
-  await sql.unsafe(`alter table sgo.usuarios add column if not exists autoriza_sc bigint not null default 0;`);
+  await sql.unsafe(
+    `alter table sgo.usuarios add column if not exists autoriza_sc bigint not null default 0;`,
+  );
   // Análise financeira (lucro do orçamento e da OS): quem pode ver (Usuários)
-  await sql.unsafe(`alter table sgo.usuarios add column if not exists ver_financeiro bigint not null default 0;`);
+  await sql.unsafe(
+    `alter table sgo.usuarios add column if not exists ver_financeiro bigint not null default 0;`,
+  );
   // Análise financeira da OS finalizada e Relatório financeiro de OS (Usuários › Quadro de OS)
-  await sql.unsafe(`alter table sgo.usuarios add column if not exists ver_fin_os bigint not null default 0;`);
+  await sql.unsafe(
+    `alter table sgo.usuarios add column if not exists ver_fin_os bigint not null default 0;`,
+  );
   // Bonificação de OS (passo 8): quem pode pedir e aprovar (precisa de 2 pessoas autorizadas)
-  await sql.unsafe(`alter table sgo.usuarios add column if not exists bonifica_os bigint not null default 0;`);
+  await sql.unsafe(
+    `alter table sgo.usuarios add column if not exists bonifica_os bigint not null default 0;`,
+  );
   // OS de retrabalho / garantia: quem pode abrir (Usuários)
-  await sql.unsafe(`alter table sgo.usuarios add column if not exists abre_retrab bigint not null default 0;`);
+  await sql.unsafe(
+    `alter table sgo.usuarios add column if not exists abre_retrab bigint not null default 0;`,
+  );
   // Só olha as travas da tabela sgo.compras_solicitacoes (existe outra de mesmo nome em public).
   // Roda quantas vezes for preciso sem erro; se algo falhar, só avisa no log e o sistema segue.
   try {

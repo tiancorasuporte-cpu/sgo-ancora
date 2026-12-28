@@ -48,6 +48,7 @@ import { Route as ComercialCrmRouteImport } from './routes/comercial.crm'
 import { Route as ComercialLeadsRouteImport } from './routes/comercial.leads'
 import { Route as ComercialOrcamentosRouteImport } from './routes/comercial.orcamentos'
 import { Route as ComercialPostosRouteImport } from './routes/comercial.postos'
+import { Route as ComercialPostosAnteriorRouteImport } from './routes/comercial.postos-anterior'
 import { Route as ComercialPrecosRouteImport } from './routes/comercial.precos'
 import { Route as ComercialRelatoriosRouteImport } from './routes/comercial.relatorios'
 import { Route as ConfiguracoesBancoRouteImport } from './routes/configuracoes_.banco'
@@ -290,6 +291,11 @@ const ComercialOrcamentosRoute = ComercialOrcamentosRouteImport.update({
 const ComercialPostosRoute = ComercialPostosRouteImport.update({
   id: '/comercial/postos',
   path: '/comercial/postos',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ComercialPostosAnteriorRoute = ComercialPostosAnteriorRouteImport.update({
+  id: '/comercial/postos-anterior',
+  path: '/comercial/postos-anterior',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ComercialPrecosRoute = ComercialPrecosRouteImport.update({
@@ -575,6 +581,7 @@ export interface FileRoutesByFullPath {
   '/comercial/leads': typeof ComercialLeadsRoute
   '/comercial/orcamentos': typeof ComercialOrcamentosRoute
   '/comercial/postos': typeof ComercialPostosRoute
+  '/comercial/postos-anterior': typeof ComercialPostosAnteriorRoute
   '/comercial/precos': typeof ComercialPrecosRoute
   '/comercial/relatorios': typeof ComercialRelatoriosRoute
   '/configuracoes/banco': typeof ConfiguracoesBancoRoute
@@ -663,6 +670,7 @@ export interface FileRoutesByTo {
   '/comercial/leads': typeof ComercialLeadsRoute
   '/comercial/orcamentos': typeof ComercialOrcamentosRoute
   '/comercial/postos': typeof ComercialPostosRoute
+  '/comercial/postos-anterior': typeof ComercialPostosAnteriorRoute
   '/comercial/precos': typeof ComercialPrecosRoute
   '/comercial/relatorios': typeof ComercialRelatoriosRoute
   '/configuracoes/banco': typeof ConfiguracoesBancoRoute
@@ -752,6 +760,7 @@ export interface FileRoutesById {
   '/comercial/leads': typeof ComercialLeadsRoute
   '/comercial/orcamentos': typeof ComercialOrcamentosRoute
   '/comercial/postos': typeof ComercialPostosRoute
+  '/comercial/postos-anterior': typeof ComercialPostosAnteriorRoute
   '/comercial/precos': typeof ComercialPrecosRoute
   '/comercial/relatorios': typeof ComercialRelatoriosRoute
   '/configuracoes_/banco': typeof ConfiguracoesBancoRoute
@@ -842,6 +851,7 @@ export interface FileRouteTypes {
     | '/comercial/leads'
     | '/comercial/orcamentos'
     | '/comercial/postos'
+    | '/comercial/postos-anterior'
     | '/comercial/precos'
     | '/comercial/relatorios'
     | '/configuracoes/banco'
@@ -930,6 +940,7 @@ export interface FileRouteTypes {
     | '/comercial/leads'
     | '/comercial/orcamentos'
     | '/comercial/postos'
+    | '/comercial/postos-anterior'
     | '/comercial/precos'
     | '/comercial/relatorios'
     | '/configuracoes/banco'
@@ -1018,6 +1029,7 @@ export interface FileRouteTypes {
     | '/comercial/leads'
     | '/comercial/orcamentos'
     | '/comercial/postos'
+    | '/comercial/postos-anterior'
     | '/comercial/precos'
     | '/comercial/relatorios'
     | '/configuracoes_/banco'
@@ -1107,6 +1119,7 @@ export interface RootRouteChildren {
   ComercialLeadsRoute: typeof ComercialLeadsRoute
   ComercialOrcamentosRoute: typeof ComercialOrcamentosRoute
   ComercialPostosRoute: typeof ComercialPostosRoute
+  ComercialPostosAnteriorRoute: typeof ComercialPostosAnteriorRoute
   ComercialPrecosRoute: typeof ComercialPrecosRoute
   ComercialRelatoriosRoute: typeof ComercialRelatoriosRoute
   ConfiguracoesBancoRoute: typeof ConfiguracoesBancoRoute
@@ -1429,6 +1442,13 @@ declare module '@tanstack/react-router' {
       path: '/comercial/postos'
       fullPath: '/comercial/postos'
       preLoaderRoute: typeof ComercialPostosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/comercial/postos-anterior': {
+      id: '/comercial/postos-anterior'
+      path: '/comercial/postos-anterior'
+      fullPath: '/comercial/postos-anterior'
+      preLoaderRoute: typeof ComercialPostosAnteriorRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/comercial/precos': {
@@ -1803,6 +1823,7 @@ const rootRouteChildren: RootRouteChildren = {
   ComercialLeadsRoute: ComercialLeadsRoute,
   ComercialOrcamentosRoute: ComercialOrcamentosRoute,
   ComercialPostosRoute: ComercialPostosRoute,
+  ComercialPostosAnteriorRoute: ComercialPostosAnteriorRoute,
   ComercialPrecosRoute: ComercialPrecosRoute,
   ComercialRelatoriosRoute: ComercialRelatoriosRoute,
   ConfiguracoesBancoRoute: ConfiguracoesBancoRoute,

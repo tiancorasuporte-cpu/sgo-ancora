@@ -696,9 +696,9 @@
                         o(p.item.id) +
                         '"> ' +
                         o(v.titulo) +
-                        '</label><select class="field ue-nivel" data-nivel-item="' +
+                        '</label>' + (v.id === "com-postos-desc" || v.id === "com-postos-par" ? "" : '<select class="field ue-nivel" data-nivel-item="' +
                         o(v.id) +
-                        '" title="N\xedvel de acesso"><option value="usar">Usar</option><option value="ver">Ver</option>' + opProprio(v.id) + "</select></div>";
+                        '" title="N\xedvel de acesso"><option value="usar">Usar</option><option value="ver">Ver</option>' + opProprio(v.id) + "</select>") + "</div>";
                     }));
                 }),
                 r + "</div>"

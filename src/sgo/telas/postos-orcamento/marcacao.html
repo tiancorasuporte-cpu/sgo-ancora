@@ -1,0 +1,32 @@
+<div class="po">
+<div class="top">
+<div class="tabs" role="group" aria-label="Áreas"><button type="button" data-v="0">Orçamento</button><button type="button" data-v="1">Salvos <span id="nsal"></span></button><button type="button" data-v="2">Convenções e parâmetros</button></div>
+<div class="doc" id="doc"></div>
+</div>
+<div id="v0">
+<div class="st"><button type="button" data-s="0">1. Postos</button><button type="button" data-s="1">2. Salários</button><button type="button" data-s="2">3. Preço</button></div>
+<div id="aviso"></div>
+<section id="s0">
+<h2>Quais postos entram na proposta?</h2>
+<div class="cli"><label for="cli">Cliente</label><input id="cli" type="text" data-busca="cliente" placeholder="Digite o nome, CNPJ ou cidade e escolha na lista" autocomplete="off" aria-describedby="cli-i"><p id="cli-i" class="m"></p></div>
+<div id="lista"></div>
+<button type="button" id="add" class="add">+ Adicionar outro posto</button>
+</section>
+<section id="s1"><h2>Confira os salários</h2><p class="m">Uma vez por função, mesmo que ela apareça em vários postos. O resto vem de Convenções e parâmetros.</p><div id="sals"></div></section>
+<section id="s2"><h2>Feche o preço</h2>
+<div class="two">
+<div class="c"><h3>Postos da proposta</h3><div id="pp"></div></div>
+<div class="c"><div class="g"><div><label for="iss">ISS da cidade (%)</label><input id="iss" type="number" min="2" max="5" step="0.1"></div><div><label for="mg">Margem (%)</label><input id="mg" type="number" min="0" max="40" step="0.05"></div></div>
+<label for="mr" class="mt">Arraste para ajustar a margem</label><input id="mr" type="range" min="0" max="25" step="0.05"><p class="m" id="liq"></p>
+<div class="al" id="al" hidden><p id="alt"></p><label for="mot" class="mt">Motivo do desconto</label><textarea id="mot" rows="2" maxlength="500"></textarea></div>
+<div id="lib"></div></div>
+</div>
+<div class="c"><h3>Para onde vai o dinheiro</h3><div id="br"></div></div>
+<div class="c"><h3>Documentos</h3><p class="m" id="dm"></p><div class="bts"><button type="button" id="d-cli">PDF do cliente</button><button type="button" id="d-int">PDF interno</button><button type="button" id="d-xls">Excel interno com fórmulas</button></div></div>
+</section>
+</div>
+<div id="v1"><h2>Orçamentos salvos</h2><input id="bus" type="search" placeholder="Buscar por número, cliente, posto ou vendedor" aria-label="Buscar orçamentos"><div id="flt" class="bts"></div><div id="tab"></div><p class="m" id="ant"></p></div>
+<div id="v2"><h2>Convenções e parâmetros</h2><p class="m" id="pinfo"></p><div id="pcampos"></div></div>
+<div class="b" id="barra"><div aria-live="polite" aria-atomic="true"><span id="rs"></span><strong id="tt"></strong></div><p id="erro" role="alert"></p><div class="bts"><button type="button" id="vo">Voltar</button><button type="button" id="av" class="p">Continuar</button></div></div>
+<div class="toast" id="toast" role="status"></div>
+</div>

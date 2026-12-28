@@ -48,7 +48,10 @@ const APP_TECNICO: Record<string, [string, string]> = {
   "/tecnico/app.js": ["tecnico/app.js", "application/javascript; charset=utf-8"],
   "/tecnico/regras.js": ["tecnico/regras.js", "application/javascript; charset=utf-8"],
   "/tecnico/app.css": ["tecnico/app.css", "text/css; charset=utf-8"],
-  "/tecnico/manifest.webmanifest": ["tecnico/manifest.webmanifest", "application/manifest+json; charset=utf-8"],
+  "/tecnico/manifest.webmanifest": [
+    "tecnico/manifest.webmanifest",
+    "application/manifest+json; charset=utf-8",
+  ],
   "/tecnico/icone-192.png": ["tecnico/icone-192.png", "image/png"],
   "/tecnico/icone-512.png": ["tecnico/icone-512.png", "image/png"],
 };
@@ -63,13 +66,22 @@ async function carregarAppTecnico() {
   for (const [rota, [arq, tipo]] of Object.entries(APP_TECNICO)) {
     const buf = await readFile(resolve(process.cwd(), "sgo/app-tecnico", arq));
     const texto = !tipo.startsWith("image/");
-    ARQUIVOS[rota] = { t: tipo, b64: !texto, d: texto ? buf.toString("utf8") : buf.toString("base64") };
+    ARQUIVOS[rota] = {
+      t: tipo,
+      b64: !texto,
+      d: texto ? buf.toString("utf8") : buf.toString("base64"),
+    };
   }
   appCarregado = true;
 }
 
 function normBusca(s: string) {
-  return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
 }
 
 /** Busca de clientes e fornecedores no cadastro sincronizado (parceiros e Omie). */
@@ -86,7 +98,9 @@ async function atenderBuscaCadastrosOmie(request: Request): Promise<Response | n
         : null;
   if (!tag) return null;
 
-  const q = String(url.searchParams.get("q") || "").trim().slice(0, 80);
+  const q = String(url.searchParams.get("q") || "")
+    .trim()
+    .slice(0, 80);
   const lim = Math.min(30, Math.max(1, parseInt(url.searchParams.get("limite") || "12", 10) || 12));
   if (q.length < 2) return Response.json({ itens: [] });
 
@@ -112,13 +126,14 @@ async function atenderBuscaCadastrosOmie(request: Request): Promise<Response | n
           )
           .reduce((a, b) => sql`${a} and ${b}`)
       : sql`false`;
-    const doc = dig.length >= 4 ? sql`regexp_replace(coalesce(t.documento, ''), '\\D', '', 'g') like ${"%" + dig + "%"}` : sql`false`;
+    const doc =
+      dig.length >= 4
+        ? sql`regexp_replace(coalesce(t.documento, ''), '\\D', '', 'g') like ${"%" + dig + "%"}`
+        : sql`false`;
     // Clientes: só quem tem a tag. Fornecedores: a sync da Omie muitas vezes
     // deixa o parceiro só como Cliente — a cotação precisa achar pelo nome mesmo assim.
     const tagSql =
-      tag === "Fornecedor"
-        ? sql`true`
-        : sql`coalesce(t.tags, '[]')::jsonb @> '["Cliente"]'::jsonb`;
+      tag === "Fornecedor" ? sql`true` : sql`coalesce(t.tags, '[]')::jsonb @> '["Cliente"]'::jsonb`;
     const ordemTag =
       tag === "Fornecedor"
         ? sql`(coalesce(t.tags, '[]')::jsonb @> '["Fornecedor"]'::jsonb) desc, coalesce(t.fantasia, t.razao)`
@@ -134,12 +149,20 @@ async function atenderBuscaCadastrosOmie(request: Request): Promise<Response | n
     `;
     const itens = rows.map((r) => {
       let tags: string[] = [];
-      try { tags = JSON.parse(String(r.tags || "[]")) as string[]; } catch { tags = []; }
+      try {
+        tags = JSON.parse(String(r.tags || "[]")) as string[];
+      } catch {
+        tags = [];
+      }
       return { ...r, tags };
     });
     if (tag === "Fornecedor" && itens.length < lim) {
       const ids = new Set(itens.map((r) => Number(r.id)));
-      const docs = new Set(itens.map((r) => String(r.documento || "").replace(/\D+/g, "")).filter((d) => d.length >= 8));
+      const docs = new Set(
+        itens
+          .map((r) => String(r.documento || "").replace(/\D+/g, ""))
+          .filter((d) => d.length >= 8),
+      );
       const { listOmieSuppliers } = await import("@/db/suppliers");
       const omie = await listOmieSuppliers({ query: q, activeOnly: true, limit: lim });
       for (const s of omie) {
@@ -170,7 +193,11 @@ async function atenderBuscaCadastrosOmie(request: Request): Promise<Response | n
         if (!row || ids.has(Number(row.id))) continue;
         ids.add(Number(row.id));
         let tags: string[] = [];
-        try { tags = JSON.parse(String(row.tags || "[]")) as string[]; } catch { tags = []; }
+        try {
+          tags = JSON.parse(String(row.tags || "[]")) as string[];
+        } catch {
+          tags = [];
+        }
         if (!tags.includes("Fornecedor")) tags = [...tags, "Fornecedor"];
         itens.push({ ...row, tags });
       }
@@ -185,7 +212,8 @@ async function atenderBuscaCadastrosOmie(request: Request): Promise<Response | n
 /** Progresso do sync (o botão mostra "Sincronizando… 45%"). GET ?tipo=produtos|clientes */
 async function atenderProgressoSyncOmie(request: Request): Promise<Response | null> {
   const url = new URL(request.url);
-  if (url.pathname !== "/api/cadastros/sync-omie/progresso" || request.method !== "GET") return null;
+  if (url.pathname !== "/api/cadastros/sync-omie/progresso" || request.method !== "GET")
+    return null;
   const { usuarioSgo } = await import("./sessao");
   const eu = await usuarioSgo(request);
   if (!eu) return Response.json({ erro: "Faça login para continuar." }, { status: 401 });
@@ -213,7 +241,10 @@ async function atenderSyncOmieCadastros(request: Request): Promise<Response | nu
     eu.permissoes.includes("cad-colab") ||
     eu.permissoes.includes("com-orc");
   if (!pode) {
-    return Response.json({ erro: "Sem permissão para sincronizar cadastros do Omie." }, { status: 403 });
+    return Response.json(
+      { erro: "Sem permissão para sincronizar cadastros do Omie." },
+      { status: 403 },
+    );
   }
 
   let body: { tipo?: string } = {};
@@ -264,7 +295,10 @@ async function atenderOrcamentosEmpresasDoc(request: Request): Promise<Response 
     const { getOmieEmpresaInfo } = await import("@/server/omie/quotes");
     const apps = listOmieApps();
     const docId = (app: { id: string; name: string }) => {
-      const n = `${app.name} ${app.id}`.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      const n = `${app.name} ${app.id}`
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
       if (n.includes("angela")) return "angela";
       if (n.includes("belfer")) return "belfer";
       if (n.includes("ancora")) return "ancora";
@@ -273,7 +307,15 @@ async function atenderOrcamentosEmpresasDoc(request: Request): Promise<Response 
     const emailPadrao = "atendimento@ancoraseguranca.com.br";
     const padrao: Record<
       string,
-      { id: string; label: string; nome: string; nomePdf: string; cnpj: string; email: string; fantasia: string | null }
+      {
+        id: string;
+        label: string;
+        nome: string;
+        nomePdf: string;
+        cnpj: string;
+        email: string;
+        fantasia: string | null;
+      }
     > = {
       ancora: {
         id: "ancora",
@@ -343,8 +385,10 @@ async function atenderFaturarOsOmie(request: Request): Promise<Response | null> 
   const { usuarioSgo, ehAdminSgo } = await import("./sessao");
   const eu = await usuarioSgo(request);
   if (!eu) return Response.json({ erro: "Faça login para continuar." }, { status: 401 });
-  const pode = ehAdminSgo(eu) || eu.permissoes.includes("at-os") || eu.permissoes.includes("at-agenda");
-  if (!pode) return Response.json({ erro: "Sem permissão para enviar a OS para a Omie." }, { status: 403 });
+  const pode =
+    ehAdminSgo(eu) || eu.permissoes.includes("at-os") || eu.permissoes.includes("at-agenda");
+  if (!pode)
+    return Response.json({ erro: "Sem permissão para enviar a OS para a Omie." }, { status: 403 });
 
   let body: { id?: string; faturamento?: Record<string, unknown>; substituir?: boolean } = {};
   try {
@@ -409,7 +453,12 @@ export async function atenderSgo(request: Request): Promise<Response> {
   }
   {
     const pn = new URL(request.url).pathname;
-    if (pn === "/api/painel-info" || pn.startsWith("/api/painel-info/") || pn === "/painel-display" || pn.startsWith("/painel-display/")) {
+    if (
+      pn === "/api/painel-info" ||
+      pn.startsWith("/api/painel-info/") ||
+      pn === "/painel-display" ||
+      pn.startsWith("/painel-display/")
+    ) {
       const m = await import("./painel");
       const r = (await m.atenderPainelDisplay(request)) ?? (await m.atenderPainel(request));
       if (r) return r;
@@ -433,6 +482,11 @@ export async function atenderSgo(request: Request): Promise<Response> {
     const r = await atenderPostosServico(request);
     if (r) return r;
   }
+  if (new URL(request.url).pathname.startsWith("/api/orcamento-postos")) {
+    const { atenderOrcamentoPostos } = await import("./orcamento-postos");
+    const r = await atenderOrcamentoPostos(request);
+    if (r) return r;
+  }
   if (new URL(request.url).pathname.startsWith("/api/ticket-recorrencias")) {
     const { atenderTicketRecorrencias } = await import("./ticket-recorrencias");
     const r = await atenderTicketRecorrencias(request);
@@ -445,7 +499,8 @@ export async function atenderSgo(request: Request): Promise<Response> {
   }
 
   const mod = await import("./worker.js");
-  const worker = (mod as { default: { fetch: (r: Request, e: unknown) => Promise<Response> } }).default;
+  const worker = (mod as { default: { fetch: (r: Request, e: unknown) => Promise<Response> } })
+    .default;
   try {
     return await worker.fetch(request, sgoEnv());
   } catch (e) {

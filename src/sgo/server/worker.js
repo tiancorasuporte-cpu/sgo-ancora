@@ -5658,7 +5658,8 @@ async function postoRotas(request, env, url, u) {
     const nomeCli = cli.fantasia || cli.razao;
     const agora = Date.now(), ano = postoAno();
     for (let t = 0; t < 4; t++) {
-      const r = await env.DB.prepare("SELECT MAX(seq) AS n FROM orcamentos_posto WHERE ano = ?").bind(ano).first();
+      // numeração única com a tela nova (postos_orcamentos)
+      const r = await env.DB.prepare("SELECT MAX(seq) AS n FROM (SELECT seq FROM orcamentos_posto WHERE ano = ? UNION ALL SELECT seq FROM postos_orcamentos WHERE ano = ?) x").bind(ano, ano).first();
       const seq = (r && r.n || 0) + 1;
       const num = ano + " " + String(seq).padStart(4, "0");
       const id = "pst-" + aleatorio(8);
@@ -7423,6 +7424,8 @@ async function painelDados(env) {
   atrasados.forEach((p) => att.push({ cor: "red", t: "Pedido de compra atrasado · " + p.num, s: "Compras · previsto " + p.prev.split("-").reverse().slice(0, 2).join("/") + " · " + p.fornecedor + (p.destinos.length ? " · " + p.destinos.join(", ") : ""), link: "/operacoes/compras?tab=peds&ped=" + encodeURIComponent(p.num) }));
   abertos.filter((t) => t.prio === "Urgente" && t._st === "aberto").forEach((t) => att.push({ cor: "red", t: "Ticket urgente sem atendimento · " + t.num, s: (t.cli || "") + " · há " + Math.max(1, Math.round((agora - t._cri) / 36e5)) + " h", link: "/tickets?ticket=" + encodeURIComponent(t._id) }));
   abertos.filter((t) => t.prio !== "Urgente" && t._st === "aberto" && agora - t._cri > 864e5).forEach((t) => att.push({ cor: "yel", t: "Ticket sem atendimento há mais de 24 h · " + t.num, s: (t.cli || "") + " · " + (t.desc || "").slice(0, 60), link: "/tickets?ticket=" + encodeURIComponent(t._id) }));
+  const pstLib = await all("SELECT id, num, cliente, margem, lib_pedido_por FROM postos_orcamentos WHERE NOT excluido AND lib_status = 'pendente' ORDER BY id").catch(() => []);
+  pstLib.forEach((r) => att.push({ cor: "yel", t: "Margem aguardando liberação · Orçamento Posto " + r.num, s: (r.cliente || "") + " · margem de " + String(Number(r.margem)).replace(".", ",") + "% · pedido por " + (r.lib_pedido_por || ""), link: "/comercial/postos?orc=" + r.id }));
   ativas.filter((o) => o.pending).forEach((o) => att.push({ cor: "yel", t: "Retorno aguardando aprovação · OS " + o.num, s: (o.cliente || "") + " · Administrador", link: "/assistencia/os?os=" + encodeURIComponent(o._id) }));
   ativas.filter((o) => o.confPend).forEach((o) => att.push({ cor: "yel", t: "Conferência aguardando aceite · OS " + o.num, s: (o.tecnico || "") + " · app do técnico", link: "/assistencia/os?os=" + encodeURIComponent(o._id) }));
   ativas.filter((o) => o.stage < 7 && agora - o._upd > 2 * 864e5).forEach((o) => att.push({ cor: "yel", t: "OS parada há " + Math.floor((agora - o._upd) / 864e5) + " dias · OS " + o.num, s: (o.cliente || "") + " · etapa " + (o.stage + 1), link: "/assistencia/os?os=" + encodeURIComponent(o._id) }));
@@ -7458,6 +7461,7 @@ async function menu(env, permitidos) {
   const porId = /* @__PURE__ */ new Map();
   const filhos = [];
   for (const item of results) {
+    if (item.id === "com-postos-desc" || item.id === "com-postos-par") continue; // só permissão (Usuários), não é tela
     if (!permitidos.has(item.id) && !results.some((x) => x.pai === item.id && permitidos.has(x.id))) continue;
     const no = { id: item.id, titulo: item.titulo, destino: item.destino, url: item.url, filhos: [] };
     porId.set(item.id, no);
