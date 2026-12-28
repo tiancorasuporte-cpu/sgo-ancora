@@ -4,7 +4,7 @@
  * Cadastro dos clientes com contrato de preventiva e acompanhamento das preventivas do mês.
  * As OS do mês são abertas sozinhas no começo de cada mês (servidor: src/sgo/server/preventivas.ts).
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { apiDc } from "@/sgo/lib/dc";
 
@@ -114,11 +114,17 @@ type Form = {
 /** "1.200,50" → 1200.5; "45.5" → 45.5; vazio → NaN */
 const numBr = (t: string) => { const v = t.trim(); return v ? Number(v.includes(",") ? v.replace(/\./g, "").replace(",", ".") : v) : NaN; };
 
+/** Rateio do contrato Omie entre serviços (src/sgo/server/contrato-rateio.ts). */
+type LinhaRateio = { servico: string; nome: string; modo: "valor" | "pct" | "restante"; valor: number | null; reais: number | null; pct: number | null };
+type Rateio = { linhas: LinhaRateio[]; fixo: number; disponivel: number | null; naoRateado: number; estourado: boolean; contrato?: { id: number; numero: string; cliente: string; valor: number | null; empresa: string; situacao: string } };
+/** Contrato com parte de preventiva no rateio, mas sem cadastro aqui. */
+type SemPrev = { id: number; numero: string; cliente: string; valor: number | null; empresa: string; motivo: string; prevReais: number | null };
+
 /** Parte da mensalidade Omie que é preventiva, conforme o que foi digitado no formulário. */
-function prevCalc(f: Form): number | null {
+function prevCalc(f: Form, disponivel?: number | null): number | null {
   const total = f.omie?.valor ?? null;
   const n = numBr(f.prevValor);
-  if (f.prevModo === "total") return total;
+  if (f.prevModo === "total") return disponivel !== undefined ? disponivel : total;
   if (!f.prevValor.trim() || !(n >= 0)) return null;
   return f.prevModo === "valor" ? n : total == null ? null : Math.round(total * n) / 100;
 }
@@ -171,6 +177,22 @@ export function Preventiva() {
   const [equipes, setEquipes] = useState<string[]>([]);
   const [sit, setSit] = useState<{ itens: Record<string, SitPrev>; ultima: number; mes: string } | null>(null);
   const [sitRodando, setSitRodando] = useState(false);
+  const [semPrev, setSemPrev] = useState<SemPrev[]>([]);
+
+  // Contratos que têm parte de Preventiva no rateio (Faturamento › Contratos) mas não estão cadastrados aqui.
+  async function carregarSemPrev() {
+    const r = await apiDc("GET", "/api/contrato-rateio/acerto").catch(() => null);
+    if (!r || r.__status !== 200) return;
+    setSemPrev(((r.itens as (SemPrev & { tipo: string })[]) || []).filter((x) => x.tipo === "sem-preventiva"));
+  }
+  /** Abre "Novo contrato" já com o contrato Omie escolhido (o valor da preventiva vem do rateio). */
+  async function novoComContrato(id: number) {
+    const r = await apiDc("GET", "/api/contrato-rateio?id=" + id).catch(() => null);
+    const c = r && r.__status === 200 ? (r as unknown as Rateio).contrato : null;
+    if (!c) { setErro("Não consegui abrir o contrato " + id + "."); return; }
+    setAba("contratos");
+    setForm({ ...formVazio(hoje), omie: { id: c.id, numero: c.numero, cliente: c.cliente, valor: c.valor, empresa: c.empresa, situacao: c.situacao } });
+  }
 
   async function carregar() {
     setErro("");
@@ -185,6 +207,7 @@ export function Preventiva() {
     setUsar(!!r.usar);
     if (r.hoje) setHoje(String(r.hoje));
     setAgenda((r.agenda as typeof agenda) || null);
+    void carregarSemPrev();
   }
   async function carregarMes(m = mes) {
     setDoMes(null);
@@ -195,6 +218,17 @@ export function Preventiva() {
     }
     setDoMes({ itens: r.itens as ItemMes[], faltam: r.faltam as Falta[] });
   }
+
+  // Link vindo de Faturamento › Contratos: /assistencia/preventiva?novo=<id do contrato Omie>.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const id = Number(q.get("novo"));
+    if (!usar || !id) return;
+    q.delete("novo");
+    window.history.replaceState(null, "", window.location.pathname + (q.toString() ? "?" + q : ""));
+    void novoComContrato(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [usar]);
 
   useEffect(() => {
     void carregar().catch((e: Error) => setErro(e.message));
@@ -304,6 +338,26 @@ export function Preventiva() {
           ) : null}
         </div>
       </header>
+
+      {usar && semPrev.length ? (
+        <div className="pv-rateio pv-semprev" role="alert">
+          <b>
+            {semPrev.length === 1 ? "1 contrato tem" : semPrev.length + " contratos têm"} parte de Preventiva no rateio, mas não {semPrev.length === 1 ? "está cadastrado" : "estão cadastrados"} aqui. As OS desses contratos não abrem.
+          </b>
+          <ul>
+            {semPrev.map((x) => (
+              <li key={x.id}>
+                <span>
+                  <b>{x.numero || "s/ nº"}</b> · {x.cliente} · {x.empresa} · Preventiva no rateio: <b>{x.prevReais == null ? "—" : brl(x.prevReais)}</b>/mês
+                </span>
+                <button type="button" className="btn-ghost" onClick={() => void novoComContrato(x.id)}>
+                  Cadastrar preventiva
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <div className="seg" role="tablist" aria-label="Visão">
         <button type="button" role="tab" aria-selected={aba === "mes"} className={"seg-btn" + (aba === "mes" ? " seg-on" : "")} onClick={() => setAba("mes")}>
@@ -478,7 +532,7 @@ export function Preventiva() {
                       </div>
                     );
                   })() : null}
-                  {c.omie ? <div><dt>Valor da preventiva</dt><dd>{c.valorPrev != null ? brl(c.valorPrev) + "/mês" + (c.prevModo === "total" ? " (valor inteiro · 100%)" : pctPrev(c.valorPrev, c.omie.valor) ? " · " + pctPrev(c.valorPrev, c.omie.valor) + " do contrato" : "") : "—"}</dd></div> : null}
+                  {c.omie ? <div><dt>Valor da preventiva</dt><dd>{c.valorPrev != null ? brl(c.valorPrev) + "/mês" + (c.prevModo === "total" ? (c.omie.valor != null && Math.abs(c.valorPrev - c.omie.valor) > 0.005 ? " (restante do contrato · " + pctPrev(c.valorPrev, c.omie.valor) + ")" : " (valor inteiro · 100%)") :pctPrev(c.valorPrev, c.omie.valor) ? " · " + pctPrev(c.valorPrev, c.omie.valor) + " do contrato" : "") : "—"}</dd></div> : null}
                   <div><dt>Equipe preferida</dt><dd>{c.equipe || "—"}{c.tempoMin ? " · " + horas(c.tempoMin) + " previstas" : ""}</dd></div>
                 </dl>
                 {usar ? (
@@ -525,7 +579,39 @@ function FormContrato(props: {
   const [cli, setCli] = useState<Parceiro[]>([]);
   const [omieQ, setOmieQ] = useState("");
   const [omieL, setOmieL] = useState<Omie[]>([]);
+  const [rateio, setRateio] = useState<Rateio | null>(null);
   const mensal = props.freqs.find((x) => x.id === f.freq)?.mensal ?? true;
+  const omieId = f.omie?.id ?? null;
+  // Rateio do contrato: o que dele já está em outros serviços (portaria, comodato…).
+  useEffect(() => {
+    setRateio(null);
+    if (!omieId) return;
+    let vivo = true;
+    void apiDc("GET", "/api/contrato-rateio?id=" + omieId)
+      .then((r) => { if (vivo && r.__status === 200) setRateio(r as unknown as Rateio); })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, [omieId]);
+  const outras = (rateio?.linhas || []).filter((l) => l.servico !== "preventiva");
+  // Parte da preventiva já combinada no rateio do contrato (Faturamento › Contratos).
+  const prevRateio = (rateio?.linhas || []).find((l) => l.servico === "preventiva") || null;
+  const prevPreenchida = useRef<number | null>(props.form.id ? props.form.omie?.id ?? null : null);
+  const [trouxe, setTrouxe] = useState(false);
+  useEffect(() => {
+    if (!rateio || !omieId || !prevRateio || prevPreenchida.current === omieId) return;
+    prevPreenchida.current = omieId;
+    const v = prevRateio.valor == null ? "" : String(prevRateio.valor).replace(".", ",");
+    setF((x) => ({ ...x, prevModo: prevRateio.modo === "restante" ? "total" : prevRateio.modo, prevValor: prevRateio.modo === "restante" ? "" : v }));
+    setTrouxe(true);
+  }, [rateio, omieId, prevRateio]);
+  const donoRestante = outras.find((l) => l.modo === "restante") || null;
+  const fixoOutras = outras.reduce((s, l) => s + (l.modo === "restante" ? 0 : l.reais || 0), 0);
+  const total = f.omie?.valor ?? null;
+  const disponivel = total == null ? null : Math.max(0, Math.round((total - fixoOutras) * 100) / 100);
+  // Outro serviço já fica com o restante: a preventiva precisa de valor ou porcentagem.
+  useEffect(() => {
+    if (donoRestante && f.prevModo === "total") setF((x) => ({ ...x, prevModo: "valor" }));
+  }, [donoRestante, f.prevModo]);
   const set = (p: Partial<Form>) => {
     setErro("");
     setF((x) => ({ ...x, ...p }));
@@ -687,9 +773,48 @@ function FormContrato(props: {
           {f.omie ? (
             <div className="pv-campo">
               <span className="flabel" id="pv-pv-l">Quanto dessa mensalidade é preventiva?</span>
+              {prevRateio ? (
+                <div className="pv-rateio pv-rateio-ok" role="note">
+                  No rateio deste contrato a <b>Preventiva</b> está com <b>{prevRateio.reais == null ? "—" : brl(prevRateio.reais)}/mês</b>
+                  {prevRateio.pct != null ? " (" + String(prevRateio.pct).replace(".", ",") + "%)" : ""}
+                  {prevRateio.modo === "restante" ? ", ficando com o restante" : prevRateio.modo === "pct" ? ", em porcentagem" : ""}.{" "}
+                  {trouxe ? "Já trouxe esse valor para cá. " : ""}Se mudar aqui, o rateio do contrato muda junto ao salvar.
+                </div>
+              ) : null}
+              {outras.length ? (
+                <div className="pv-rateio" role="note">
+                  <b>Este contrato já está dividido com outros serviços:</b>
+                  <ul>
+                    {outras.map((l) => (
+                      <li key={l.servico}>
+                        {l.nome}: <b>{l.reais == null ? "—" : brl(l.reais)}</b>
+                        {l.pct != null ? " (" + String(l.pct).replace(".", ",") + "%)" : ""}
+                        {l.modo === "restante" ? " · fica com o restante" : ""}
+                      </li>
+                    ))}
+                  </ul>
+                  {donoRestante ? (
+                    <span>
+                      O restante do contrato é de <b>{donoRestante.nome}</b>. Informe o valor ou a porcentagem da preventiva: ele sai da parte de {donoRestante.nome}.
+                    </span>
+                  ) : (
+                    <span>
+                      Disponível para a preventiva: <b>{disponivel == null ? "—" : brl(disponivel)}</b>
+                      {total && disponivel != null ? " (" + pctPrev(disponivel, total) + ")" : ""}.{" "}
+                      {f.prevModo !== "total" ? (
+                        <button type="button" className="btn-ghost" onClick={() => set({ prevModo: "total", prevValor: "" })}>
+                          Vincular o restante
+                        </button>
+                      ) : null}
+                    </span>
+                  )}
+                </div>
+              ) : null}
               <div className="pv-prev">
                 <div className="pv-radios" role="radiogroup" aria-labelledby="pv-pv-l">
-                  {([["total", "Valor inteiro"], ["valor", "Valor em R$"], ["pct", "Porcentagem"]] as const).map(([id, nome]) => (
+                  {([["total", outras.length ? "Restante do contrato" : "Valor inteiro"], ["valor", "Valor em R$"], ["pct", "Porcentagem"]] as const)
+                    .filter(([id]) => !(id === "total" && donoRestante))
+                    .map(([id, nome]) => (
                     <label key={id} className={"pv-radio" + (f.prevModo === id ? " pv-radio-on" : "")}>
                       <input type="radio" name="pv-prevmodo" checked={f.prevModo === id} onChange={() => set({ prevModo: id })} />
                       {nome}
@@ -706,9 +831,12 @@ function FormContrato(props: {
               </div>
               <span className="os-mute">
                 {(() => {
-                  const v = prevCalc(f);
+                  const v = prevCalc(f, outras.length ? disponivel : undefined);
                   if (v == null) return f.omie.valor == null ? "O contrato da Omie está sem valor." : "Informe " + (f.prevModo === "pct" ? "a porcentagem." : "o valor.");
-                  return "Preventiva: " + brl(v) + "/mês" + (f.omie.valor != null && f.prevModo !== "total" ? " = " + pctPrev(v, f.omie.valor) + " de " + brl(f.omie.valor) + " do contrato · o resto (" + brl(Math.max(0, f.omie.valor - v)) + ") é outro serviço. O líquido da preventiva é essa mesma porcentagem do que a Omie receber." : " (o contrato inteiro).");
+                  if (disponivel != null && f.prevModo !== "total" && outras.length && v > (donoRestante ? (total ?? 0) - fixoOutras : disponivel) + 0.005)
+                    return "Preventiva: " + brl(v) + "/mês · passa do disponível (" + brl(donoRestante ? Math.max(0, (total ?? 0) - fixoOutras) : disponivel) + "). Diminua o valor.";
+                  if (f.prevModo === "total" && outras.length) return "Preventiva: " + brl(v) + "/mês = " + pctPrev(v, f.omie.valor) + " do contrato (o que sobra depois dos outros serviços).";
+                  return "Preventiva: " + brl(v) + "/mês" + (f.omie.valor != null && f.prevModo !== "total" ? " = " + pctPrev(v, f.omie.valor) + " de " + brl(f.omie.valor) + " do contrato · o resto (" + brl(Math.max(0, f.omie.valor - v - fixoOutras)) + ") é outro serviço. O líquido da preventiva é essa mesma porcentagem do que a Omie receber." : " (o contrato inteiro).");
                 })()}
               </span>
             </div>

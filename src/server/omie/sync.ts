@@ -5,6 +5,8 @@ import {
   markStaleOpenDueItems,
   startSyncLog,
   closeNonOpenInvoiceDueItems,
+  reopenFiscalCompanionsOfOpenBoletos,
+  alignFiscalCompanionClientNames,
   closeFiscalCompanionsOfPaidBoletos,
   purgeGhostNfseDueItems,
   DEFAULT_OVERDUE_NOTIFICATION_DAYS,
@@ -355,6 +357,18 @@ export async function syncAllOmieApps(
     await closeNonOpenInvoiceDueItems();
   } catch (error) {
     console.warn("[sync] cleanup notas", error);
+  }
+  try {
+    const reopened = await reopenFiscalCompanionsOfOpenBoletos();
+    if (reopened > 0) console.info("[sync] companions fiscais reabertos (boleto ainda aberto)", { reopened });
+  } catch (error) {
+    console.warn("[sync] reopen companions", error);
+  }
+  try {
+    const renamed = await alignFiscalCompanionClientNames();
+    if (renamed > 0) console.info("[sync] companions fiscais com nome alinhado ao boleto", { renamed });
+  } catch (error) {
+    console.warn("[sync] align companion names", error);
   }
   try {
     const companions = await closeFiscalCompanionsOfPaidBoletos();

@@ -193,7 +193,22 @@ async function lerContratos(sql: Sql, so?: { id?: number | undefined; ativos?: b
   const args: unknown[] = [];
   if (so?.id) { args.push(so.id); onde.push(`p.id = $${args.length}`); }
   if (so?.ativos) onde.push("p.ativo");
-  return sql.unsafe(`select ${COLS} from sgo.preventivas p ${join} ${onde.length ? "where " + onde.join(" and ") : ""} order by p.cliente`, args as never[]);
+  const rows = await sql.unsafe(`select ${COLS} from sgo.preventivas p ${join} ${onde.length ? "where " + onde.join(" and ") : ""} order by p.cliente`, args as never[]);
+  // A parte da preventiva vem do rateio do contrato (Contratos › Rateio); prev_modo/prev_valor ficam só de espelho.
+  const ids = [...new Set(rows.map((r) => Number(r["omie_contrato_id"])).filter((n) => n > 0))];
+  if (ids.length) {
+    try {
+      const { partesPreventiva } = await import("./contrato-rateio");
+      const m = await partesPreventiva(sql, ids);
+      for (const r of rows) {
+        const p = m.get(Number(r["omie_contrato_id"]));
+        if (p) Object.assign(r, { prev_modo: p.modo === "restante" ? "total" : p.modo, prev_valor: p.valor, rateio_reais: p.reais });
+      }
+    } catch (e) {
+      console.warn("[sgo] preventivas: rateio do contrato", e instanceof Error ? e.message : e);
+    }
+  }
+  return rows;
 }
 
 function regraDe(r: Row): Regra {
@@ -205,7 +220,9 @@ function valorPreventiva(r: Row) {
   const modo = (["valor", "pct"].includes(String(r["prev_modo"])) ? String(r["prev_modo"]) : "total") as "total" | "valor" | "pct";
   const n = r["prev_valor"] == null ? null : Number(r["prev_valor"]);
   const total = r["omie_valor"] == null ? null : Number(r["omie_valor"]);
-  const valorPrev = modo === "valor" ? n : modo === "pct" ? (total == null || n == null ? null : Math.round(total * n) / 100) : total;
+  let valorPrev = modo === "valor" ? n : modo === "pct" ? (total == null || n == null ? null : Math.round(total * n) / 100) : total;
+  // No rateio, "total" é o restante do contrato depois das outras partes (portaria, comodato…).
+  if (r["rateio_reais"] !== undefined) valorPrev = r["rateio_reais"] == null ? null : Number(r["rateio_reais"]);
   return { prevModo: modo, prevValor: modo === "total" ? null : n, valorPrev };
 }
 
@@ -632,6 +649,25 @@ export async function atenderPreventivas(request: Request): Promise<Response | n
     if ((request.method === "POST" && rota === "/") || (request.method === "PUT" && /^\/\d+$/.test(rota))) {
       const v = validar(body);
       let id = request.method === "PUT" ? Number(rota.slice(1)) : 0;
+      // Rateio do contrato: a parte da preventiva não pode somar mais que o contrato com as outras partes.
+      const rateio = await import("./contrato-rateio");
+      const [antigo] = id ? await sql`select omie_contrato_id from sgo.preventivas where id = ${id}` : [];
+      const ctrAntigo = antigo?.["omie_contrato_id"] == null ? null : Number(antigo["omie_contrato_id"]);
+      if (v.omie) {
+        const outras = (await rateio.lerPartes(sql, v.omie)).filter((p) => p.servico !== "preventiva");
+        const dono = outras.find((p) => p.modo === "restante");
+        if (v.prevModo === "total" && dono) {
+          throw new Error(`Informe o valor ou a porcentagem da preventiva: o restante deste contrato já é de "${rateio.SERVICOS.find((s) => s.id === dono.servico)?.nome ?? dono.servico}".`);
+        }
+        const parte = { servico: "preventiva", modo: (v.prevModo === "total" ? "restante" : v.prevModo) as "valor" | "pct" | "restante", valor: v.prevValor };
+        rateio.validarPartes((await sql`select valor_mensal from public.omie_contratos where id = ${v.omie}`).map((r) => (r["valor_mensal"] == null ? null : Number(r["valor_mensal"])))[0] ?? null, [...outras, parte]);
+        await rateio.gravarParte(sql, v.omie, parte, "preventiva", quem, "preventiva");
+      }
+      // Trocou de contrato: a parte da preventiva sai do contrato antigo (se nenhuma outra preventiva usa ele).
+      if (ctrAntigo && ctrAntigo !== v.omie) {
+        const [outra] = await sql`select 1 from sgo.preventivas where omie_contrato_id = ${ctrAntigo} and id <> ${id} limit 1`;
+        if (!outra) await rateio.gravarParte(sql, ctrAntigo, null, "preventiva", quem, "preventiva");
+      }
       if (id) {
         const r = await sql`
           update sgo.preventivas set cliente = ${v.cliente}, parceiro_id = ${v.parceiro}, documento = ${v.documento}, cidade = ${v.cidade},
@@ -659,7 +695,7 @@ export async function atenderPreventivas(request: Request): Promise<Response | n
     return json({ erro: "Não encontrado." }, 404);
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Falha nas preventivas.";
-    if (!/^(Informe|Escolha|Data)/.test(msg)) console.error("[sgo] preventivas", e);
+    if (!/^(Informe|Escolha|Data|A soma|A porcentagem|Só um|O contrato está sem valor)/.test(msg)) console.error("[sgo] preventivas", e);
     return json({ erro: msg }, 400);
   }
 }

@@ -48,7 +48,17 @@ table.tbl{width:100%;border-collapse:collapse;font:400 13.5px Inter,sans-serif}
 .r{text-align:right!important}.c{text-align:center!important}
 .vazio{padding:34px;text-align:center;color:#4A4A4A;font-weight:500}
 .filtros{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.filtros .field{max-width:380px}
+.filtros .field.f-busca{flex:1 1 260px;max-width:360px}
+.filtros .field.f-user{width:auto;min-width:170px;max-width:220px}
+.f-datas{display:inline-flex;flex-wrap:wrap;gap:8px;align-items:center}
+.f-dt{display:inline-flex;align-items:center;gap:6px;font:600 12px Inter,sans-serif;color:#5A5A5A}
+.f-dt .field{width:auto;min-width:142px}
+.paginacao{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:12px 16px;border-top:1px solid #EEEEEA}
+.pag-controles{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.pag-pp{display:inline-flex;align-items:center;gap:6px;font:600 12.5px Inter,sans-serif;color:#5A5A5A}
+.pag-pp .field{width:auto;min-height:32px;padding:4px 8px;font-size:13px}
+.pag-nav{display:inline-flex;align-items:center;gap:8px}
+.pag-ind{font:500 13px Inter,sans-serif;color:#3D3D3D;white-space:nowrap}
 .seg{display:inline-flex;background:#E9E9E4;border-radius:10px;padding:4px;gap:2px;flex-wrap:wrap}
 .seg button{all:unset;box-sizing:border-box;font:600 13px Inter,sans-serif;padding:8px 12px;border-radius:7px;cursor:pointer;color:#3D3D3D}
 .seg button.on{background:#141414;color:#FFD200}.seg button:focus-visible{outline:2px solid #141414}

@@ -38,8 +38,8 @@ if (typeof window !== "undefined") {
 
   function visitas(c) {
     var v = (c.fech && c.fech.visitas && c.fech.visitas.length ? c.fech.visitas : (c.visitas || [])).filter(function (x) { return x && x.ci; });
-    if (!v.length && c.ci) v = [{ ci: c.ci, co: c.co }];
-    return v.map(function (x) { return { ci: x.ci, co: x.co, min: x.min != null ? x.min : (x.co ? (x.co - x.ci) / 6e4 : 0) }; });
+    if (!v.length && c.ci) v = [{ ci: c.ci, co: c.co, pausaMs: c.pausaMs }];
+    return v.map(function (x) { return { ci: x.ci, co: x.co, min: x.min != null ? x.min : (x.co ? Math.max(0, x.co - x.ci - (Number(x.pausaMs) || 0)) / 6e4 : 0) }; });
   }
   function chave(s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
   function qtdNum(q) { var n = parseFloat(String(q == null ? "" : q).replace(",", ".").replace(/x$/i, "")); return isFinite(n) ? n : 0; }

@@ -55,9 +55,11 @@ import { Route as ConfiguracoesBancoRouteImport } from './routes/configuracoes_.
 import { Route as ConfiguracoesIntegracoesRouteImport } from './routes/configuracoes_.integracoes'
 import { Route as DTokenRouteImport } from './routes/d.$token'
 import { Route as FaturamentoContratosRouteImport } from './routes/faturamento.contratos'
+import { Route as FaturamentoTodosContratosRouteImport } from './routes/faturamento.todos-contratos'
 import { Route as MonitoramentoContasRouteImport } from './routes/monitoramento.contas'
 import { Route as MonitoramentoDisplayRouteImport } from './routes/monitoramento.display'
 import { Route as MonitoramentoPainelRouteImport } from './routes/monitoramento.painel'
+import { Route as MonitoramentoRastreamentoRouteImport } from './routes/monitoramento.rastreamento'
 import { Route as OperacoesComprasRouteImport } from './routes/operacoes.compras'
 import { Route as OperacoesEstoqueRouteImport } from './routes/operacoes.estoque'
 import { Route as PostosServicoEscalasRouteImport } from './routes/postos-servico.escalas'
@@ -329,6 +331,12 @@ const FaturamentoContratosRoute = FaturamentoContratosRouteImport.update({
   path: '/faturamento/contratos',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FaturamentoTodosContratosRoute =
+  FaturamentoTodosContratosRouteImport.update({
+    id: '/faturamento/todos-contratos',
+    path: '/faturamento/todos-contratos',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const MonitoramentoContasRoute = MonitoramentoContasRouteImport.update({
   id: '/monitoramento/contas',
   path: '/monitoramento/contas',
@@ -344,6 +352,12 @@ const MonitoramentoPainelRoute = MonitoramentoPainelRouteImport.update({
   path: '/monitoramento/painel',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MonitoramentoRastreamentoRoute =
+  MonitoramentoRastreamentoRouteImport.update({
+    id: '/monitoramento/rastreamento',
+    path: '/monitoramento/rastreamento',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const OperacoesComprasRoute = OperacoesComprasRouteImport.update({
   id: '/operacoes/compras',
   path: '/operacoes/compras',
@@ -588,9 +602,11 @@ export interface FileRoutesByFullPath {
   '/configuracoes/integracoes': typeof ConfiguracoesIntegracoesRoute
   '/d/$token': typeof DTokenRoute
   '/faturamento/contratos': typeof FaturamentoContratosRoute
+  '/faturamento/todos-contratos': typeof FaturamentoTodosContratosRoute
   '/monitoramento/contas': typeof MonitoramentoContasRoute
   '/monitoramento/display': typeof MonitoramentoDisplayRoute
   '/monitoramento/painel': typeof MonitoramentoPainelRoute
+  '/monitoramento/rastreamento': typeof MonitoramentoRastreamentoRoute
   '/operacoes/compras': typeof OperacoesComprasRoute
   '/operacoes/estoque': typeof OperacoesEstoqueRoute
   '/postos-servico/escalas': typeof PostosServicoEscalasRoute
@@ -677,9 +693,11 @@ export interface FileRoutesByTo {
   '/configuracoes/integracoes': typeof ConfiguracoesIntegracoesRoute
   '/d/$token': typeof DTokenRoute
   '/faturamento/contratos': typeof FaturamentoContratosRoute
+  '/faturamento/todos-contratos': typeof FaturamentoTodosContratosRoute
   '/monitoramento/contas': typeof MonitoramentoContasRoute
   '/monitoramento/display': typeof MonitoramentoDisplayRoute
   '/monitoramento/painel': typeof MonitoramentoPainelRoute
+  '/monitoramento/rastreamento': typeof MonitoramentoRastreamentoRoute
   '/operacoes/compras': typeof OperacoesComprasRoute
   '/operacoes/estoque': typeof OperacoesEstoqueRoute
   '/postos-servico/escalas': typeof PostosServicoEscalasRoute
@@ -767,9 +785,11 @@ export interface FileRoutesById {
   '/configuracoes_/integracoes': typeof ConfiguracoesIntegracoesRoute
   '/d/$token': typeof DTokenRoute
   '/faturamento/contratos': typeof FaturamentoContratosRoute
+  '/faturamento/todos-contratos': typeof FaturamentoTodosContratosRoute
   '/monitoramento/contas': typeof MonitoramentoContasRoute
   '/monitoramento/display': typeof MonitoramentoDisplayRoute
   '/monitoramento/painel': typeof MonitoramentoPainelRoute
+  '/monitoramento/rastreamento': typeof MonitoramentoRastreamentoRoute
   '/operacoes/compras': typeof OperacoesComprasRoute
   '/operacoes/estoque': typeof OperacoesEstoqueRoute
   '/postos-servico/escalas': typeof PostosServicoEscalasRoute
@@ -858,9 +878,11 @@ export interface FileRouteTypes {
     | '/configuracoes/integracoes'
     | '/d/$token'
     | '/faturamento/contratos'
+    | '/faturamento/todos-contratos'
     | '/monitoramento/contas'
     | '/monitoramento/display'
     | '/monitoramento/painel'
+    | '/monitoramento/rastreamento'
     | '/operacoes/compras'
     | '/operacoes/estoque'
     | '/postos-servico/escalas'
@@ -947,9 +969,11 @@ export interface FileRouteTypes {
     | '/configuracoes/integracoes'
     | '/d/$token'
     | '/faturamento/contratos'
+    | '/faturamento/todos-contratos'
     | '/monitoramento/contas'
     | '/monitoramento/display'
     | '/monitoramento/painel'
+    | '/monitoramento/rastreamento'
     | '/operacoes/compras'
     | '/operacoes/estoque'
     | '/postos-servico/escalas'
@@ -1036,9 +1060,11 @@ export interface FileRouteTypes {
     | '/configuracoes_/integracoes'
     | '/d/$token'
     | '/faturamento/contratos'
+    | '/faturamento/todos-contratos'
     | '/monitoramento/contas'
     | '/monitoramento/display'
     | '/monitoramento/painel'
+    | '/monitoramento/rastreamento'
     | '/operacoes/compras'
     | '/operacoes/estoque'
     | '/postos-servico/escalas'
@@ -1126,9 +1152,11 @@ export interface RootRouteChildren {
   ConfiguracoesIntegracoesRoute: typeof ConfiguracoesIntegracoesRoute
   DTokenRoute: typeof DTokenRoute
   FaturamentoContratosRoute: typeof FaturamentoContratosRoute
+  FaturamentoTodosContratosRoute: typeof FaturamentoTodosContratosRoute
   MonitoramentoContasRoute: typeof MonitoramentoContasRoute
   MonitoramentoDisplayRoute: typeof MonitoramentoDisplayRoute
   MonitoramentoPainelRoute: typeof MonitoramentoPainelRoute
+  MonitoramentoRastreamentoRoute: typeof MonitoramentoRastreamentoRoute
   OperacoesComprasRoute: typeof OperacoesComprasRoute
   OperacoesEstoqueRoute: typeof OperacoesEstoqueRoute
   PostosServicoEscalasRoute: typeof PostosServicoEscalasRoute
@@ -1493,6 +1521,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FaturamentoContratosRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/faturamento/todos-contratos': {
+      id: '/faturamento/todos-contratos'
+      path: '/faturamento/todos-contratos'
+      fullPath: '/faturamento/todos-contratos'
+      preLoaderRoute: typeof FaturamentoTodosContratosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/monitoramento/contas': {
       id: '/monitoramento/contas'
       path: '/monitoramento/contas'
@@ -1512,6 +1547,13 @@ declare module '@tanstack/react-router' {
       path: '/monitoramento/painel'
       fullPath: '/monitoramento/painel'
       preLoaderRoute: typeof MonitoramentoPainelRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/monitoramento/rastreamento': {
+      id: '/monitoramento/rastreamento'
+      path: '/monitoramento/rastreamento'
+      fullPath: '/monitoramento/rastreamento'
+      preLoaderRoute: typeof MonitoramentoRastreamentoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/operacoes/compras': {
@@ -1830,9 +1872,11 @@ const rootRouteChildren: RootRouteChildren = {
   ConfiguracoesIntegracoesRoute: ConfiguracoesIntegracoesRoute,
   DTokenRoute: DTokenRoute,
   FaturamentoContratosRoute: FaturamentoContratosRoute,
+  FaturamentoTodosContratosRoute: FaturamentoTodosContratosRoute,
   MonitoramentoContasRoute: MonitoramentoContasRoute,
   MonitoramentoDisplayRoute: MonitoramentoDisplayRoute,
   MonitoramentoPainelRoute: MonitoramentoPainelRoute,
+  MonitoramentoRastreamentoRoute: MonitoramentoRastreamentoRoute,
   OperacoesComprasRoute: OperacoesComprasRoute,
   OperacoesEstoqueRoute: OperacoesEstoqueRoute,
   PostosServicoEscalasRoute: PostosServicoEscalasRoute,

@@ -198,6 +198,9 @@
                       (a.ver_fin_os
                         ? ' <span class="pf" style="background:#E8F5E9;color:#1B5E20">Lucro da OS</span>'
                         : "") +
+                      (a.ver_val_ctr
+                        ? ' <span class="pf" style="background:#E8F5E9;color:#1B5E20">Totais contratos</span>'
+                        : "") +
                       "</td><td>" +
                       o(U(a)) +
                       '</td><td><span class="st ' +
@@ -372,6 +375,7 @@
                   bonifica_os: !!u.bonifica_os,
                   ver_financeiro: !!u.ver_financeiro,
                   ver_fin_os: !!u.ver_fin_os,
+                  ver_val_ctr: !!u.ver_val_ctr,
                   permissoes: u.permissoes || [],
                   veiculos_ids: u.veiculos_ids || [],
                 })
@@ -426,6 +430,7 @@
             ["ue-bonif", "bonifica_os", "Pode bonificar OS", "pede e aprova a bonificação no passo 8 (precisa de 2 pessoas autorizadas)"],
             ["ue-finos", "ver_fin_os", "Vê o lucro da OS", "custo, impostos e lucro da OS finalizada no quadro (o Relatório financeiro tem permissão própria, por aba)"],
           ],
+          "fat-todos": [["ue-valctr", "ver_val_ctr", "Vê os totais em R$", "valor mensal total e valores por serviço nos cards de Todos os contratos e Contas Moni"]],
           "com-orc": [["ue-fin", "ver_financeiro", "Vê análise financeira", "custo, impostos, comissão e lucro do orçamento"]],
         }[id];
         if (!F) return "";
@@ -604,7 +609,7 @@
           (e && e.vendedor ? " checked" : "") +
           '> <b>Vendedor</b>&nbsp;— aparece no CRM e nos relatórios comerciais (vale para qualquer perfil)</label><label class="ue-ativo"><input type="checkbox" id="ue-comp"' +
           (e && e.comprador ? " checked" : "") +
-          '> <b>Comprador</b>&nbsp;— libera Compras e cotações (vale para qualquer perfil)</label><h3 class="ue-sec">' +
+          '> <b>Comprador</b>&nbsp;— libera Compras e cotações (vale para qualquer perfil)</label><h3 class="ue-sec">WhatsApp: abrir ticket por áudio</h3><span class="dica" style="margin-top:-4px">Só os números daqui podem mandar áudio ou texto para abrir ticket. O usuário também precisa poder usar Tickets.</span><div id="ue-wa"></div><button type="button" class="lnk-btn" id="ue-wa-add">+ Adicionar número</button><h3 class="ue-sec">' +
           (i ? "Senha inicial" : "Redefinir senha") +
           "</h3>" +
           (i
@@ -832,6 +837,53 @@
             ((d = {}), (dN = {}), q());
           }),
           q());
+        /* Números do WhatsApp que abrem ticket (bot): lista própria, gravada depois do usuário */
+        var waBox = u.querySelector("#ue-wa"),
+          waAdd = u.querySelector("#ue-wa-add"),
+          waOk = i;
+        function waLinha(x) {
+          var li = document.createElement("div");
+          li.setAttribute("data-wa", "");
+          li.style.cssText = "display:grid;grid-template-columns:1fr 1fr auto auto;gap:8px;align-items:center;margin:6px 0";
+          li.innerHTML =
+            '<input class="field" data-wa-nome maxlength="60" placeholder="Nome" aria-label="Nome de quem usa o número" value="' +
+            o(x.nome || "") +
+            '"><input class="field" data-wa-tel type="tel" maxlength="20" placeholder="(16) 99999-9999" aria-label="Número do WhatsApp com DDD" value="' +
+            o(String(x.telefone || "").replace(/^(\d{2})(\d{4,5})(\d{4})$/, "($1) $2-$3")) +
+            '"><label class="ue-item"><input type="checkbox" data-wa-on' +
+            (x.ativo === !1 ? "" : " checked") +
+            '> Ativo</label><button type="button" class="lnk-btn" data-wa-tirar>Remover</button>';
+          li.querySelector("[data-wa-tirar]").addEventListener("click", function () {
+            li.remove();
+          });
+          waBox.appendChild(li);
+          return li;
+        }
+        function waLer() {
+          return Array.prototype.slice.call(waBox.querySelectorAll("[data-wa]")).map(function (li) {
+            return {
+              nome: li.querySelector("[data-wa-nome]").value.trim(),
+              telefone: li.querySelector("[data-wa-tel]").value.trim(),
+              ativo: li.querySelector("[data-wa-on]").checked,
+            };
+          });
+        }
+        waAdd.addEventListener("click", function () {
+          var vazio = !waBox.querySelector("[data-wa]"),
+            li = waLinha({ nome: vazio ? u.querySelector("#ue-nome").value.trim().split(" ")[0] : "" });
+          li.querySelector(vazio ? "[data-wa-tel]" : "[data-wa-nome]").focus();
+        });
+        if (!i) {
+          waAdd.disabled = !0;
+          A("GET", "/api/ticket-bot/numeros?usuario=" + e.id)
+            .then(function (d) {
+              (d.itens || []).forEach(waLinha);
+              ((waOk = !0), (waAdd.disabled = !1));
+            })
+            .catch(function () {
+              waBox.innerHTML = '<span class="dica">Não consegui carregar os números. Feche e abra de novo para alterar.</span>';
+            });
+        }
         function O() {
           n.remove();
         }
@@ -855,6 +907,12 @@
             if (!r("ue-login").trim()) return p("Informe o usu\xE1rio de acesso.");
             if (i && !r("ue-senha")) return p("Defina a senha inicial.");
             if (r("ue-senha") !== r("ue-senha2")) return p("As duas senhas n\xE3o conferem.");
+            var nums = waLer(),
+              numRuim = nums.find(function (x) {
+                var g = x.telefone.replace(/\D/g, "").replace(/^0+/, "").replace(/^55(?=\d{10,11}$)/, "");
+                return !x.nome || (g.length !== 10 && g.length !== 11);
+              });
+            if (numRuim) return p("WhatsApp: informe o nome e o número com DDD" + (numRuim.nome ? " de " + numRuim.nome : "") + ".");
             var v = u.querySelector("#ue-ativo"),
               c = u.querySelector("#ue-desbloq"),
               setoresIds = Array.prototype.slice
@@ -880,6 +938,7 @@
                 bonifica_os: !!(u.querySelector("#ue-bonif") && u.querySelector("#ue-bonif").checked),
                 ver_financeiro: !!(u.querySelector("#ue-fin") && u.querySelector("#ue-fin").checked),
                 ver_fin_os: !!(u.querySelector("#ue-finos") && u.querySelector("#ue-finos").checked),
+                ver_val_ctr: !!(u.querySelector("#ue-valctr") && u.querySelector("#ue-valctr").checked),
                 veiculos_ids: Array.prototype.slice
                   .call(u.querySelectorAll("[data-veic]:checked"))
                   .map(function (b) {
@@ -902,6 +961,13 @@
               x = u.querySelector("button[type=submit]");
             ((x.disabled = !0),
               A(i ? "POST" : "PUT", "/api/usuarios" + (i ? "" : "/" + e.id), S)
+                .then(function (salvo) {
+                  if (!waOk || (i && !nums.length)) return;
+                  return A("PUT", "/api/ticket-bot/numeros", { usuarioId: i ? salvo.id : e.id, numeros: nums }).catch(function (b) {
+                    if (!i) throw new Error("Os dados do usuário foram salvos, mas os números do WhatsApp não: " + b.message);
+                    window.SGO_APP.avisar("Usuário criado, mas os números do WhatsApp não foram salvos: " + b.message);
+                  });
+                })
                 .then(function () {
                   return (
                     O(),

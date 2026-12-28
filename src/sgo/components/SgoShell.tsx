@@ -472,6 +472,43 @@ export function SgoShell({ children }: { children: ReactNode }) {
     return out;
   }
 
+  /** Item que é tela e também tem subitens (ex.: Painel › Display do painel, Dashboards): o clique abre a tela e mostra os subitens. */
+  function itemComSubs(m: ItemMenu): ReactNode {
+    const gid = "g-" + m.id;
+    const href = hrefDoItem(m);
+    const path = caminhoDoHref(href);
+    const temAtivo = contem(m, caminho);
+    const aberto = !mini && (abertos[gid] ?? temAtivo);
+    const on = path === caminho;
+    return (
+      <div key={gid} className={"grp" + (aberto ? " open" : "") + (temAtivo ? " grp-on" : "")}>
+        <a
+          className={"side-i" + (on ? " side-on" : "")}
+          href={href}
+          title={m.titulo}
+          aria-current={on ? "page" : undefined}
+          aria-expanded={aberto ? "true" : "false"}
+          onClick={(ev) => {
+            if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button !== 0) return;
+            // já na tela: o clique só abre/fecha os subitens; fora dela, abre a tela e os subitens
+            if (on) {
+              ev.preventDefault();
+              alternarGrupo(gid, !!aberto);
+              return;
+            }
+            if (!aberto) alternarGrupo(gid, false);
+            navegar(ev, href);
+          }}
+        >
+          <Icone id={m.id} />
+          <span className="lbl">{m.titulo}</span>
+          <Chev />
+        </a>
+        <div className="subs">{(m.filhos || []).map((f) => linkItem({ ...f, filhos: [] }, 2))}</div>
+      </div>
+    );
+  }
+
   function grupo(g: GrupoMenu): ReactNode {
     const temAtivo = g.itens.some((i) => contem(i, caminho));
     // Preferência do usuário (localStorage) vence o auto-abrir por rota ativa.
@@ -643,6 +680,7 @@ export function SgoShell({ children }: { children: ReactNode }) {
                 </button>
                 {menu.map((m) => {
                   if (m.tipo === "item" && !(m.filhos && m.filhos.length)) return linkItem(m, 1);
+                  if (m.tipo === "item" && m.id === "painel" && itemAtivo(m)) return itemComSubs(m);
                   if (m.tipo === "item")
                     return grupo({ tipo: "grupo", id: "g-" + m.id, titulo: m.titulo, ic: m.id, itens: (m.filhos || []).map((f) => ({ ...f, filhos: [] })) });
                   return grupo(m);

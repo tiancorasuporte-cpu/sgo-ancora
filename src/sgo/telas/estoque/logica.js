@@ -81,7 +81,7 @@
     var it = S.tec.itens;
     h += '<div class="card"><div class="card-h"><span class="card-t">Estoque · ' + esc(eq.nome) + '</span><span class="sp"></span><button type="button" class="btn btn-y" data-ac="ret">+ Nova retirada</button></div>';
     h += !it.length ? '<div class="vazio">Esta equipe não tem material com ela.</div>' :
-      '<div class="tw"><table><thead><tr><th>Código</th><th>Produto</th><th>Un.</th><th class="n">Com a equipe</th><th class="n">Já usado em OS (sai na execução)</th><th class="n">Disponível</th><th></th></tr></thead><tbody>' + it.map(function (i) {
+      '<div class="tw"><table><thead><tr><th>Código</th><th>Produto</th><th>Un.</th><th class="n">Com a equipe</th><th class="n">Já usado em OS (sai no check-out)</th><th class="n">Disponível</th><th></th></tr></thead><tbody>' + it.map(function (i) {
         var disp = i.saldo - (i.reservado || 0);
         return '<tr><td class="cod">' + esc(i.codigo) + "</td><td>" + esc(i.descricao) + "</td><td>" + esc(i.unidade) + '</td><td class="n ' + (i.saldo < 0 ? "neg" : "") + '">' + nf(i.saldo) + '</td><td class="n ' + (i.reservado ? "" : "zero") + '">' + nf(i.reservado) + (i.reservado_os && i.reservado_os.length ? ' <span class="dica">(OS ' + esc(i.reservado_os.join(", ")) + ")</span>" : "") + '</td><td class="n ' + (disp < 0 ? "neg" : "") + '"><b>' + nf(disp) + '</b></td><td class="n"><button type="button" class="lnk" data-extrato="' + i.produto_id + '" data-nome="' + esc(i.descricao) + '" data-local="eq:' + eq.equipe_id + '">Extrato</button></td></tr>';
       }).join("") + "</tbody></table></div>";

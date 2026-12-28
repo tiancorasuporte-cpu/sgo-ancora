@@ -98,3 +98,6 @@ body:not(.menu-mini) .side .grp.open>.subs{margin:4px 0 0 22px;padding-left:6px;
 body:not(.menu-mini) .side .grp.open .side-sub{padding-left:12px}
 body:not(.menu-mini) .side .grp.open .side-sub2{padding-left:28px}
 body:not(.menu-mini) .side .grp.open .side-i:not(.side-on):hover{background:#303030}
+
+/* Painel com subitens (Display do painel, Dashboards): na própria tela o item continua amarelo com a subaba aberta */
+body:not(.menu-mini) .side .grp.open>.side-i.side-on,body:not(.menu-mini) .side .grp.open>.side-i.side-on:hover{background:#FFD200;color:#141414}

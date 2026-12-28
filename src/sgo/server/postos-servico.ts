@@ -38,6 +38,7 @@ export const DIAS_COBERTOS: Record<string, string> = {
   todos: "Todos os dias",
   "seg-sex": "Segunda a sexta",
   "seg-sab": "Segunda a sábado",
+  sab: "Só sábado",
   dom: "Só domingo",
 };
 /** Tipos de custo extra do posto (o motivo vai na descrição). */
@@ -94,6 +95,7 @@ function cobre(dias: string, iso: string) {
   const w = semana(iso);
   if (dias === "seg-sex") return w >= 1 && w <= 5;
   if (dias === "seg-sab") return w >= 1;
+  if (dias === "sab") return w === 6;
   if (dias === "dom") return w === 0;
   return true;
 }
@@ -136,6 +138,9 @@ export async function garantirPostosServico(sql: Sql) {
   // Particularidades do posto: quem dá a refeição ('posto' = o posto fornece, 'nos' = a Âncora paga) e
   // quanto do intervalo de almoço é pago para o colaborador trabalhar (0, 30 ou 60 minutos).
   await sql.unsafe("alter table sgo.pst_postos add column if not exists refeicao text not null default 'posto', add column if not exists almoco_pago_min int not null default 0");
+  // Particularidades por função (vaga) quando forem diferentes do posto, dia a dia: { ref: 7 × 'posto'|'nos', alm: 7 × 0|30|60 },
+  // índice = dia da semana (0 = domingo … 6 = sábado). null = segue a regra do posto.
+  await sql.unsafe("alter table sgo.pst_vagas add column if not exists partic jsonb");
   // Exclusão (só admin): o posto some das telas, mas escala, trocas e custos já feitos ficam para o histórico.
   await sql.unsafe("alter table sgo.pst_postos add column if not exists excluido_em timestamptz, add column if not exists excluido_por text");
   // Código fixo do posto (P0001, P0002…): gerado na criação por uma sequência própria, nunca muda nem é reaproveitado.
@@ -153,6 +158,8 @@ export async function garantirPostosServico(sql: Sql) {
     "alter table sgo.pst_postos add column if not exists omie_app text, add column if not exists omie_projeto_id bigint, add column if not exists omie_projeto_nome text",
   );
   await sql.unsafe("alter table sgo.pst_postos add column if not exists omie_projeto_em timestamptz, add column if not exists omie_projeto_por text");
+  // Contrato da Omie que paga o posto (um contrato pode pagar vários postos). Aparece em Faturamento › Todos os contratos.
+  await sql.unsafe("alter table sgo.pst_postos add column if not exists omie_contrato_id bigint, add column if not exists omie_contrato_em timestamptz, add column if not exists omie_contrato_por text");
   // Veículos da Frota vinculados ao posto (ex.: vigilante motorizado). Os custos lançados no Frotas
   // (abastecimento, despesa, serviço) entre o início e o fim do vínculo entram no custo do posto, na
   // proporção \`pct\` (quando o mesmo veículo atende mais de um posto). Desvincular só fecha o período.
@@ -395,6 +402,16 @@ function cobraHora(f: Funcao) {
 async function lerFuncoes(sql: Sql) {
   return (await sql`select * from sgo.pst_funcoes order by ativo desc, nome`).map(funcaoJson);
 }
+const SIT_CTR: Record<string, string> = { "00": "Em elaboração", "10": "Ativo", "90": "Suspenso", "99": "Cancelado" };
+/** Contrato da Omie ligado ao posto, como a tela mostra. */
+function contratoJson(id: number, c: Record<string, unknown> | undefined, por = "") {
+  if (!c) return { id, empresa: "", numero: "", cliente: "", doc: "", situacao: "", valor: null as number | null, por, sumiu: true };
+  const sit = c["excluido_em"] ? "Excluído na Omie" : SIT_CTR[String(c["situacao"] ?? "")] || String(c["situacao"] ?? "");
+  return {
+    id, empresa: String(c["omie_app_name"] || ""), numero: String(c["numero"] || ""), cliente: String(c["cliente_nome"] || ""), doc: String(c["cnpj_cpf"] || ""),
+    situacao: sit, valor: c["valor_mensal"] == null ? null : Number(c["valor_mensal"]), por, sumiu: false,
+  };
+}
 /** "P0001 · CCO Fugini": código fixo do posto + nome. */
 const nomeP = (p: { codigo?: string; nome: string }) => (p.codigo ? p.codigo + " · " : "") + p.nome;
 /** Postos cadastrados. Os excluídos só entram com `comExcluidos` (fechamento: histórico dos meses). */
@@ -403,6 +420,11 @@ async function lerPostos(sql: Sql, comExcluidos = false) {
     ? await sql`select * from sgo.pst_postos order by ativo desc, cliente, nome`
     : await sql`select * from sgo.pst_postos where excluido_em is null order by ativo desc, cliente, nome`;
   const vagas = await sql`select v.*, to_char(v.inicio, 'YYYY-MM-DD') ini from sgo.pst_vagas v where v.ativo order by v.posto_id, v.ordem, v.id`;
+  const idsCtr = [...new Set(postos.map((p) => Number(p["omie_contrato_id"])).filter((n) => n > 0))];
+  const ctrs = new Map<number, Record<string, unknown>>();
+  if (idsCtr.length) {
+    for (const c of await sql`select id, omie_app_name, numero, cliente_nome, cnpj_cpf, situacao, valor_mensal, excluido_em from public.omie_contratos where id = any(${idsCtr})`) ctrs.set(Number(c["id"]), c);
+  }
   const veics = await sql`
     select l.*, to_char(l.inicio, 'YYYY-MM-DD') ini, to_char(l.fim, 'YYYY-MM-DD') fi from sgo.pst_veiculos l
     where l.fim is null or l.fim >= ${hojeSP()} order by l.posto_id, l.id`;
@@ -428,6 +450,7 @@ async function lerPostos(sql: Sql, comExcluidos = false) {
           por: (p["omie_projeto_por"] as string) || "",
         }
       : null,
+    contrato: p["omie_contrato_id"] ? contratoJson(Number(p["omie_contrato_id"]), ctrs.get(Number(p["omie_contrato_id"])), (p["omie_contrato_por"] as string) || "") : null,
     veiculos: veics
       .filter((l) => Number(l["posto_id"]) === Number(p["id"]))
       .map((l) => ({
@@ -447,8 +470,30 @@ async function lerPostos(sql: Sql, comExcluidos = false) {
         equipe: ((v["equipe"] as number[]) || []).map(Number),
         inicio: String(v["ini"]),
         ordem: Number(v["ordem"]) || 0,
+        partic: limparPartic(v["partic"]),
       })),
   }));
+}
+/** Particularidades da função no posto, dia a dia (índice 0 = domingo). null = segue o posto. */
+export type Partic = { ref: ("posto" | "nos")[]; alm: number[]; he?: number[] };
+export function limparPartic(x: unknown): Partic | null {
+  if (typeof x === "string") { try { x = JSON.parse(x); } catch { return null; } }
+  if (!x || typeof x !== "object") return null;
+  const o = x as { ref?: unknown; alm?: unknown; he?: unknown };
+  if (!Array.isArray(o.ref) || !Array.isArray(o.alm)) return null;
+  const ref: ("posto" | "nos")[] = [], alm: number[] = [];
+  for (let d = 0; d < 7; d++) {
+    ref.push(o.ref[d] === "nos" ? "nos" : "posto");
+    const m = Number(o.alm[d]);
+    alm.push(m === 30 || m === 60 ? m : 0);
+  }
+  // Hora extra fixa por dia, em minutos (ex.: 12 = 12 min todo dia). Só existe quando marcada.
+  if (Array.isArray(o.he)) {
+    const he: number[] = [];
+    for (let d = 0; d < 7; d++) he.push(Math.min(720, Math.max(0, Math.round(Number(o.he[d]) || 0))));
+    return { ref, alm, he };
+  }
+  return { ref, alm };
 }
 type Posto = Awaited<ReturnType<typeof lerPostos>>[number];
 type Vaga = Posto["vagas"][number];
@@ -953,6 +998,36 @@ export async function atenderPostosServico(request: Request): Promise<Response |
         where id = ${id}`;
       return json({ ok: true, existente, projetoId, nome, empresa: app.name });
     }
+    /* ---- contrato da Omie que paga o posto (só anota no SGO; não mexe na Omie) ---- */
+    if (metodo === "GET" && rota === "/contratos-omie") {
+      const q = String(url.searchParams.get("q") || "").trim();
+      const qd = q.replace(/\D/g, "");
+      const like = "%" + q.replace(/[%_\\]/g, "") + "%";
+      const rows = q.length < 2
+        ? []
+        : await sql`
+          select id, omie_app_name, numero, cliente_nome, cnpj_cpf, situacao, valor_mensal, excluido_em from public.omie_contratos
+          where (cliente_nome ilike ${like} or numero ilike ${like} or (${qd.length >= 3} and regexp_replace(coalesce(cnpj_cpf, ''), '[^0-9]', '', 'g') like ${"%" + qd + "%"}))
+          order by excluido_em is not null, situacao <> '10', cliente_nome, numero limit 30`;
+      return json({ itens: rows.map((c) => contratoJson(Number(c["id"]), c)) });
+    }
+    const mc = /^\/postos\/(\d+)\/contrato$/.exec(rota);
+    if (mc && metodo === "POST") {
+      const bloq = semUso(PERM_POSTOS, "Postos e funções");
+      if (bloq) return bloq;
+      const id = Number(mc[1]);
+      const b = await corpo();
+      const ctr = b["contratoId"] == null || b["contratoId"] === "" ? null : Number(b["contratoId"]);
+      const [p] = await sql`select id from sgo.pst_postos where id = ${id} and excluido_em is null`;
+      if (!p) return json({ erro: "Posto não encontrado." }, 404);
+      if (ctr != null) {
+        if (!Number.isFinite(ctr) || ctr <= 0) return json({ erro: "Contrato inválido." }, 400);
+        const [c] = await sql`select id from public.omie_contratos where id = ${ctr}`;
+        if (!c) return json({ erro: "Contrato não encontrado. Atualize os contratos da Omie." }, 404);
+      }
+      await sql`update sgo.pst_postos set omie_contrato_id = ${ctr}, omie_contrato_em = now(), omie_contrato_por = ${ctr == null ? null : por} where id = ${id}`;
+      return json({ ok: true });
+    }
     if (m && m[1] && metodo === "DELETE") {
       if (!admin) return json({ erro: "Só o administrador pode excluir um posto. Você pode desativá-lo." }, 403);
       const id = Number(m[1]);
@@ -981,8 +1056,18 @@ export async function atenderPostosServico(request: Request): Promise<Response |
         ativo: b["ativo"] === undefined ? true : !!b["ativo"],
       };
       if (m[1]) {
-        await sql`update sgo.pst_postos set ${sql(vals)} where id = ${Number(m[1])} and excluido_em is null`;
-        return json({ ok: true, id: Number(m[1]) });
+        const pid = Number(m[1]);
+        await sql`update sgo.pst_postos set ${sql(vals)} where id = ${pid} and excluido_em is null`;
+        // Particularidades por função (só das vagas deste posto).
+        if (Array.isArray(b["particVagas"])) {
+          for (const it of b["particVagas"] as { id?: unknown; partic?: unknown }[]) {
+            const vid = Number(it && it.id);
+            if (!vid) continue;
+            const pa = limparPartic(it.partic);
+            await sql`update sgo.pst_vagas set partic = ${pa ? sql.json(pa) : null} where id = ${vid} and posto_id = ${pid}`;
+          }
+        }
+        return json({ ok: true, id: pid });
       }
       const [r] = await sql`insert into sgo.pst_postos ${sql({ ...vals, criado_por: por })} returning id, codigo`;
       return json({ ok: true, id: Number(r!["id"]), codigo: String(r!["codigo"] || "") });

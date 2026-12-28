@@ -1558,6 +1558,23 @@ function FacilitiesPage() {
     flash(`Editando lançamento de ${formatDateBr(row.data)} · ${row.postoNome}.`);
   };
 
+  /** Do aviso do fechamento: abre o lançamento e leva a tela até o campo do anexo. */
+  const openAtestadoPendente = (row: (typeof data.substitutions)[number]) => {
+    openEditSubstitution(row);
+    // A troca de aba passa pelo servidor: espera o campo aparecer (até 5 s).
+    let tentativas = 50;
+    const irAoAnexo = () => {
+      const input = atestadoInputRef.current;
+      if (!input) {
+        if (--tentativas > 0) setTimeout(irAoAnexo, 100);
+        return;
+      }
+      input.scrollIntoView({ behavior: "smooth", block: "center" });
+      input.focus({ preventScroll: true });
+    };
+    setTimeout(irAoAnexo, 100);
+  };
+
   const cancelEditSubstitution = () => {
     resetSubFormAfterSave();
     flash("Edição cancelada.");
@@ -4204,8 +4221,30 @@ function FacilitiesPage() {
                 </p>
                 {atestadosPendentes.length > 0 ? (
                   <div className="mt-sm rounded-lg border border-amber-300 bg-amber-50 px-md py-sm text-body-md text-amber-950">
-                    Fechamento bloqueado: {atestadosPendentes.length} atestado(s) sem anexo. Anexe os
-                    arquivos nos lançamentos antes de exportar ou copiar o resumo.
+                    <p>
+                      Fechamento bloqueado: {atestadosPendentes.length} atestado(s) sem anexo. Clique no
+                      nome para abrir o lançamento e anexar o arquivo.
+                    </p>
+                    <ul className="mt-sm flex flex-col gap-xs">
+                      {atestadosPendentes.map((row) => (
+                        <li key={row.id}>
+                          <button
+                            type="button"
+                            onClick={() => openAtestadoPendente(row)}
+                            className="flex w-full flex-wrap items-center gap-x-sm gap-y-2xs rounded-md border border-amber-300 bg-white px-sm py-xs text-left hover:bg-amber-100"
+                          >
+                            <Icon name="attach_file" className="text-[18px]" />
+                            <span className="font-semibold underline">
+                              {row.ausenteNome || "Funcionário não informado"}
+                            </span>
+                            <span className="text-label-md">
+                              {formatDateBr(row.data)} · {row.postoNome} · coberto por{" "}
+                              {row.substitutoNome}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 ) : null}
 

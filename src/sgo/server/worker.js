@@ -3,6 +3,7 @@
 /* eslint-disable */
 // @ts-nocheck
 import { ARQUIVOS } from "./arquivos.js";
+import { AsyncLocalStorage } from "node:async_hooks";
 const SEG = {
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'strict-origin-when-cross-origin',
@@ -96,7 +97,7 @@ async function usuarioDaSessao(request, env) {
   const id = await sha256(token);
   const agora = Date.now();
   const u = await env.DB.prepare(
-    `SELECT u.id, u.login, u.nome, u.email, u.setor_id, u.perfil, u.equipe, u.vendedor, u.comprador, u.autoriza_sc, u.abre_retrab, u.ver_financeiro, u.ver_fin_os, u.bonifica_os, s.nome AS setor_nome, ss.ultimo_uso
+    `SELECT u.id, u.login, u.nome, u.email, u.setor_id, u.perfil, u.equipe, u.vendedor, u.comprador, u.autoriza_sc, u.abre_retrab, u.ver_financeiro, u.ver_fin_os, u.ver_val_ctr, u.bonifica_os, s.nome AS setor_nome, ss.ultimo_uso
        FROM sessoes ss JOIN usuarios u ON u.id = ss.usuario_id LEFT JOIN setores s ON s.id = u.setor_id
       WHERE ss.id = ? AND ss.expira_em > ? AND u.ativo = 1`
   ).bind(id, agora).first();
@@ -109,6 +110,7 @@ async function usuarioDaSessao(request, env) {
   u.autoriza_sc = !!u.autoriza_sc;
   u.ver_financeiro = !!u.ver_financeiro;
   u.ver_fin_os = !!u.ver_fin_os;
+  u.ver_val_ctr = !!u.ver_val_ctr;
   u.abre_retrab = !!u.abre_retrab;
   u.bonifica_os = !!u.bonifica_os;
   if (!MENU_RELFIN_ABAS_OK) { try { await garantirAbasRelFin(env); MENU_RELFIN_ABAS_OK = true; } catch (e) { console.warn("[sgo] abas do relatório financeiro:", e && e.message); } }
@@ -240,13 +242,16 @@ function parseSetoresTicket(raw) {
   }
   return [];
 }
-/** Regra A: setor (papel) + matriz opcional. Estoque também confere (6→7). */
+/** Regra A: setor (papel) + matriz opcional. Estoque também confere (6→7) e devolve a OS de Compras para Separação quando o último item chega (2→1). */
 function podeMoverOsStage(u, de, para, papelAtivo) {
   if (ehAdmin(u)) return true;
   de = Number(de);
   para = Number(para);
   if (!(de >= 0 && de <= 7 && para >= 0 && para <= 7) || de === para) return false;
   const papel = papelAtivo || papeisOsDoUsuario(u)[0] || "Assistência";
+  // A coluna Compras é do setor Compras, mas quem confirma a chegada é o Estoque.
+  // Sem isso o último "Chegou · dar entrada" muda a etapa 2→1 e o salvamento volta 403.
+  if (de === 2 && para === 1 && papel === "Estoque") return true;
   const dono = OS_STAGE_MOVER[de] || "Assistência";
   let setorOk = papel === dono;
   if (de === 6 && para === 7 && (papel === "Estoque" || papel === "Assistência")) setorOk = true;
@@ -340,7 +345,7 @@ function validarSenha(s) {
 var PERFIS = { superadmin: "Super Admin", administrador: "Administrador", usuario: "Usu\xE1rio", tecnico: "T\xE9cnico" };
 async function carregar(env) {
   const [us, setores, itens] = await env.DB.batch([
-    env.DB.prepare(`SELECT id, login, nome, email, setor_id, perfil, equipe, ativo, ultimo_acesso, bloqueado_ate, vendedor, comprador, autoriza_sc, abre_retrab, bonifica_os, ver_financeiro, ver_fin_os
+    env.DB.prepare(`SELECT id, login, nome, email, setor_id, perfil, equipe, ativo, ultimo_acesso, bloqueado_ate, vendedor, comprador, autoriza_sc, abre_retrab, bonifica_os, ver_financeiro, ver_fin_os, ver_val_ctr
                       FROM usuarios ORDER BY perfil = 'superadmin' DESC, nome COLLATE NOCASE`),
     env.DB.prepare("SELECT id, nome FROM setores WHERE ativo = 1 ORDER BY nome"),
     env.DB.prepare("SELECT id, grupo, titulo, ordem, pai, destino FROM menu_itens WHERE ativo = 1 ORDER BY ordem")
@@ -416,6 +421,7 @@ async function carregar(env) {
         autoriza_sc: !!u.autoriza_sc,
         ver_financeiro: !!u.ver_financeiro,
         ver_fin_os: !!u.ver_fin_os,
+        ver_val_ctr: !!u.ver_val_ctr,
         abre_retrab: !!u.abre_retrab,
         bonifica_os: !!u.bonifica_os,
         veiculos_ids: porUser.get(u.id) || [],
@@ -500,6 +506,7 @@ function limpar(d) {
     autoriza_sc: d.autoriza_sc ? 1 : 0,
     ver_financeiro: d.ver_financeiro ? 1 : 0,
     ver_fin_os: d.ver_fin_os ? 1 : 0,
+    ver_val_ctr: d.ver_val_ctr ? 1 : 0,
     abre_retrab: d.abre_retrab ? 1 : 0,
     bonifica_os: d.bonifica_os ? 1 : 0,
     veiculos_ids,
@@ -646,8 +653,8 @@ async function rotaUsuarios(request, env, url, eu) {
     const salt = aleatorio(16);
     enriquecerPermissoesFlags(v);
     const r = await env.DB.prepare(
-      "INSERT INTO usuarios (login, nome, email, setor_id, perfil, equipe, ativo, vendedor, comprador, autoriza_sc, abre_retrab, ver_financeiro, ver_fin_os, bonifica_os, senha_hash, senha_salt, senha_iter) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,100000)"
-    ).bind(v.login, v.nome, v.email, v.setor_id, v.perfil, v.equipe, v.ativo, v.vendedor, v.comprador, v.autoriza_sc, v.abre_retrab, v.ver_financeiro, v.ver_fin_os, v.bonifica_os, await hashSenha(v.senha, salt), salt).run();
+      "INSERT INTO usuarios (login, nome, email, setor_id, perfil, equipe, ativo, vendedor, comprador, autoriza_sc, abre_retrab, ver_financeiro, ver_fin_os, ver_val_ctr, bonifica_os, senha_hash, senha_salt, senha_iter) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,100000)"
+    ).bind(v.login, v.nome, v.email, v.setor_id, v.perfil, v.equipe, v.ativo, v.vendedor, v.comprador, v.autoriza_sc, v.abre_retrab, v.ver_financeiro, v.ver_fin_os, v.ver_val_ctr, v.bonifica_os, await hashSenha(v.senha, salt), salt).run();
     const novo = r.meta.last_row_id;
     await gravarPermissoes(env, novo, v.perfil === "tecnico" ? [] : v.permissoes_detalhe);
     await gravarSetoresUsuario(env, novo, v.setores_ids, v.setor_id);
@@ -666,8 +673,8 @@ async function rotaUsuarios(request, env, url, eu) {
     if (erro) return json({ erro }, 400);
     enriquecerPermissoesFlags(v);
     const ops = [env.DB.prepare(
-      "UPDATE usuarios SET login = ?, nome = ?, email = ?, setor_id = ?, perfil = ?, equipe = ?, ativo = ?, vendedor = ?, comprador = ?, autoriza_sc = ?, abre_retrab = ?, ver_financeiro = ?, ver_fin_os = ?, bonifica_os = ?, atualizado_em = datetime('now') WHERE id = ?"
-    ).bind(v.login, v.nome, v.email, v.setor_id, v.perfil, v.equipe, v.ativo, v.vendedor, v.comprador, v.autoriza_sc, v.abre_retrab, v.ver_financeiro, v.ver_fin_os, v.bonifica_os, id)];
+      "UPDATE usuarios SET login = ?, nome = ?, email = ?, setor_id = ?, perfil = ?, equipe = ?, ativo = ?, vendedor = ?, comprador = ?, autoriza_sc = ?, abre_retrab = ?, ver_financeiro = ?, ver_fin_os = ?, ver_val_ctr = ?, bonifica_os = ?, atualizado_em = datetime('now') WHERE id = ?"
+    ).bind(v.login, v.nome, v.email, v.setor_id, v.perfil, v.equipe, v.ativo, v.vendedor, v.comprador, v.autoriza_sc, v.abre_retrab, v.ver_financeiro, v.ver_fin_os, v.ver_val_ctr, v.bonifica_os, id)];
     if (v.senha) {
       const salt = aleatorio(16);
       ops.push(env.DB.prepare("UPDATE usuarios SET senha_hash = ?, senha_salt = ?, senha_iter = 100000, tentativas = 0, bloqueado_ate = 0 WHERE id = ?").bind(await hashSenha(v.senha, salt), salt, id));
@@ -778,6 +785,10 @@ async function salvarDoc(env, request, col, id, email, usuario) {
     const papelAtivo = papeis.includes(papel) ? papel : papeis[0];
     if (!podeMoverOsStage(usuario, atual.stage, dados.stage, papelAtivo)) {
       return json({ erro: "Voc\xEA n\xE3o pode mover esta OS de " + (Number(atual.stage) + 1) + " para " + (Number(dados.stage) + 1) + " com o seu setor/libera\xE7\xE3o." }, 403);
+    }
+    if (!ehAdmin(usuario) && Number(atual.stage) === 2 && Number(dados.stage) === 1) {
+      const falta = (Array.isArray(dados.itens) ? dados.itens : []).some((it) => it && (it.st === "comprar" || it.st === "comprado"));
+      if (falta) return json({ erro: "Ainda h\xE1 material aguardando compra ou chegada. A OS s\xF3 volta para Separa\xE7\xE3o depois que o Estoque der entrada no \xFAltimo item." }, 409);
     }
   }
   if (col === "tickets" && usuario && atual && !ehAdmin(usuario)) {
@@ -901,7 +912,13 @@ function detalheHistorico(d, row) {
     obs: txt(d.obs, 2000),
     subproblema: d.subproblema && d.subproblema.nome ? { nome: txt(d.subproblema.nome, 120), problema: txt(d.subproblema.problema, 120) } : null,
     rel: { texto: txt(rel.texto, 4000), fotos, assinatura, assinNome: txt(rel.assinNome, 120), por: txt(rel.por, 120), quando: txt(rel.quando, 40) },
-    itens: (Array.isArray(d.itens) ? d.itens : []).slice(0, 80).map((i) => ({ qtd: txt(i.qtd, 20), nome: txt(i.nome, 160), st: txt(i.st, 20) })),
+    itens: (Array.isArray(d.itens) ? d.itens : []).slice(0, 80).map((i) => ({
+      qtd: txt(i.qtd, 20),
+      nome: txt(i.nome, 160),
+      st: txt(i.st, 20),
+      usado: i.usado == null || i.usado === "" ? null : osQtdNum(i.usado),
+      dev: i.dev == null || i.dev === "" ? null : osQtdNum(i.dev)
+    })),
     checks: (Array.isArray(d.checks) ? d.checks : []).slice(0, 20).map((ch) => ({
       id: String(ch.id || ""),
       nome: txt(ch.nome, 120),
@@ -1002,16 +1019,39 @@ async function garantirMenuFinalizadas(env) {
   await env.DB.prepare("INSERT INTO menu_itens (id, grupo, titulo, ordem, pai, destino, url, ativo) VALUES (?,?,?,?,?,?,?,1)").bind("at-fin", base.grupo, "OS finalizadas", Number(base.ordem || 0) + 1, base.pai || null, "novo", "/assistencia/finalizadas").run();
   await env.DB.prepare("INSERT INTO usuario_permissoes (usuario_id, item_id) SELECT usuario_id, 'at-fin' FROM usuario_permissoes p WHERE p.item_id = 'at-os' AND NOT EXISTS (SELECT 1 FROM usuario_permissoes x WHERE x.usuario_id = p.usuario_id AND x.item_id = 'at-fin')").run();
 }
+/* Qtd numérica de item da OS ("100x", 90, "90,5"). */
+function osQtdNum(q) {
+  const n = parseFloat(String(q == null ? "" : q).replace(",", ".").replace(/x$/i, ""));
+  return isFinite(n) ? n : 0;
+}
+function osNomeNorm(s) {
+  return String(s == null ? "" : s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+/* Mapa nome → quantidade realmente aplicada (conferência técnico/estoque). */
+function osUsadoPorNome(d) {
+  const out = {};
+  for (const t of Array.isArray(d && d.itens) ? d.itens : []) {
+    if (!t || !t.nome || t.st !== "aplicado") continue;
+    if (t.usado == null || t.usado === "") continue;
+    out[osNomeNorm(t.nome)] = Math.max(0, osQtdNum(t.usado));
+  }
+  return out;
+}
 /* Prévia do que vai para a Omie (mesma regra do envio: produtos da OS/orçamento + material adicional não coberto;
- * mão de obra do fechamento ou, sem fechamento, a prevista no orçamento). O valor final é conferido no envio. */
+ * mão de obra do fechamento ou, sem fechamento, a prevista no orçamento). O valor final é conferido no envio.
+ * Qtd cobrada: se o item foi conferido como aplicado, usa `usado` (o que realmente ficou no cliente), não a qtd do orçamento/saída. */
 function faturamentoPrevio(d) {
   const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
   const f = d.fech && typeof d.fech === "object" ? d.fech : {};
+  const usadoPorNome = osUsadoPorNome(d);
   const produtos = (Array.isArray(d.produtosOrc) ? d.produtosOrc : []).filter((p) => p && (Number(p.qtd) > 0 || p.nome || p.descricao)).map((p) => {
-    const q = Math.max(1, Math.round(Number(p.qtd) || 1));
-    const u = Number(p.preco) || (Number(p.total) || 0) / q;
-    return { descricao: txt(p.descricao || p.nome, 160), codigo: txt(p.codigo, 40), qtd: q, unit: r2(u), total: r2(u * q), origem: d.orcamento && d.orcamento.num ? "Orçamento " + txt(d.orcamento.num, 30) : "Produtos da OS" };
-  });
+    const nome = p.descricao || p.nome;
+    const qOrc = osQtdNum(p.qtd);
+    const k = osNomeNorm(nome);
+    const q = Object.prototype.hasOwnProperty.call(usadoPorNome, k) ? usadoPorNome[k] : Math.max(1, Math.round(qOrc || 1));
+    const u = Number(p.preco) || (qOrc > 0 ? (Number(p.total) || 0) / qOrc : 0);
+    return { descricao: txt(nome, 160), codigo: txt(p.codigo, 40), qtd: q, unit: r2(u), total: r2(u * q), origem: d.orcamento && d.orcamento.num ? "Orçamento " + txt(d.orcamento.num, 30) : "Produtos da OS" };
+  }).filter((p) => p.qtd > 0);
   for (const m of Array.isArray(f.mat) ? f.mat : []) {
     if (!m || !(Number(m.qtd) > 0)) continue;
     const u = m.coberto ? 0 : Number(m.preco) || 0;
@@ -1155,6 +1195,11 @@ async function osIncluirFotos(request, env, u) {
   }
   return json({ erro: "A OS mudou agora há pouco. Tente de novo." }, 409);
 }
+/* OS finalizadas antes de existir o procedimento de envio à Omie: saem da fila "A enviar" sem apagar nada (d.omieDesc). */
+function osOmieDesc(d) {
+  const x = d && d.omieDesc;
+  return x && typeof x === "object" ? { status: "desconsiderada", quando: txt(x.quandoTxt, 40), por: txt(x.por, 80), motivo: txt(x.motivo, 300) } : null;
+}
 async function osFinalizadasRota(request, env, url, usuario) {
   const u = usuario && typeof usuario === "object" ? usuario : null;
   const pode = !u || ehAdmin(u) || podeVer(u, "at-os") || podeVer(u, "at-fin");
@@ -1218,7 +1263,7 @@ async function osFinalizadasRota(request, env, url, usuario) {
         resumoFech: txt(f.resumo, 600), fechEm: d.fechCli && d.fechCli.quando ? Number(d.fechCli.quando) : null, fechPor: d.fechCli && d.fechCli.por ? txt(d.fechCli.por, 80) : "",
         fechMeio: d.fechCli && d.fechCli.meio ? txt(d.fechCli.meio, 60) : "", fechContato: d.fechCli && d.fechCli.contato ? txt(d.fechCli.contato, 80) : "",
         empresa: (d.comodato && d.comodato.ativo) || String(d.omieEmpresa || "").toLowerCase() === "angela" ? "Angela" : "Belfer",
-        omie: fat && fat.status === "enviado" ? { status: "enviado", quando: fat.quandoTxt || "", por: fat.por || "", pedido: txt(om.pedidoNumero, 20), os: txt(om.osNumero, 20) } : { status: fat ? "plano" : "pendente" }
+        omie: fat && fat.status === "enviado" ? { status: "enviado", quando: fat.quandoTxt || "", por: fat.por || "", pedido: txt(om.pedidoNumero, 20), os: txt(om.osNumero, 20) } : osOmieDesc(d) || { status: fat ? "plano" : "pendente" }
       }
     });
   }
@@ -1242,7 +1287,7 @@ async function osFinalizadasRota(request, env, url, usuario) {
       empresa: (d.comodato && d.comodato.ativo) || String(d.omieEmpresa || "").toLowerCase() === "angela" ? "Angela" : "Belfer",
       omie: fat && fat.status === "enviado"
         ? { status: "enviado", quando: fat.quandoTxt || "", por: fat.por || "", modo: fat.modo || "", pedido: txt(om.pedidoNumero, 20), os: txt(om.osNumero, 20) }
-        : { status: fat ? "plano" : "pendente" }
+        : osOmieDesc(d) || { status: fat ? "plano" : "pendente" }
     });
   }
   itens.sort((a, b) => ((b.fechEm || 0) - (a.fechEm || 0)) || String(b.finDate).localeCompare(String(a.finDate)) || String(b.num).localeCompare(String(a.num)));
@@ -1264,7 +1309,11 @@ async function historicoOs(env, url) {
     if (!row || Number(row.stage) < 7) return json({ erro: "OS finalizada não encontrada." }, 404);
     let d = {};
     try { d = JSON.parse(row.dados || "{}"); } catch { d = {}; }
-    return json({ os: detalheHistorico(d, row) });
+    return json({
+      os: detalheHistorico(d, row),
+      // Card completo para PDF (via do cliente + nossa via) no Histórico / Finalizadas
+      card: Object.assign({}, d, { id: row.id, num: row.num, stage: Number(row.stage) || 7 }),
+    });
   }
   const todos = [];
   // OS excluídas: a OS some do banco, mas a auditoria guarda o número, quem excluiu e quando
@@ -1822,8 +1871,8 @@ function dmIso(iso) {
 }
 var it = (qtd, nome, st, prev) => ({ qtd, nome, st, prev: prev || "" });
 var h = (quando, quem, acao) => ({ quando, quem, acao });
-function dur(a, b) {
-  const m = Math.max(0, Math.round((b - a) / 6e4));
+function dur(a, b, pausaMs) {
+  const m = Math.max(0, Math.round((b - a - (Number(pausaMs) || 0)) / 6e4));
   return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + pad(m % 60) + " min";
 }
 function limpaGps(g) {
@@ -1878,9 +1927,10 @@ function mover(card, to, quando, quem, acao, extra, opts) {
     };
   }
   if (to < 5) {
-    if (card.ci) upd.visitas = (card.visitas || []).concat([{ ci: card.ci, co: card.co || null, fim: Date.now() }]);
+    if (card.ci) upd.visitas = (card.visitas || []).concat([{ ci: card.ci, co: card.co || null, fim: Date.now(), pausaMs: pausaTotalMs(card, Date.now()) }]);
     upd.ci = null;
     upd.co = null;
+    upd.pausaMs = 0;
   }
   if (to === LAST) upd.finDate = isoDia(Date.now());
   upd.hist = hist.concat([h(quando, quem, acao)]);
@@ -1921,6 +1971,28 @@ function checksAbertos(c) {
   }
   return nomes;
 }
+/* Pausa da OS: o tempo parado depois do check-in não conta como tempo no cliente.
+   card.pausaMs = soma das pausas já encerradas na ida atual; card.pausa.em = início da pausa em aberto.
+   Cada ida arquivada em card.visitas guarda o próprio pausaMs. Igual em src/sgo/telas/os/logica.js. */
+function pausaTrechoMs(c, agora) {
+  if (!c || !c.pausa || !c.ci) return 0;
+  const ini = Math.max(Number(c.pausa.em) || 0, Number(c.ci) || 0);
+  const fim = Math.min(agora, Number(c.co) || agora);
+  return ini > 0 && fim > ini ? fim - ini : 0;
+}
+function pausaTotalMs(c, agora) {
+  return Math.max(0, Number(c && c.pausaMs) || 0) + pausaTrechoMs(c, agora);
+}
+function pausaDurTxt(ms) {
+  const min = Math.round(ms / 6e4);
+  return min < 60 ? min + " min" : Math.floor(min / 60) + " h" + (min % 60 ? " " + String(min % 60).padStart(2, "0") + " min" : "");
+}
+/* minutos de uma ida (ci → co/fim) sem o tempo pausado */
+function idaMin(v) {
+  const f = v && (v.co || v.fim);
+  if (!f || !(f > v.ci)) return 0;
+  return Math.max(0, f - v.ci - (Number(v.pausaMs) || 0)) / 6e4;
+}
 var ACOES = {
   pausar(c, a, u, q) {
     if (c.stage !== 5 || !idTecIgual(c.tecnicoId, u.id)) return { erro: "A OS não está em execução com você." };
@@ -1936,7 +2008,8 @@ var ACOES = {
     if (!c.pausa) return { erro: "Esta OS não está pausada." };
     const quem = c.tecnico || u.nome || "Técnico";
     const motivo = c.pausa.motivo ? " · " + c.pausa.motivo : "";
-    return { card: Object.assign({}, c, { pausa: null, hist: (c.hist || []).concat([h(q, quem, "OS retomada" + motivo)]) }) };
+    const agora = Date.now();
+    return { card: Object.assign({}, c, { pausa: null, pausaMs: pausaTotalMs(c, agora), hist: (c.hist || []).concat([h(q, quem, "OS retomada" + motivo + " (parada " + pausaDurTxt(pausaTrechoMs(c, agora)) + ")")]) }) };
   },
   excluir() {
     return { erro: "Só a Assistência técnica pode excluir uma OS." };
@@ -2005,7 +2078,9 @@ var ACOES = {
   ok(c, a, u, q) {
     if (c.stage !== 4 || !c.envio || !idTecIgual(c.envio.tecnicoId, u.id)) return { erro: "A OS n\xE3o est\xE1 mais aguardando o seu OK." };
     if (c.envio.div) return { erro: "Voc\xEA reportou diverg\xEAncia nesta OS; aguarde a Assist\xEAncia tratar." };
-    const e = c.envio, n = (c.itens || []).length;
+    // item "extra" já saiu do estoque do próprio técnico (bolsa/equipe): não é material da empresa indo para a equipe.
+    // Antes ele virava "campo" e perdia a origem: a bolsa era estornada e a empresa baixava de novo (item em dobro).
+    const e = c.envio, n = (c.itens || []).filter((i) => !(i && i.st === "extra")).length;
     const hs = [h(q, e.equipe, "T\xE9cnico conferiu " + (n ? n + (n === 1 ? " item" : " itens") : "a OS") + " e deu OK no app")];
     if (n) hs.push(h(q, e.equipe, "Sa\xEDda de material: " + n + (n === 1 ? " item" : " itens") + " do estoque \u2192 estoque da " + e.equipe));
     const base = Object.assign({}, c, { hist: (c.hist || []).concat(hs) });
@@ -2015,7 +2090,7 @@ var ACOES = {
       envio: null,
       ci: null,
       co: null,
-      itens: (c.itens || []).map((i) => it(i.qtd, i.nome, "campo"))
+      itens: (c.itens || []).map((i) => i && i.st === "extra" ? i : it(i.qtd, i.nome, "campo"))
     }) };
   },
   div(c, a, u, q) {
@@ -2029,7 +2104,7 @@ var ACOES = {
     if (c.ci) return { erro: "O check-in desta OS j\xE1 foi feito." };
     if (c.pausa) return { erro: "A OS está pausada. Retome antes do check-in." };
     const gps = limpaGps(a.dados && a.dados.gps);
-    return { card: Object.assign({}, c, { ci: t, ciGps: gps || null, hist: (c.hist || []).concat([h(q, c.tecnico || "T\xE9cnico", "Check-in no local da OS" + (gps ? " (com localiza\xE7\xE3o)" : ""))]) }) };
+    return { card: Object.assign({}, c, { ci: t, ciGps: gps || null, pausaMs: 0, hist: (c.hist || []).concat([h(q, c.tecnico || "T\xE9cnico", "Check-in no local da OS" + (gps ? " (com localiza\xE7\xE3o)" : ""))]) }) };
   },
   checkout(c, a, u, q, t) {
     if (c.stage !== 5 || !idTecIgual(c.tecnicoId, u.id)) return { erro: "A OS n\xE3o est\xE1 em execu\xE7\xE3o com voc\xEA." };
@@ -2048,7 +2123,7 @@ var ACOES = {
     const assId = String(a.dados.assinatura || ""), assinatura = /^[a-z0-9-]{8,40}$/i.test(assId) ? "/api/fotos/" + c.id + "/" + assId + ".jpg" : null, assinNome = String(a.dados.assinNome || "").replace(/\s+/g, " ").trim().slice(0, 80) || null;
     const base = Object.assign({}, c, { co: t, coGps: gps, rel: { texto, fotos, por: quem, quando: q, assinatura, assinNome }, hist: (c.hist || []).concat(assinatura ? [h(q, quem, "Assinatura do cliente coletada no app" + (assinNome ? " \xB7 " + assinNome : ""))] : [], [
       h(q, quem, "Resolu\xE7\xE3o enviada pelo app" + (fotos.length ? " \xB7 " + fotos.length + (fotos.length === 1 ? " foto" : " fotos") : "")),
-      h(q, quem, "Check-out da OS \xB7 " + dur(c.ci, t) + " no local")
+      h(q, quem, "Check-out da OS \xB7 " + dur(c.ci, t, pausaTotalMs(c, t)) + " no local")
     ]) });
     if (!querTeste) return { card: base };
     const desde = isoDia(Date.now());
@@ -2168,23 +2243,64 @@ function idTecIgual(a, b) {
   const x = Number(a), y = Number(b);
   return Number.isFinite(x) && Number.isFinite(y) && x > 0 && x === y;
 }
-/** Só OS do técnico logado (agendada/enviada/em execução com ele) — não da equipe toda. */
+/** OS do técnico logado: em aberto e também as que ele já resolveu (o app separa as duas listas). */
 function minha(c, u) {
   const uid = u && u.id;
   if (c.stage === 4 && c.envio && idTecIgual(c.envio.tecnicoId, uid)) return true;
-  if (idTecIgual(c.tecnicoId, uid) && (c.stage === 5 || (c.stage === 6 && c.confPend))) return true;
-  if (idTecIgual(c.tecnicoId, uid) && c.stage === 4) return true;
+  if (idTecIgual(c.tecnicoId, uid) && c.stage >= 4 && c.stage <= 7) return true;
   return false;
 }
 
 // src/tecnico.js
 const localClienteCache = new Map();
+function contatoUtil(s) {
+  const t = String(s || "").replace(/\s+/g, " ").trim();
+  if (!t || t === "—" || t === "-" || t === "–") return "";
+  return t;
+}
+/** Telefone escrito no contato do ticket, ex.: "Breno TI (16) 99645-8004". */
+function telNoTexto(s) {
+  const m = String(s || "").match(/(?:\(?\d{2}\)?[\s.-]*)?\d{4,5}[\s.-]?\d{4}/);
+  if (!m) return "";
+  let dig = m[0].replace(/\D+/g, "");
+  if (dig.length > 11 && dig.startsWith("55")) dig = dig.slice(2);
+  if (dig.length > 11) dig = dig.slice(-11);
+  return dig.length >= 10 ? dig : "";
+}
+async function dadosTicketOs(env, c) {
+  const num = String(c && c.ticket || "").trim();
+  if (!num) return null;
+  try {
+    const row = await env.DB.prepare("SELECT dados FROM tickets WHERE num = ?").bind(num).first();
+    if (!row || !row.dados) return null;
+    return typeof row.dados === "string" ? JSON.parse(row.dados) : row.dados;
+  } catch { return null; }
+}
+/** Quem abriu o ticket e o contato informado nele entram na OS, mesmo quando o cadastro do cliente tem outro telefone. */
+async function comContatoDoTicket(env, c, local) {
+  const tk = await dadosTicketOs(env, c);
+  const contato = contatoUtil(c && c.contato) || contatoUtil(tk && tk.contato) || contatoUtil(local && local.contato);
+  const ticketPor = contatoUtil(c && c.ticketPor) || contatoUtil(tk && tk.por);
+  const telTk = telNoTexto(contato);
+  const telefones = Array.isArray(local && local.telefones) ? local.telefones.slice() : [];
+  if (telTk && !telefones.some((x) => mesmoTel(x.numero, telTk))) {
+    telefones.unshift({ numero: telTk, rotulo: "Contato do ticket", texto: contato });
+  }
+  return Object.assign({}, local, {
+    contato,
+    ticketPor: ticketPor || (local && local.ticketPor) || "",
+    telefones,
+    telefone: (telefones[0] && (telefones[0].texto || telefones[0].numero)) || (local && local.telefone) || ""
+  });
+}
 /** Endereço digitado no ticket/OS (ou da conta do Moni) vale mais que o do cadastro. */
 async function localDoCliente(env, c) {
   const v = await localDoCadastro(env, c);
   const endOs = String(c.endereco || "").replace(/\s+/g, " ").trim();
-  if (!endOs || cadNorm(endOs) === cadNorm(v.endereco || "")) return v;
-  return Object.assign({}, v, { endereco: endOs, enderecoMapa: endOs.replace(/\s*·\s*/g, ", "), lat: null, lng: null });
+  const base = !endOs || cadNorm(endOs) === cadNorm(v.endereco || "")
+    ? v
+    : Object.assign({}, v, { endereco: endOs, enderecoMapa: endOs.replace(/\s*·\s*/g, ", "), lat: null, lng: null });
+  return comContatoDoTicket(env, c, base);
 }
 async function localDoCadastro(env, c) {
   const cidade = c.cidade && c.cidade !== "—" ? String(c.cidade) : "";
@@ -2280,6 +2396,41 @@ function anexosImagemDeDados(dados) {
   }
   return out;
 }
+function urlLeve(v) {
+  const s = typeof v === "string" ? v : "";
+  if (!s || s.indexOf("data:") === 0 || s.length > 300) return "";
+  return s;
+}
+/** O app grava a lista inteira no celular. Foto e anexo em base64 estouram o limite do Android. */
+function enxugarOsTecnico(c) {
+  const out = Object.assign({}, c);
+  delete out.tl;
+  if (Array.isArray(out.anexos)) {
+    out.anexos = out.anexos.map((a) => ({
+      name: a && a.name,
+      mime: a && a.mime,
+      url: urlLeve(a && a.url)
+    })).filter((a) => a.url);
+    if (!out.anexos.length) delete out.anexos;
+  }
+  if (out.rel && typeof out.rel === "object") {
+    const fotos = (Array.isArray(out.rel.fotos) ? out.rel.fotos : []).map(urlLeve).filter(Boolean);
+    const assinatura = urlLeve(out.rel.assinatura);
+    out.rel = Object.assign({}, out.rel, { fotos, assinatura });
+  }
+  if (Array.isArray(out.checks)) {
+    out.checks = out.checks.map((ch) => Object.assign({}, ch, {
+      itens: (Array.isArray(ch && ch.itens) ? ch.itens : []).map((it) => Object.assign({}, it, {
+        fotos: (Array.isArray(it && it.fotos) ? it.fotos : []).map((f) => {
+          const s = String(f || "");
+          return s.indexOf("data:") === 0 || s.length > 300 ? "" : s;
+        }).filter(Boolean)
+      }))
+    }));
+  }
+  if (Array.isArray(out.hist) && out.hist.length > 40) out.hist = out.hist.slice(-40);
+  return out;
+}
 async function anexosDoTicketNum(env, ticketNum) {
   const num = String(ticketNum || "").trim();
   if (!num) return [];
@@ -2292,23 +2443,40 @@ async function anexosDoTicketNum(env, ticketNum) {
     return [];
   }
 }
+function osResolvidaTecnico(c) {
+  const stage = Number(c && c.stage);
+  if (stage >= 6) return true;
+  return stage === 5 && !!c.co && !c.confPend;
+}
+function osResolvidaDoDia(c, hoje) {
+  if (!osResolvidaTecnico(c)) return false;
+  const co = Number(c && c.co);
+  if (co && isoDia(co) === hoje) return true;
+  if (String((c && c.finDate) || "") === hoje) return true;
+  if (String((c && c.agDate) || "") === hoje) return true;
+  return false;
+}
 async function listar(env, u) {
   const uid = Number(u.id);
   // Evita falso positivo do LIKE ("tecnicoId":5 bater em 50/51): filtra no JSON e confirma em minha().
+  const desdeFin = Date.now() - 45 * 864e5;
   const { results } = await env.DB.prepare(
     `SELECT id, versao, dados FROM ordens_servico
-      WHERE stage BETWEEN 4 AND 6
+      WHERE (stage BETWEEN 4 AND 6 OR (stage = 7 AND atualizado_em > ?))
         AND (
           dados LIKE ? OR dados LIKE ? OR dados LIKE ? OR dados LIKE ?
         )`
   ).bind(
+    desdeFin,
     `%"tecnicoId":${uid}%`,
     `%"tecnicoId": "${uid}"%`,
     `%"tecnicoId":"${uid}"%`,
     `%"tecnicoId": ${uid}%`
   ).all();
   const docs = [];
+  const resolvidas = [];
   const cacheTk = new Map();
+  const hoje = isoDia(Date.now());
   for (const r of results) {
     let c;
     try { c = JSON.parse(r.dados); } catch { continue; }
@@ -2316,6 +2484,11 @@ async function listar(env, u) {
     // reforço: nunca devolver OS de outro técnico por coincidência no JSON
     const dono = idTecIgual(c.tecnicoId, uid) || (c.envio && idTecIgual(c.envio.tecnicoId, uid));
     if (!dono) continue;
+    // OS já encerrada não pode atrasar a lista do dia: o técnico com muitas finalizadas estourava o tempo do app.
+    if (osResolvidaTecnico(c)) {
+      if (osResolvidaDoDia(c, hoje)) resolvidas.push({ versao: r.versao, dados: enxugarOsTecnico(c) });
+      continue;
+    }
     const local = await localDoCliente(env, c);
     let anexos = anexosImagemDeDados(c);
     if (!anexos.length && c.ticket) {
@@ -2323,9 +2496,9 @@ async function listar(env, u) {
       if (!cacheTk.has(tk)) cacheTk.set(tk, await anexosDoTicketNum(env, tk));
       anexos = cacheTk.get(tk) || [];
     }
-    docs.push({ versao: r.versao, dados: Object.assign({}, c, local, anexos.length ? { anexos } : {}) });
+    docs.push({ versao: r.versao, dados: enxugarOsTecnico(Object.assign({}, c, local, anexos.length ? { anexos } : {})) });
   }
-  return docs;
+  return { docs, resolvidas };
 }
 function diasEntreIso(de, ate) {
   const a = String(de || "").split("-").map(Number);
@@ -2416,7 +2589,28 @@ async function listarTestes(env, u) {
   });
   return { itens, equipe: nomeEq, hoje };
 }
-async function aplicar(env, u, a) {
+// Trava: o técnico não faz check-in numa OS enquanto outra dele está com check-in e sem check-out (pausada não trava).
+// Retomar só trava se a OS retomada já tem check-in (volta a contar tempo no local).
+async function osAbertaDoTecnico(env, u, alvo, tipo) {
+  if (tipo === "retomar") {
+    const d = await env.DB.prepare("SELECT dados FROM ordens_servico WHERE id = ?").bind(alvo).first();
+    let c0 = null;
+    try { c0 = d && JSON.parse(d.dados); } catch { c0 = null; }
+    if (!c0 || !c0.ci || c0.co) return null;
+  }
+  const { results } = await env.DB.prepare("SELECT id, num, dados FROM ordens_servico WHERE stage = 5 AND id <> ?").bind(alvo).all();
+  for (const r of results || []) {
+    let c;
+    try { c = JSON.parse(r.dados); } catch { continue; }
+    if (c && c.ci && !c.co && !c.pausa && idTecIgual(c.tecnicoId, u.id)) return (c.num || r.num || r.id) + (c.cliente ? " (" + c.cliente + ")" : "");
+  }
+  return null;
+}
+// "Usar" item do estoque: conferência de saldo e gravação na OS na mesma vez da fila (dois toques não passam do saldo)
+function aplicar(env, u, a) {
+  return a && a.tipo === "extra" ? estFila(() => aplicarAgora(env, u, a)) : aplicarAgora(env, u, a);
+}
+async function aplicarAgora(env, u, a) {
   if (!a || typeof a !== "object" || !/^[A-Za-z0-9_-]{8,64}$/.test(String(a.id || ""))) return { id: a && a.id, status: "erro", motivo: "A\xE7\xE3o inv\xE1lida." };
   const ja = await env.DB.prepare("SELECT status, motivo FROM tecnico_acoes WHERE id = ?").bind(a.id).first();
   if (ja) return { id: a.id, status: ja.status, motivo: ja.motivo, repetida: true };
@@ -2432,6 +2626,10 @@ async function aplicar(env, u, a) {
   if (fn && a.tipo === "checklist" && a.dados && (a.dados.anexar || a.dados.subproblemaId)) {
     const erroCat = await catalogoNoAcao(env, a);
     if (erroCat) { status = "recusada"; motivo = erroCat; pular = true; }
+  }
+  if (fn && (a.tipo === "checkin" || a.tipo === "retomar")) {
+    const aberta = await osAbertaDoTecnico(env, u, String(a.os || ""), a.tipo);
+    if (aberta) { status = "recusada"; motivo = "Você ainda está no local da OS " + aberta + ". Faça o check-out dela (ou pause) antes de iniciar outra."; pular = true; }
   }
   if (fn && a.tipo === "extra" && !(a.dados && a.dados.origem === "empresa")) {
     const erroEst = await conferirUsoEstoque(env, u, a);
@@ -2640,8 +2838,8 @@ function viaDados(c, base, precos) {
     num: c.num, cliente: c.cliente || "", cidade: c.cidade || "", documento: c.documento || "", tipo: c.tipo || "", sub: c.sub || "", servico: c.servico || "",
     orc: c.orc || "", orcamento: c.orcamento && c.orcamento.num ? { num: c.orcamento.num } : null,
     descontoProd: precos ? +precos.desconto || 0 : +c.descontoProd || 0,
-    tecnico: c.tecnico || "", auxiliar: c.auxiliar || "", finDate: c.finDate || "", ci: num(c.ci), co: num(c.co),
-    visitas: (Array.isArray(c.visitas) ? c.visitas : []).map((v) => ({ ci: num(v && v.ci), co: num(v && v.co) })),
+    tecnico: c.tecnico || "", auxiliar: c.auxiliar || "", finDate: c.finDate || "", ci: num(c.ci), co: num(c.co), pausaMs: num(c.pausaMs),
+    visitas: (Array.isArray(c.visitas) ? c.visitas : []).map((v) => ({ ci: num(v && v.ci), co: num(v && v.co), pausaMs: num(v && v.pausaMs) })),
     itens: (Array.isArray(c.itens) ? c.itens : []).map((t) => {
       const qRaw = t.st === "aplicado" && t.usado != null && t.usado !== "" ? t.usado : t.qtd;
       const qn = parseFloat(String(qRaw == null ? "" : qRaw).replace(",", ".").replace(/x$/i, "")) || 0;
@@ -2720,9 +2918,29 @@ async function estSaldoPonto(env, produtoId, local) {
   ).bind(local, produtoId).first();
   return estQ(row && row.s);
 }
-// material de OS em execução, escolhido do estoque do técnico (eq), que ainda não saiu (sai quando a OS é executada)
+// ---------- estoque do técnico: regra única de quando o item "extra" sai do estoque ----------
+// Sai no check-out do app (OS em execução já com check-out) ou quando a OS vai para Executado/Finalizado.
+// Antes disso fica só reservado. Mesma regra para o estoque da equipe (eq) e para a bolsa (team_stock).
+function estExtraSaiu(card) {
+  const s = Number(card && card.stage);
+  return s >= 6 || (s === 5 && !!(card && card.co));
+}
+// Fila única para tudo que mexe no saldo do técnico (uso em OS, baixa, transferência, devolução).
+// Evita baixa em dobro / saldo negativo quando duas gravações chegam ao mesmo tempo (app + painel,
+// reenvio da fila offline, dois toques em "Usar"). Reentrante: quem já está na fila não espera de novo.
+const estFilaCtx = new AsyncLocalStorage();
+let estFilaCauda = Promise.resolve();
+function estFila(fn) {
+  if (estFilaCtx.getStore()) return fn();
+  const vez = estFilaCauda.then(() => estFilaCtx.run(true, fn));
+  estFilaCauda = vez.catch(() => {});
+  return vez;
+}
+// material da OS que já está no estoque do técnico e ainda não pode ser usado de novo:
+// o separado (campo) entra no estoque quando o técnico dá OK e só sai na conferência;
+// o extra escolhido no app fica reservado até o check-out.
 async function estReservado(env, eqId) {
-  const { results } = await env.DB.prepare("SELECT dados FROM ordens_servico WHERE stage = 5").all();
+  const { results } = await env.DB.prepare("SELECT dados FROM ordens_servico WHERE stage = 5 OR stage = 6").all();
   const res = {}, eqs = await estEquipes(env), eq = eqs.find((e) => Number(e.id) === Number(eqId));
   if (!eq) return res;
   let membros = [Number(eq.principal_id)].filter((id) => id > 0);
@@ -2739,10 +2957,19 @@ async function estReservado(env, eqId) {
     let c; try { c = JSON.parse(r.dados); } catch { continue; }
     const tid = Number(c.tecnicoId);
     const daEquipe = (tid > 0 && membros.includes(tid)) || c.tecnico === eq.nome || tid === Number(eq.principal_id);
-    if (!daEquipe) continue;
+    const stage = Number(c.stage);
     for (const i of c.itens || []) {
+      // Separado para a OS: já está no estoque da equipe, mas pertence a esta OS até a conferência.
+      if (i && i.st === "campo") {
+        if (daEquipe) itens.push({ i, os: c.num });
+        continue;
+      }
       // bolsa tem saldo próprio em team_stock — não reserva o estoque eq:
-      if (i.st === "extra" && i.origem !== "empresa" && i.fonte !== "bolsa") itens.push({ i, os: c.num });
+      if (!i || i.st !== "extra" || i.origem === "empresa" || i.fonte === "bolsa") continue;
+      if (stage !== 5 || estExtraSaiu(c)) continue; // check-out feito: o extra já saiu do saldo
+      // item escolhido no app traz a equipe de onde saiu (local_id); itens antigos/do painel seguem a equipe da OS
+      const dono = parseInt(i.local_id, 10);
+      if (dono > 0 ? dono === Number(eq.id) : daEquipe) itens.push({ i, os: c.num });
     }
   }
   if (!itens.length) return res;
@@ -2756,6 +2983,18 @@ async function estReservado(env, eqId) {
     if (res[pid].os.indexOf(os) < 0) res[pid].os.push(os);
   }
   return res;
+}
+// livre no estoque da equipe = saldo − reservado em OS em execução − devoluções aguardando conferência
+async function estDispEq(env, eqId) {
+  const saldo = await estSaldoLocal(env, "eq:" + eqId), res = await estReservado(env, eqId);
+  const { results: abertas } = await env.DB.prepare("SELECT itens FROM estoque_docs WHERE equipe_id = ? AND tipo = 'devolucao' AND status = 'aguardando'").bind(eqId).all();
+  const emDev = {};
+  for (const a of abertas || []) { let l = []; try { l = JSON.parse(a.itens); } catch {} for (const i of l) emDev[i.produto_id] = estQ((emDev[i.produto_id] || 0) + Number(i.qtd || 0)); }
+  const disp = {};
+  for (const k of new Set([...Object.keys(saldo), ...Object.keys(res), ...Object.keys(emDev)])) {
+    disp[k] = estQ((Number(saldo[k]) || 0) - (res[k] ? res[k].qtd : 0) - (emDev[k] || 0));
+  }
+  return disp;
 }
 // descrição do item da OS → produto do cadastro (pelo código, pelo id ou pela descrição; aceita "(observação)" no fim)
 function estBaseNome(n) { return String(n || "").replace(/\s*\([^()]*\)\s*$/, "").trim(); }
@@ -2793,70 +3032,133 @@ function estPid(mapa, i) { const p = estProd(mapa, i); return p ? p.id : null; }
 async function estLocalEquipeDaOS(env, card) {
   let r = null;
   if (card.tecnicoId) r = await env.DB.prepare("SELECT id FROM equipes_tecnicas WHERE principal_id = ? ORDER BY ativo DESC, id LIMIT 1").bind(card.tecnicoId).first();
-  if (!r && card.tecnico) r = await env.DB.prepare("SELECT id FROM equipes_tecnicas WHERE nome = ?").bind(card.tecnico).first();
+  if (!r && card.tecnico) r = await env.DB.prepare("SELECT id FROM equipes_tecnicas WHERE nome = ? ORDER BY ativo DESC, id LIMIT 1").bind(card.tecnico).first();
+  // técnico que é membro (não principal) da equipe
+  if (!r && card.tecnicoId) { const e = await eqDoTecnico(env, { id: card.tecnicoId }); if (e) r = e; }
   return r ? "eq:" + r.id : null;
 }
-/** Baixa itens extra da bolsa (team_stock) quando a OS chega em executado/finalizado. */
-async function baixaBolsaDaOS(env, card, por) {
-  if (!card || !card.id || Number(card.stage) < 6) return 0;
-  const extras = (Array.isArray(card.itens) ? card.itens : []).filter(
-    (i) => i && i.st === "extra" && i.origem !== "empresa" && i.fonte === "bolsa"
-  );
-  if (!extras.length) return 0;
+// team_stock_moves.os_id é inteiro (FK para assist_os do sistema base); o id da OS do SGO é texto ("os-xxxxxx").
+// Gravar o id do SGO em os_id dava erro de tipo, o erro era engolido e a bolsa NUNCA era baixada.
+// A OS do SGO fica numa coluna própria.
+async function garantirBaixaBolsa(env) {
+  if (garantirBaixaBolsa.ok) return;
+  await env.DB.prepare("ALTER TABLE public.team_stock_moves ADD COLUMN IF NOT EXISTS sgo_os_id text").run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS team_stock_moves_sgo_os_idx ON public.team_stock_moves (sgo_os_id, team_id, product_id)").run();
+  garantirBaixaBolsa.ok = true;
+}
+/** Baixa da bolsa (team_stock) dos itens extra da OS: no check-out do app ou em Executado/Finalizado.
+ *  Idempotente: compara o que a OS pede com o que já foi lançado para ela e lança só a diferença
+ *  (estorna se a OS voltar para antes do check-out). Nunca deixa o saldo negativo. */
+async function baixaBolsaDaOS(env, card, por, faltas) {
+  if (!card || !card.id) return 0;
+  const faltou = (a, q) => { if (Array.isArray(faltas) && q > 1e-3) faltas.push({ nome: a.nome, qtd: a.q, faltou: estQ(q), motivo: "sem saldo na bolsa do técnico", local: "bolsa:" + a.teamId }); };
+  await garantirBaixaBolsa(env);
+  const osId = String(card.id);
+  const alvo = {};
+  if (estExtraSaiu(card)) {
+    for (const i of Array.isArray(card.itens) ? card.itens : []) {
+      if (!i || i.st !== "extra" || i.origem === "empresa" || i.fonte !== "bolsa") continue;
+      const teamId = parseInt(i.local_id, 10), pid = parseInt(i.pid, 10), q = parseInt(i.qtd, 10) || 1;
+      if (!(teamId > 0) || !(pid > 0) || !(q > 0)) continue;
+      const k = teamId + ":" + pid;
+      alvo[k] = alvo[k] || { teamId, pid, q: 0, nome: String(i.nome || "Produto").slice(0, 160) };
+      alvo[k].q += q; // o mesmo produto pode entrar mais de uma vez na OS: soma tudo
+    }
+  }
+  const { results: feitos } = await env.DB.prepare(
+    "SELECT team_id, product_id, SUM(CASE WHEN tipo = 'uso_os' THEN quantidade ELSE -quantidade END) AS q FROM public.team_stock_moves WHERE sgo_os_id = ? AND tipo IN ('uso_os','estorno_os') GROUP BY team_id, product_id"
+  ).bind(osId).all();
+  const ja = {};
+  for (const r of feitos || []) ja[Number(r.team_id) + ":" + Number(r.product_id)] = { teamId: Number(r.team_id), pid: Number(r.product_id), q: Number(r.q) || 0 };
   const quem = String(por || card.tecnico || "sistema").slice(0, 80);
   let n = 0;
-  for (const i of extras) {
-    const teamId = parseInt(i.local_id, 10);
-    const pid = parseInt(i.pid, 10);
-    const q = parseInt(i.qtd, 10) || 1;
-    if (!(teamId > 0) || !(pid > 0) || !(q > 0)) continue;
-    const ja = await env.DB.prepare(
-      "SELECT 1 AS x FROM public.team_stock_moves WHERE os_id = ? AND product_id = ? AND team_id = ? AND tipo = 'uso_os' LIMIT 1"
-    ).bind(card.id, pid, teamId).first();
-    if (ja) continue;
-    const nome = String(i.nome || "Produto").slice(0, 160);
-    await env.DB.prepare(
-      `INSERT INTO public.team_stock (team_id, product_id, nome, quantidade, updated_at)
-       VALUES (?, ?, ?, 0, now())
-       ON CONFLICT (team_id, product_id) DO UPDATE SET nome = EXCLUDED.nome`
-    ).bind(teamId, pid, nome).run();
-    const antes = await env.DB.prepare(
-      "SELECT quantidade FROM public.team_stock WHERE team_id = ? AND product_id = ?"
-    ).bind(teamId, pid).first();
-    const atual = Number(antes && antes.quantidade) || 0;
-    const debit = Math.min(q, Math.max(0, atual));
-    if (debit > 0) {
+  for (const k of new Set([...Object.keys(alvo), ...Object.keys(ja)])) {
+    const want = alvo[k] ? alvo[k].q : 0, done = ja[k] ? ja[k].q : 0;
+    const d = estQ(want - done);
+    if (Math.abs(d) < 1e-3) continue;
+    const teamId = (alvo[k] || ja[k]).teamId, pid = (alvo[k] || ja[k]).pid;
+    const nome = alvo[k] ? alvo[k].nome : "Produto";
+    if (d > 0) {
+      // baixa só o que existe: UPDATE condicional não deixa passar de zero, nem com duas gravações juntas
+      const row = await env.DB.prepare("SELECT quantidade FROM public.team_stock WHERE team_id = ? AND product_id = ?").bind(teamId, pid).first();
+      const atual = Number(row && row.quantidade) || 0;
+      const debit = estQ(Math.min(d, Math.max(0, atual)));
+      if (!(debit > 0)) { if (alvo[k]) faltou(alvo[k], d); continue; }
+      const up = await env.DB.prepare(
+        "UPDATE public.team_stock SET quantidade = quantidade - ?, updated_at = now() WHERE team_id = ? AND product_id = ? AND quantidade >= ? RETURNING quantidade"
+      ).bind(debit, teamId, pid, debit).first();
+      if (!up) { if (alvo[k]) faltou(alvo[k], d); continue; }
+      if (alvo[k]) faltou(alvo[k], estQ(d - debit));
       await env.DB.prepare(
-        `UPDATE public.team_stock
-            SET quantidade = quantidade - ?, updated_at = now()
-          WHERE team_id = ? AND product_id = ?`
-      ).bind(debit, teamId, pid).run();
-      await env.DB.prepare(
-        `INSERT INTO public.team_stock_moves (team_id, product_id, tipo, quantidade, saldo_apos, tecnico_nome, os_id, motivo, user_name)
+        `INSERT INTO public.team_stock_moves (team_id, product_id, tipo, quantidade, saldo_apos, tecnico_nome, sgo_os_id, motivo, user_name)
          VALUES (?, ?, 'uso_os', ?, ?, ?, ?, ?, ?)`
-      ).bind(
-        teamId,
-        pid,
-        debit,
-        Math.max(0, atual - debit),
-        quem,
-        card.id,
-        "Uso na OS " + (card.num || "") + " · " + nome,
-        quem
-      ).run();
+      ).bind(teamId, pid, debit, Math.max(0, Number(up.quantidade) || 0), quem, osId, ("Uso na OS " + (card.num || "") + " · " + nome).slice(0, 300), quem).run();
+    } else {
+      const volta = estQ(-d);
+      const up = await env.DB.prepare(
+        "UPDATE public.team_stock SET quantidade = quantidade + ?, updated_at = now() WHERE team_id = ? AND product_id = ? RETURNING quantidade"
+      ).bind(volta, teamId, pid).first();
+      if (!up) continue;
+      await env.DB.prepare(
+        `INSERT INTO public.team_stock_moves (team_id, product_id, tipo, quantidade, saldo_apos, tecnico_nome, sgo_os_id, motivo, user_name)
+         VALUES (?, ?, 'estorno_os', ?, ?, ?, ?, ?, ?)`
+      ).bind(teamId, pid, volta, Math.max(0, Number(up.quantidade) || 0), quem, osId, ("Estorno da OS " + (card.num || "") + " (voltou para antes do check-out)").slice(0, 300), quem).run();
     }
     n++;
   }
   return n;
 }
-async function estReconciliarOS(env, card, por) {
+// Toda reconciliação de estoque da OS passa pela fila: a OS pode ser gravada pelo app e pelo painel ao mesmo tempo.
+function estReconciliarOS(env, card, por) {
+  return estFila(() => estReconciliarOSAgora(env, card, por));
+}
+// Item "extra" do técnico sem origem de estoque (lançado pelo painel/Estoque na conferência, ou por versão antiga do app):
+// se o produto está na bolsa Assist do técnico (team_stock), a baixa é na bolsa. Sem isso o item ia para o estoque
+// da equipe do SGO (vazio) e nada era baixado.
+function estNomeChave(s) {
+  return String(s || "").replace(/\s*\([^)]*\)\s*$/, "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+async function estResolverBolsa(env, card) {
+  const itens = Array.isArray(card && card.itens) ? card.itens : [];
+  let sem = itens.filter((i) => i && i.st === "extra" && i.origem !== "empresa" && !i.fonte && !(parseInt(i.pid, 10) > 0) && !(parseInt(i.local_id, 10) > 0));
+  if (!sem.length) return card;
+  // o que já saiu do estoque de uma equipe do SGO nesta OS continua de lá (não troca a origem de baixa já feita)
+  const { results: jaEq } = await env.DB.prepare(
+    "SELECT DISTINCT p.descricao FROM estoque_mov m JOIN produtos p ON p.id = m.produto_id WHERE m.os_id = ? AND m.de LIKE 'eq:%' AND m.para = 'cliente'"
+  ).bind(String(card.id)).all();
+  const noEq = new Set((jaEq || []).map((r) => estNomeChave(r.descricao)));
+  sem = sem.filter((i) => !noEq.has(estNomeChave(i.nome)));
+  if (!sem.length) return card;
+  let u = null;
+  if (Number(card.tecnicoId) > 0) u = await env.DB.prepare("SELECT id, nome, login, equipe FROM usuarios WHERE id = ?").bind(Number(card.tecnicoId)).first();
+  if (!u && card.tecnico) u = { nome: card.tecnico, equipe: card.tecnico };
+  if (!u) return card;
+  const ids = (await timesAssistDoTecnico(env, u)).map((t) => Number(t.id)).filter((id) => id > 0);
+  if (!ids.length) return card;
+  const { results } = await env.DB.prepare(
+    "SELECT team_id, product_id, nome FROM public.team_stock WHERE team_id IN (" + ids.map(() => "?").join(",") + ") ORDER BY quantidade DESC, team_id"
+  ).bind(...ids).all();
+  const porNome = {};
+  for (const r of results || []) { const k = estNomeChave(r.nome); if (k && !porNome[k]) porNome[k] = r; }
+  let mudou = false;
+  const novos = itens.map((i) => {
+    if (!sem.includes(i)) return i;
+    const hit = porNome[estNomeChave(i.nome)];
+    if (!hit) return i;
+    mudou = true;
+    return Object.assign({}, i, { fonte: "bolsa", local_id: Number(hit.team_id), pid: Number(hit.product_id) });
+  });
+  return mudou ? Object.assign({}, card, { itens: novos }) : card;
+}
+async function estReconciliarOSAgora(env, card, por) {
   if (!card || !card.id) return { lancados: 0 };
+  try { card = await estResolverBolsa(env, card); } catch (e) { console.error("[estoque] bolsa do técnico não identificada na OS " + (card.num || card.id) + ":", e && e.message ? e.message : e); }
   if (por && !/\s/.test(por)) { try { const us = await env.DB.prepare("SELECT nome FROM usuarios WHERE login = ?").bind(por).first(); if (us && us.nome) por = us.nome; } catch (e) {} }
   const itens = Array.isArray(card.itens) ? card.itens : [];
   const alvo = {};
   const soma = (pid, local, q) => { const k = pid + "|" + local; alvo[k] = estQ((alvo[k] || 0) + q); };
   const mover = (pid, de, para, q) => { if (!(q > 0) || de === para) return; soma(pid, de, -q); soma(pid, para, q); };
-  const usa = itens.filter((i) => i.st === "campo" || i.st === "aplicado" || (i.st === "extra" && card.stage >= 6));
+  const usa = itens.filter((i) => i.st === "campo" || i.st === "aplicado" || (i.st === "extra" && estExtraSaiu(card)));
   if (usa.length) {
     const eq = await estLocalEquipeDaOS(env, card);
     const mapa = await estMapaProdutos(env, usa);
@@ -2871,12 +3173,16 @@ async function estReconciliarOS(env, card, por) {
         else mover(pid, "empresa", "cliente", usado);
       } else if (i.st === "extra") {
         if (i.fonte === "bolsa") continue; // baixa em team_stock (baixaBolsaDaOS)
-        if (i.origem !== "empresa" && eq) mover(pid, eq, "cliente", q);
-        else mover(pid, "empresa", "cliente", q);
+        if (i.origem === "empresa") { mover(pid, "empresa", "cliente", q); continue; }
+        // sai do estoque da equipe de onde o técnico escolheu o item (local_id); itens antigos/do painel: equipe da OS.
+        // Sem equipe identificada não baixa da empresa por engano (antes caía no estoque da empresa).
+        const dono = parseInt(i.local_id, 10) > 0 ? "eq:" + parseInt(i.local_id, 10) : eq;
+        if (dono) mover(pid, dono, "cliente", q);
       }
     }
   }
-  try { await baixaBolsaDaOS(env, card, por); } catch (e) { /* não bloqueia a reconciliação eq */ }
+  const faltas = [];
+  try { await baixaBolsaDaOS(env, card, por, faltas); } catch (e) { console.error("[estoque] baixa da bolsa falhou na OS " + (card.num || card.id) + ":", e && e.message ? e.message : e); }
   const { results } = await env.DB.prepare("SELECT produto_id, de, para, qtd FROM estoque_mov WHERE os_id = ?").bind(card.id).all();
   const atual = {};
   for (const r of results) {
@@ -2917,7 +3223,59 @@ async function estReconciliarOS(env, card, por) {
     }
   }
   if (ops.length) await env.DB.batch(ops);
-  return { lancados: ops.length };
+  // material do técnico que já devia ter saído e não saiu (sem saldo / sem estoque identificado): fica registrado e aparece no painel
+  try {
+    if (estExtraSaiu(card)) {
+      const exEq = itens.filter((i) => i && i.st === "extra" && i.origem !== "empresa" && i.fonte !== "bolsa");
+      if (exEq.length) {
+        const eqOS = await estLocalEquipeDaOS(env, card);
+        const mapa = await estMapaProdutos(env, exEq);
+        const quer = {};
+        for (const i of exEq) {
+          const q = parseInt(i.qtd, 10) || 1;
+          const pid = estPid(mapa, i);
+          const dono = parseInt(i.local_id, 10) > 0 ? "eq:" + parseInt(i.local_id, 10) : eqOS;
+          if (!pid) { faltas.push({ nome: i.nome, qtd: q, faltou: q, motivo: "produto não encontrado na bolsa nem no cadastro de estoque", local: "" }); continue; }
+          if (!dono) { faltas.push({ nome: i.nome, qtd: q, faltou: q, motivo: "técnico sem equipe/bolsa identificada", local: "" }); continue; }
+          const k = pid + "|" + dono;
+          quer[k] = quer[k] || { nome: i.nome, q: 0, pid, dono };
+          quer[k].q += q;
+        }
+        for (const x of Object.values(quer)) {
+          const row = await env.DB.prepare(
+            "SELECT COALESCE(SUM(CASE WHEN de = ? AND para = 'cliente' THEN qtd WHEN de = 'cliente' AND para = ? THEN -qtd ELSE 0 END), 0) AS q FROM estoque_mov WHERE os_id = ? AND produto_id = ?"
+          ).bind(x.dono, x.dono, card.id, x.pid).first();
+          const falta = estQ(x.q - (Number(row && row.q) || 0));
+          if (falta > 1e-3) faltas.push({ nome: x.nome, qtd: x.q, faltou: falta, motivo: "sem saldo no estoque da equipe do técnico", local: x.dono });
+        }
+      }
+    }
+    await estGravarPend(env, card, faltas);
+  } catch (e) { console.error("[estoque] falha ao registrar pendência da OS " + (card.num || card.id) + ":", e && e.message ? e.message : e); }
+  return { lancados: ops.length, pendentes: faltas.length };
+}
+// Pendências de baixa do estoque do técnico (uma linha por item que não pôde sair). Some sozinha quando a baixa entra.
+async function garantirEstPend(env) {
+  if (garantirEstPend.ok) return;
+  await env.DB.prepare(
+    "CREATE TABLE IF NOT EXISTS estoque_pend (os_id text NOT NULL, seq integer NOT NULL, os_num text, tecnico text, nome text, qtd numeric, faltou numeric, motivo text, local text, desde bigint, PRIMARY KEY (os_id, seq))"
+  ).run();
+  garantirEstPend.ok = true;
+}
+async function estGravarPend(env, card, faltas) {
+  await garantirEstPend(env);
+  const osId = String(card.id);
+  const { results: antes } = await env.DB.prepare("SELECT nome, faltou, desde FROM estoque_pend WHERE os_id = ? ORDER BY seq").bind(osId).all();
+  const igual = (antes || []).length === faltas.length && faltas.every((f, n) => antes[n].nome === String(f.nome || "") && Math.abs(Number(antes[n].faltou) - Number(f.faltou)) < 1e-3);
+  if (igual) return;
+  const desde = antes && antes.length ? Number(antes[0].desde) || Date.now() : Date.now();
+  const ops = [env.DB.prepare("DELETE FROM estoque_pend WHERE os_id = ?").bind(osId)];
+  faltas.forEach((f, n) => ops.push(env.DB.prepare(
+    "INSERT INTO estoque_pend (os_id, seq, os_num, tecnico, nome, qtd, faltou, motivo, local, desde) VALUES (?,?,?,?,?,?,?,?,?,?)"
+  ).bind(osId, n, String(card.num || ""), String(card.tecnico || ""), String(f.nome || "").slice(0, 160), Number(f.qtd) || 0, Number(f.faltou) || 0, String(f.motivo || "").slice(0, 160), String(f.local || ""), desde)));
+  await env.DB.batch(ops);
+  if (faltas.length) console.warn("[estoque] OS " + (card.num || osId) + " (" + (card.tecnico || "?") + "): material sem baixa: " + faltas.map((f) => f.faltou + " " + f.nome + " (" + f.motivo + ")").join("; "));
+  else if (antes && antes.length) console.log("[estoque] OS " + (card.num || osId) + ": pendência de baixa resolvida");
 }
 // Compras: pedido entregue → entrada no estoque da empresa (uma vez por pedido)
 async function estEntradaCompra(env, p, pd, u) {
@@ -2980,6 +3338,37 @@ function estMovDoc(env, doc, itens, de, para, tipo, quem, qtdDe) {
 // ---------- rotas do SGO (/api/estoque/...) ----------
 async function estoqueRotas(request, env, url, u) {
   const c = url.pathname, m = request.method, quem = String(u.nome || u.login || "");
+  // material de OS que não pôde sair do estoque do técnico (aviso no quadro de OS)
+  if (c === "/api/estoque/pendencias" && m === "GET") {
+    await garantirEstPend(env);
+    const { results } = await env.DB.prepare("SELECT os_id, os_num, tecnico, nome, qtd, faltou, motivo, local, desde FROM estoque_pend ORDER BY desde, os_num, seq").all();
+    return json({ itens: results || [] });
+  }
+  // saldo do estoque do técnico da OS (bolsa Assist + equipe do SGO), para o painel lançar item adicional
+  if (c === "/api/estoque/bolsa-os" && m === "GET") {
+    const id = estTxt(url.searchParams.get("os"), 64);
+    const row = id ? await env.DB.prepare("SELECT dados FROM ordens_servico WHERE id = ?").bind(id).first() : null;
+    if (!row) return json({ erro: "OS não encontrada." }, 404);
+    let card = {}; try { card = JSON.parse(row.dados) || {}; } catch {}
+    let tu = null;
+    if (Number(card.tecnicoId) > 0) tu = await env.DB.prepare("SELECT id, nome, login, equipe FROM usuarios WHERE id = ?").bind(Number(card.tecnicoId)).first();
+    if (!tu && card.tecnico) tu = { nome: card.tecnico, equipe: card.tecnico };
+    if (!tu) return json({ tecnico: "", itens: [] });
+    const times = await timesAssistDoTecnico(env, tu);
+    const bolsa = (await bolsaAssist(env, tu, times)).map((i) => ({ fonte: "bolsa", local_id: i.local_id, pid: Number(i.produto_id), nome: i.descricao, codigo: i.codigo, unidade: i.unidade, saldo: i.saldo, livre: estQ(i.saldo - (i.reservado || 0)) }));
+    const eq = tu.id ? await eqDoTecnico(env, tu) : null;
+    let daEquipe = [];
+    if (eq) {
+      const livre = await estDispEq(env, eq.id), saldo = await estSaldoLocal(env, "eq:" + eq.id);
+      const ids = Object.keys(saldo).map(Number).filter((pid) => (Number(saldo[pid]) || 0) > 0);
+      for (let k = 0; k < ids.length; k += 90) {
+        const parte = ids.slice(k, k + 90);
+        const { results } = await env.DB.prepare("SELECT id, codigo, descricao, unidade FROM produtos WHERE id IN (" + parte.map(() => "?").join(",") + ")").bind(...parte).all();
+        for (const p of results || []) daEquipe.push({ fonte: "eq", local_id: Number(eq.id), pid: Number(p.id), nome: p.descricao, codigo: p.codigo, unidade: p.unidade, saldo: Number(saldo[p.id]) || 0, livre: Number(livre[p.id]) || 0 });
+      }
+    }
+    return json({ tecnico: card.tecnico || tu.nome || "", itens: bolsa.concat(daEquipe).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR")) });
+  }
   const nomes = await estNomesLocais(env);
   if (c === "/api/estoque/locais" && m === "GET") {
     const eqs = await estEquipes(env);
@@ -3090,6 +3479,10 @@ async function estoqueRotas(request, env, url, u) {
     if (r.tipo !== "devolucao" || r.status !== "aguardando") return json({ erro: "Só devoluções aguardando podem ser conferidas." }, 409);
     const rec = {}; for (const i of Array.isArray(b.itens) ? b.itens : []) rec[parseInt(i.produto_id, 10)] = estQ(i.recebido);
     const itens = doc.itens.map((i) => Object.assign({}, i, { recebido: Math.max(0, Math.min(i.qtd, rec[i.produto_id] != null ? rec[i.produto_id] : i.qtd)) }));
+    // a equipe não pode devolver mais do que tem: senão o estoque dela fica negativo
+    const saldoEq = await estSaldoLocal(env, "eq:" + r.equipe_id);
+    const semSaldo = itens.filter((i) => i.recebido > (Number(saldoEq[i.produto_id]) || 0) + 1e-6);
+    if (semSaldo.length) return json({ erro: "A equipe não tem saldo para esta devolução: " + semSaldo.map((i) => i.descricao + " (tem " + Math.max(0, Number(saldoEq[i.produto_id]) || 0) + ", devolução " + i.recebido + ")").join(", ") + ". Confira se o material já foi baixado em alguma OS." }, 409);
     const falta = itens.filter((i) => i.recebido < i.qtd).map((i) => estQ(i.qtd - i.recebido) + " " + i.descricao);
     const div = falta.length ? "Não chegou: " + falta.join(", ") + (estTxt(b.obs, 200) ? " · " + estTxt(b.obs, 200) : "") : estTxt(b.obs, 200) || null;
     const up = await env.DB.prepare("UPDATE estoque_docs SET status = 'conferida', itens = ?, divergencia = ?, fechado_em = ?, fechado_por = ? WHERE id = ? AND status = 'aguardando'").bind(JSON.stringify(itens), div, agora, quem, r.id).run();
@@ -3185,6 +3578,7 @@ async function estReservadoBolsa(env, teamIds) {
   const { results } = await env.DB.prepare("SELECT dados FROM ordens_servico WHERE stage = 5").all();
   for (const r of results || []) {
     let c; try { c = JSON.parse(r.dados); } catch { continue; }
+    if (estExtraSaiu(c)) continue; // check-out feito: já foi baixado da bolsa
     for (const i of c.itens || []) {
       if (i.st !== "extra" || i.origem === "empresa" || i.fonte !== "bolsa") continue;
       const teamId = parseInt(i.local_id, 10);
@@ -3414,8 +3808,10 @@ async function estoqueTecnico(request, env, url, u) {
         "SELECT e.id, e.nome, u.nome AS principal FROM equipes_tecnicas e LEFT JOIN usuarios u ON u.id = e.principal_id WHERE e.id = ? AND e.ativo = 1"
       ).bind(para).first();
       if (!dest) return json({ erro: "Técnico de destino não encontrado." }, 404);
-      const saldo = await estSaldoLocal(env, "eq:" + de);
-      if (estQ(saldo[pid]) + 1e-6 < qtd) return json({ erro: "Saldo insuficiente no seu estoque." }, 400);
+      // reservado em OS e devolução aguardando não podem ser transferidos (senão a OS fica sem baixa e o saldo negativo)
+      const livre = await estDispEq(env, de);
+      const disp = Number(livre[pid]) || 0;
+      if (disp + 1e-6 < qtd) return json({ erro: disp > 0 ? "Você tem " + disp + " livre para transferir (o resto está reservado em OS ou em devolução)." : "Saldo insuficiente no seu estoque." }, 400);
       const prod = await env.DB.prepare("SELECT codigo, descricao, unidade FROM produtos WHERE id = ?").bind(pid).first();
       if (!prod) return json({ erro: "Produto não encontrado." }, 404);
       descricao = prod.descricao;
@@ -3646,11 +4042,9 @@ async function estoqueTecnico(request, env, url, u) {
     let b = {}; try { b = await request.json(); } catch {}
     const itens = await estItensValidos(env, b.itens);
     if (!itens.length) return json({ erro: "Informe o que você está devolvendo." }, 400);
-    const saldo = await estSaldoLocal(env, local), res = await estReservado(env, eq.id);
-    const { results: abertas } = await env.DB.prepare("SELECT itens FROM estoque_docs WHERE equipe_id = ? AND tipo = 'devolucao' AND status = 'aguardando'").bind(eq.id).all();
-    const emDev = {}; for (const a of abertas) for (const i of JSON.parse(a.itens)) emDev[i.produto_id] = (emDev[i.produto_id] || 0) + i.qtd;
+    const livre = await estDispEq(env, eq.id);
     for (const i of itens) {
-      const disp = estQ((saldo[i.produto_id] || 0) - (res[i.produto_id] ? res[i.produto_id].qtd : 0) - (emDev[i.produto_id] || 0));
+      const disp = estQ(Number(livre[i.produto_id]) || 0);
       if (i.qtd > disp + 1e-3) return json({ erro: "Você tem " + Math.max(0, disp) + " " + (i.unidade || "un").toLowerCase() + " de " + i.descricao + " para devolver." }, 400);
     }
     const d = await estCriarDoc(env, "devolucao", eq.id, itens, estTxt(b.obs, 300), quem);
@@ -3702,11 +4096,8 @@ async function conferirUsoEstoque(env, u, a) {
   }
   const eq = await eqDoTecnico(env, u);
   if (!eq) return "Você não pertence a nenhuma equipe técnica ativa.";
-  const saldo = await estSaldoLocal(env, "eq:" + eq.id);
-  const res = await estReservado(env, eq.id);
-  const saldoPid = Number(saldo[pid] != null ? saldo[pid] : saldo[String(pid)]) || 0;
-  const resPid = res[pid] || res[String(pid)];
-  const disp = estQ(saldoPid - (resPid ? resPid.qtd : 0));
+  const livre = await estDispEq(env, eq.id);
+  const disp = Number(livre[pid]) || 0;
   if (n > disp + 1e-3) return "Você tem " + Math.max(0, disp) + " disponível desse equipamento.";
   const p = await env.DB.prepare("SELECT descricao FROM produtos WHERE id = ?").bind(pid).first();
   if (!p) return "Equipamento não encontrado no estoque.";
@@ -3718,7 +4109,7 @@ async function conferirUsoEstoque(env, u, a) {
   a.dados.local_id = eq.id;
   return null;
 }
-var VIA_PAGINA = "<!DOCTYPE html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"robots\" content=\"noindex, nofollow\"><meta name=\"theme-color\" content=\"#141414\"><link rel=\"icon\" href=\"/img/logo-ancora.png\"><title>Via do cliente · Âncora Segurança</title></head><body style=\"margin:0;font:15px system-ui,sans-serif\"><p id=\"vc-car\" style=\"padding:28px\">Carregando a via do cliente…</p><script>/* Via do cliente da OS · montagem, PDF e página pública · v26\r\n   Usado na tela de OS (botões da via) e na página pública /v/<link> que o cliente abre.\r\n   Mostra só o que o cliente precisa: atendimento, tempo no local, produtos, valor fechado,\r\n   resolução, fotos e assinatura. Não mostra histórico interno nem motivo de ajuste. */\r\n(function () {\r\n  \"use strict\";\r\n  var H2P = \"https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js\";\r\n  function esc(s) { return String(s == null ? \"\" : s).replace(/[&<>\"']/g, function (c) { return { \"&\": \"&amp;\", \"<\": \"&lt;\", \">\": \"&gt;\", '\"': \"&quot;\", \"'\": \"&#39;\" }[c]; }); }\r\n  function brl(v) { return (Number(v) || 0).toLocaleString(\"pt-BR\", { style: \"currency\", currency: \"BRL\" }); }\r\n  function p2(n) { return (n < 10 ? \"0\" : \"\") + n; }\r\n  var TZ = { timeZone: \"America/Sao_Paulo\" };\r\n  function data(ms) { try { return new Date(ms).toLocaleDateString(\"pt-BR\", TZ); } catch (e) { var d = new Date(ms); return p2(d.getDate()) + \"/\" + p2(d.getMonth() + 1) + \"/\" + d.getFullYear(); } }\r\n  function hora(ms) { try { return new Date(ms).toLocaleTimeString(\"pt-BR\", { timeZone: \"America/Sao_Paulo\", hour: \"2-digit\", minute: \"2-digit\" }); } catch (e) { var d = new Date(ms); return p2(d.getHours()) + \":\" + p2(d.getMinutes()); } }\r\n  function dataIso(s) { var m = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(s || \"\"); return m ? m[3] + \"/\" + m[2] + \"/\" + m[1] : \"\"; }\r\n  function durTxt(min) { min = Math.max(0, Math.round(min || 0)); var h = Math.floor(min / 60), m = min % 60; return h ? h + \" h\" + (m ? \" \" + p2(m) + \" min\" : \"\") : m + \" min\"; }\r\n  function qtdTxt(q) { var s = String(q == null ? \"\" : q).trim(); return s.replace(/x$/i, \"\"); }\r\n  function tipoTxt(c) {\r\n    if (c.tipo === \"ret\" || c.tipo === \"gar\") return (c.tipo === \"ret\" ? \"Retrabalho\" : \"Garantia\") + (c.vinculo && c.vinculo.origemNum ? \" da OS \" + c.vinculo.origemNum : \"\") + (c.sub ? \" · \" + c.sub : \"\");\r\n    if (c.tipo === \"prev\") return \"Manutenção preventiva\" + (c.sub ? \" · \" + c.sub : \"\");\r\n    if (c.tipo === \"manut\") return \"Manutenção\" + (c.sub ? \" · \" + c.sub : \"\");\r\n    if (c.tipo === \"monit\") return \"Monitoramento\" + (c.sub ? \" · \" + c.sub : \"\");\r\n    if (c.tipo === \"visita\") return \"Visita técnica / orçamento\";\r\n    return \"Instalação\";\r\n  }\r\n  function docCampo(c) {\r\n    var raw = String(c.documento || c.cpf || c.cnpj || \"\").trim();\r\n    var d = raw.replace(/\\D+/g, \"\");\r\n    if (!raw) return { label: \"CPF/CNPJ\", valor: \"—\" };\r\n    if (d.length === 14) return { label: \"CNPJ\", valor: d.replace(/^(\\d{2})(\\d{3})(\\d{3})(\\d{4})(\\d{2})$/, \"$1.$2.$3/$4-$5\") };\r\n    if (d.length === 11) return { label: \"CPF\", valor: d.replace(/^(\\d{3})(\\d{3})(\\d{3})(\\d{2})$/, \"$1.$2.$3-$4\") };\r\n    return { label: \"CPF/CNPJ\", valor: raw };\r\n  }\r\n\r\n  function visitas(c) {\r\n    var v = (c.fech && c.fech.visitas && c.fech.visitas.length ? c.fech.visitas : (c.visitas || [])).filter(function (x) { return x && x.ci; });\r\n    if (!v.length && c.ci) v = [{ ci: c.ci, co: c.co }];\r\n    return v.map(function (x) { return { ci: x.ci, co: x.co, min: x.min != null ? x.min : (x.co ? (x.co - x.ci) / 6e4 : 0) }; });\r\n  }\r\n  function chave(s) { return String(s || \"\").normalize(\"NFD\").replace(/[\\u0300-\\u036f]/g, \"\").toLowerCase().replace(/[^a-z0-9]+/g, \" \").trim(); }\r\n  function qtdNum(q) { var n = parseFloat(String(q == null ? \"\" : q).replace(\",\", \".\").replace(/x$/i, \"\")); return isFinite(n) ? n : 0; }\r\n  function acharPreco(tabela, nome) {\r\n    var k = chave(nome);\r\n    if (!k) return null;\r\n    if (tabela[k]) return tabela[k];\r\n    var keys = Object.keys(tabela), i, hit = null;\r\n    for (i = 0; i < keys.length; i++) {\r\n      if (keys[i] === k || keys[i].indexOf(k + \" \") === 0 || k.indexOf(keys[i] + \" \") === 0) { if (hit) return null; hit = tabela[keys[i]]; }\r\n    }\r\n    return hit;\r\n  }\r\n  function produtos(c) {\r\n    var tabela = {};\r\n    (c.produtosVia || c.produtosOrc || []).forEach(function (p) { if (p && p.nome) tabela[chave(p.nome)] = p; });\r\n    return (c.itens || []).map(function (t) {\r\n      var q = t.st === \"aplicado\" && t.usado != null && t.usado !== \"\" ? t.usado : t.qtd;\r\n      var qn = qtdNum(q);\r\n      var via = acharPreco(tabela, t.nome);\r\n      var unit = t.preco != null && t.preco !== \"\" ? Number(t.preco) : via && via.preco != null ? Number(via.preco) : null;\r\n      var total = unit != null && isFinite(unit) ? Math.round(qn * unit * 100) / 100 : null;\r\n      return { qtd: qtdTxt(q), nome: t.nome, preco: unit != null && isFinite(unit) ? unit : null, total: total };\r\n    }).filter(function (t) { return t.nome && String(t.qtd) !== \"0\"; });\r\n  }\r\n\r\n  function partes(c, opts) {\r\n    opts = opts || {};\r\n    var f = c.fech || {}, rel = c.rel || {}, V = visitas(c), P = produtos(c);\r\n    var minutos = f.minutos != null ? f.minutos : V.reduce(function (s, v) { return s + (v.min || 0); }, 0);\r\n    var fotos = (rel.fotos || []).filter(function (u) { return String(u).charAt(0) === \"/\"; });\r\n    var mo = (f.mo || []).filter(function (x) { return x.qtd > 0; });\r\n    var valor = f.valorMO != null ? f.valorMO : null;\r\n    var somaMO = mo.reduce(function (s, x) { return s + x.qtd * (x.preco || 0); }, 0);\r\n    var tecnicos = (f.pessoas && f.pessoas.length ? f.pessoas.join(\", \") : \"\") || c.tecnico || \"—\";\r\n    var aux = f.auxiliar || c.auxiliar;\r\n    var quando = c.finDate ? dataIso(c.finDate) : (f.quando ? data(f.quando) : data(Date.now()));\r\n    var css = \"@page{size:A4;margin:12mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}\" +\r\n      \"body{margin:0;font:12px/1.45 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#141414}\" +\r\n      \".top{display:flex;align-items:center;gap:14px;border-bottom:4px solid #FFD200;padding-bottom:10px}.top img{width:58px;height:58px;object-fit:contain}\" +\r\n      \".top .emp{flex:1}.top .emp b{display:block;font-size:17px;letter-spacing:.3px}.top .emp span{color:#555;font-size:11px}\" +\r\n      \".top .os{text-align:right}.top .os .k{display:inline-block;background:#141414;color:#FFD200;font-weight:800;font-size:10.5px;letter-spacing:.6px;text-transform:uppercase;padding:3px 8px;border-radius:4px}\" +\r\n      \".top .os .n{font-size:20px;font-weight:800;margin-top:4px}.top .os .d{color:#555;font-size:11px}\" +\r\n      \"h2{font-size:11px;letter-spacing:.7px;text-transform:uppercase;color:#141414;margin:16px 0 6px;padding-bottom:4px;border-bottom:1px solid #ddd}\" +\r\n      \".g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 18px}.g .l{font-size:9.5px;letter-spacing:.5px;text-transform:uppercase;color:#666}.g .v{font-weight:600}\" +\r\n      \"table{width:100%;border-collapse:collapse}th{font-size:9.5px;letter-spacing:.5px;text-transform:uppercase;color:#666;text-align:left;font-weight:600;padding:4px 6px;border-bottom:1px solid #ccc}\" +\r\n      \"td{padding:5px 6px;border-bottom:1px solid #eee;vertical-align:top}td.n,th.n{text-align:right;white-space:nowrap}td.q{width:60px;font-weight:700}\" +\r\n      \".tot{display:flex;justify-content:space-between;align-items:center;background:#141414;color:#fff;border-radius:6px;padding:9px 12px;margin-top:8px}.tot b{color:#FFD200;font-size:17px}\" +\r\n      \".tempo{display:flex;justify-content:space-between;background:#f4f4f0;border-radius:6px;padding:7px 10px;margin-top:6px;font-weight:600}\" +\r\n      \".rel{white-space:pre-wrap;background:#f7f7f3;border-left:3px solid #FFD200;padding:8px 10px;border-radius:0 6px 6px 0}\" +\r\n      \".fotos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.fotos img{width:100%;height:150px;object-fit:cover;border-radius:6px;border:1px solid #ddd;display:block}\" +\r\n      \".ass{display:grid;grid-template-columns:1.3fr 1fr;gap:24px;margin-top:6px;align-items:end;break-inside:avoid}\" +\r\n      \".ass .cx{border-bottom:1.5px solid #141414;height:90px;display:flex;align-items:flex-end;justify-content:center}.ass .cx img{max-height:86px;max-width:100%}\" +\r\n      \".ass .leg{font-size:10.5px;color:#444;margin-top:4px}.vazio{color:#777;font-style:italic}\" +\r\n      \".rod{margin-top:18px;border-top:1px solid #ddd;padding-top:6px;font-size:10px;color:#666;display:flex;justify-content:space-between;gap:10px}\" +\r\n      \"section{break-inside:avoid}.quebra{break-inside:auto}\" +\r\n      \".folha{max-width:186mm;margin:0 auto;background:#fff}\" +\r\n      \"@media screen{body{background:#ecece8}.folha{padding:14mm 12mm;margin:16px auto;box-shadow:0 2px 14px #0000001f;border-radius:4px}}\" +\r\n      \".vbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#141414;color:#fff;padding:10px 16px;border-bottom:4px solid #FFD200}.vbar .t{flex:1;min-width:180px;font-weight:700}.vbar .t small{display:block;font-weight:500;color:#bdbdb5}\" +\r\n      \".vbar button{font:700 14px Inter,system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:9px;border:0;cursor:pointer;background:#fff;color:#141414}.vbar button.y{background:#FFD200}.vbar button:focus-visible{outline:3px solid #FFD200;outline-offset:2px}.vbar button:disabled{opacity:.55;cursor:wait}\" +\r\n      \"@media print{.vbar{display:none}body{background:#fff}.folha{padding:0;margin:0;box-shadow:none;max-width:none}}\" +\r\n      \"@media screen and (max-width:640px){.folha{padding:16px 14px;margin:0;border-radius:0;box-shadow:none}.g{grid-template-columns:1fr 1fr}.top{flex-wrap:wrap}.top .os{text-align:left;width:100%}.fotos{grid-template-columns:1fr 1fr}.fotos img{height:120px}.ass{grid-template-columns:1fr}td,th{padding:5px 4px}}\";\r\n    var h = '<div class=\"folha\">';\r\n    h += '<div class=\"top\"><img src=\"/img/logo-ancora.png\" alt=\"\"><div class=\"emp\"><b>ÂNCORA SEGURANÇA</b><span>Portaria remota · monitoramento · segurança eletrônica</span></div>' +\r\n      '<div class=\"os\"><span class=\"k\">Via do cliente</span><div class=\"n\">OS Nº ' + esc(c.num) + '</div><div class=\"d\">Finalizada em ' + esc(quando) + '</div></div></div>';\r\n    var doc = docCampo(c);\r\n    h += '<section><h2>Cliente e serviço</h2><div class=\"g\">' +\r\n      '<div><div class=\"l\">Cliente</div><div class=\"v\">' + esc(c.cliente || \"—\") + '</div></div>' +\r\n      '<div><div class=\"l\">' + esc(doc.label) + '</div><div class=\"v\">' + esc(doc.valor) + '</div></div>' +\r\n      '<div><div class=\"l\">Cidade</div><div class=\"v\">' + esc(c.cidade || \"—\") + '</div></div>' +\r\n      '<div><div class=\"l\">Tipo de atendimento</div><div class=\"v\">' + esc(tipoTxt(c)) + '</div></div>' +\r\n      '<div style=\"grid-column:span 2\"><div class=\"l\">Serviço</div><div class=\"v\">' + esc(c.servico || \"—\") + '</div></div>' +\r\n      '<div><div class=\"l\">Orçamento</div><div class=\"v\">' + esc((c.orcamento && c.orcamento.num) || c.orc || \"—\") + '</div></div>' +\r\n      '</div></section>';\r\n    h += '<section><h2>Atendimento no local</h2><div class=\"g\" style=\"margin-bottom:6px\">' +\r\n      '<div><div class=\"l\">Equipe técnica</div><div class=\"v\">' + esc(c.tecnico || \"—\") + '</div></div>' +\r\n      '<div><div class=\"l\">Técnico(s)</div><div class=\"v\">' + esc(tecnicos) + '</div></div>' +\r\n      '<div><div class=\"l\">Auxiliar</div><div class=\"v\">' + esc(aux || \"—\") + '</div></div></div>';\r\n    if (V.length) {\r\n      h += '<table><tr><th>Data</th><th>Chegada</th><th>Saída</th><th class=\"n\">Tempo</th></tr>' + V.map(function (v) {\r\n        return \"<tr><td>\" + data(v.ci) + \"</td><td>\" + hora(v.ci) + \"</td><td>\" + (v.co ? hora(v.co) : \"—\") + '</td><td class=\"n\">' + (v.co ? durTxt(v.min) : \"—\") + \"</td></tr>\";\r\n      }).join(\"\") + \"</table>\";\r\n    }\r\n    h += '<div class=\"tempo\"><span>Tempo total no local</span><span>' + (minutos > 0 ? durTxt(minutos) : \"—\") + \"</span></div></section>\";\r\n    h += '<section><h2>O que foi feito</h2><div class=\"rel\">' + (rel.texto ? esc(rel.texto) : '<span class=\"vazio\">Sem descrição registrada.</span>') + \"</div></section>\";\r\n    var comPreco = P.some(function (t) { return t.total != null; });\r\n    h += '<section class=\"quebra\"><h2>Produtos utilizados</h2>' + (P.length\r\n      ? '<table><tr><th>Qtd</th><th>Produto</th>' + (comPreco ? '<th class=\"n\">Valor unit.</th><th class=\"n\">Total</th>' : \"\") + \"</tr>\" + P.map(function (t) {\r\n        return '<tr><td class=\"q\">' + esc(t.qtd) + \"</td><td>\" + esc(t.nome) + \"</td>\" + (comPreco ? '<td class=\"n\">' + (t.preco != null ? brl(t.preco) : \"—\") + '</td><td class=\"n\">' + (t.total != null ? brl(t.total) : \"—\") + \"</td>\" : \"\") + \"</tr>\";\r\n      }).join(\"\") + \"</table>\"\r\n      : '<div class=\"vazio\">Nenhum produto utilizado neste atendimento.</div>') + \"</section>\";\r\n    h += '<section><h2>Valor do atendimento</h2>';\r\n    if (mo.length) {\r\n      h += '<table><tr><th>Mão de obra</th><th class=\"n\">Qtd</th><th class=\"n\">Valor unit.</th><th class=\"n\">Total</th></tr>' + mo.map(function (x) {\r\n        return \"<tr><td>\" + esc(x.descricao) + '</td><td class=\"n\">' + esc(x.qtd) + \" \" + esc(String(x.unidade || \"\").toLowerCase()) + '</td><td class=\"n\">' + brl(x.preco) + '</td><td class=\"n\">' + brl(x.qtd * (x.preco || 0)) + \"</td></tr>\";\r\n      }).join(\"\") + (valor != null && Math.abs(valor - somaMO) > 0.009 ? '<tr><td colspan=\"3\">Ajuste no fechamento</td><td class=\"n\">' + brl(valor - somaMO) + \"</td></tr>\" : \"\") + \"</table>\";\r\n    }\r\n    var matTodos = (f.mat || []).filter(function (x) { return x && x.qtd > 0; });\r\n    var nomesProd = {};\r\n    if (comPreco) P.forEach(function (t) { if (t.total != null) nomesProd[chave(t.nome)] = 1; });\r\n    var mat = comPreco ? matTodos.filter(function (x) { return !nomesProd[chave(x.descricao)]; }) : matTodos;\r\n    if (mat.length) {\r\n      h += '<table style=\"margin-top:6px\"><tr><th>Material</th><th class=\"n\">Qtd</th><th class=\"n\">Valor unit.</th><th class=\"n\">Total</th></tr>' + mat.map(function (x) {\r\n        return \"<tr><td>\" + esc(x.descricao) + '</td><td class=\"n\">' + esc(x.qtd) + '</td><td class=\"n\">' + brl(x.preco) + '</td><td class=\"n\">' + brl(x.qtd * (x.preco || 0)) + \"</td></tr>\";\r\n      }).join(\"\") + \"</table>\";\r\n    }\r\n    var somaProd = P.reduce(function (s, t) { return s + (t.total || 0); }, 0);\r\n    var descProd = comPreco ? Math.min(somaProd, Math.max(0, Number(c.descontoProd) || 0)) : 0;\r\n    var somaMat = mat.reduce(function (t, x) { return t + x.qtd * (x.preco || 0); }, 0);\r\n    var baseMO = valor != null ? valor : mo.length ? somaMO : null;\r\n    if (comPreco) {\r\n      h += '<div class=\"tempo\"><span>Produtos</span><span>' + brl(somaProd) + \"</span></div>\";\r\n      if (descProd > 0.009) h += '<div class=\"tempo\"><span>Desconto do orçamento</span><span>− ' + brl(descProd) + \"</span></div>\";\r\n    }\r\n    var total = comPreco ? Math.round(((baseMO || 0) + somaProd - descProd + somaMat) * 100) / 100 : f.valorTotal != null ? f.valorTotal : valor != null ? valor + somaMat : null;\r\n    h += total != null ? '<div class=\"tot\"><span>Valor fechado do atendimento</span><b>' + brl(total) + \"</b></div>\" : '<div class=\"vazio\">Valor não informado no fechamento.</div>';\r\n    h += \"</section>\";\r\n    if (fotos.length) h += '<section class=\"quebra\"><h2>Fotos do local</h2><div class=\"fotos\">' + fotos.map(function (u, i) { return '<img src=\"' + esc(u) + '\" alt=\"Foto ' + (i + 1) + '\">'; }).join(\"\") + \"</div></section>\";\r\n    var assImg = rel.assinatura && String(rel.assinatura).charAt(0) === \"/\" ? rel.assinatura : \"\";\r\n    h += '<section><h2>Recebimento do serviço</h2><div class=\"ass\"><div><div class=\"cx\">' + (assImg ? '<img src=\"' + esc(assImg) + '\" alt=\"Assinatura do cliente\">' : \"\") + '</div><div class=\"leg\">Assinatura do cliente' +\r\n      (rel.assinNome ? \" · \" + esc(rel.assinNome) : \" · nome legível: ______________________________\") + (assImg && rel.quando ? \" · \" + esc(rel.quando) : \"\") + '</div></div>' +\r\n      '<div><div class=\"cx\" style=\"height:40px\"><b style=\"font-size:12px\">' + esc(tecnicos) + '</b></div><div class=\"leg\">Técnico responsável</div></div></div></section>';\r\n    h += '<div class=\"rod\"><span>Âncora Segurança · atendimento@ancoraseguranca.com.br</span><span>Documento emitido em ' + data(Date.now()) + \" \" + hora(Date.now()) + \"</span></div>\";\r\n    return { titulo: \"OS-\" + c.num + \" · via do cliente\", css: css, corpo: h + \"</div>\" };\r\n  }\r\n\r\n\r\n  function montar(c, opts) {\r\n    var p = partes(c, opts);\r\n    return '<!DOCTYPE html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>' + esc(p.titulo) + \"</title><style>\" + p.css + \"</style></head><body>\" + p.corpo + \"</body></html>\";\r\n  }\r\n  function nomeArquivo(c) {\r\n    var cli = String(c.cliente || \"cliente\").replace(/[\\\\/:*?\"<>|]/g, \"\").replace(/\\s+/g, \" \").trim().slice(0, 80);\r\n    return (\"OS-\" + c.num + \" - \" + cli + \" - via do cliente\").slice(0, 120) + \".pdf\";\r\n  }\r\n  function lib(win) {\r\n    if (win.html2pdf) return Promise.resolve();\r\n    return new Promise(function (ok, erro) {\r\n      var s = win.document.createElement(\"script\"); s.src = H2P;\r\n      s.onload = function () { win.html2pdf ? ok() : erro(new Error(\"gerador de PDF indisponível\")); };\r\n      s.onerror = function () { erro(new Error(\"não foi possível carregar o gerador de PDF (verifique a internet)\")); };\r\n      win.document.head.appendChild(s);\r\n    });\r\n  }\r\n  function imagens(doc) {\r\n    return Promise.all([].slice.call(doc.images).map(function (im) {\r\n      return im.complete ? 0 : new Promise(function (ok) { im.onload = im.onerror = ok; setTimeout(ok, 8000); });\r\n    }));\r\n  }\r\n  /* Gera e baixa o PDF a partir da folha já desenhada na janela \"win\" */\r\n  function pdf(win, nome) {\r\n    var doc = win.document, folha = doc.querySelector(\".folha\");\r\n    return imagens(doc).then(function () { return lib(win); }).then(function () {\r\n      /* as opções são criadas dentro da própria janela: o html2pdf recusa listas vindas de outra janela */\r\n      var o = win.JSON.parse(JSON.stringify({\r\n        margin: [10, 10, 10, 10], filename: nome,\r\n        image: { type: \"jpeg\", quality: 0.92 },\r\n        html2canvas: { scale: 2, useCORS: true, backgroundColor: \"#ffffff\", windowWidth: 820 },\r\n        jsPDF: { unit: \"mm\", format: \"a4\", orientation: \"portrait\" },\r\n        pagebreak: { mode: [\"css\", \"legacy\"], avoid: [\"section:not(.quebra)\", \"tr\", \".fotos img\", \".ass\", \".tot\", \".tempo\"] }\r\n      }));\r\n      o.html2canvas.onclone = function (d) { d.documentElement.style.background = d.body.style.background = \"#fff\"; var f = d.querySelector(\".folha\"); if (f) f.style.cssText = \"padding:0;margin:0;box-shadow:none;max-width:186mm;border-radius:0;background:#fff\"; };\r\n      return win.html2pdf().set(o).from(folha).save();\r\n    });\r\n  }\r\n  /* Desenha a via numa janela escondida de largura fixa e baixa o PDF (mesmo layout no celular e no computador) */\r\n  function baixarPdf(c) {\r\n    var velho = document.getElementById(\"via-pdf-frame\");\r\n    if (velho) velho.remove();\r\n    var fr = document.createElement(\"iframe\");\r\n    fr.id = \"via-pdf-frame\"; fr.setAttribute(\"aria-hidden\", \"true\"); fr.tabIndex = -1;\r\n    fr.style.cssText = \"position:fixed;left:-10000px;top:0;width:820px;height:1200px;border:0\";\r\n    document.body.appendChild(fr);\r\n    var d = fr.contentWindow.document;\r\n    d.open(); d.write(montar(c)); d.close();\r\n    return pdf(fr.contentWindow, nomeArquivo(c)).then(function (r) { setTimeout(function () { fr.remove(); }, 1500); return r; }, function (e) { fr.remove(); throw e; });\r\n  }\r\n  /* Página pública: desenha a via com a barra de ações (baixar PDF / imprimir) */\r\n  function abrirPublica(c) {\r\n    var p = partes(c, { publico: true });\r\n    document.title = p.titulo + \" · Âncora Segurança\";\r\n    var st = document.createElement(\"style\"); st.textContent = p.css; document.head.appendChild(st);\r\n    document.body.innerHTML = '<div class=\"vbar\" data-html2canvas-ignore=\"true\"><div class=\"t\">Via do cliente · OS ' + esc(c.num) + \"<small>\" + esc(c.cliente || \"\") + '</small></div><button type=\"button\" class=\"y\" id=\"vb-pdf\">Baixar PDF</button><button type=\"button\" id=\"vb-print\">Imprimir</button></div>' + p.corpo;\r\n    document.getElementById(\"vb-print\").onclick = function () { window.print(); };\r\n    var bt = document.getElementById(\"vb-pdf\");\r\n    bt.onclick = function () {\r\n      bt.disabled = true; bt.textContent = \"Gerando PDF…\";\r\n      baixarPdf(c).catch(function (e) { alert(\"Não foi possível gerar o PDF: \" + e.message + \". Use o botão Imprimir e escolha “Salvar como PDF”.\"); })\r\n        .then(function () { bt.disabled = false; bt.textContent = \"Baixar PDF\"; });\r\n    };\r\n  }\r\n  window.sgoVia = { partes: partes, montar: montar, nomeArquivo: nomeArquivo, pdf: pdf, baixarPdf: baixarPdf, abrirPublica: abrirPublica };\r\n})();</script><script>(function(){var u=location.pathname.replace(/\\/$/,\"\")+\"/dados\";fetch(u,{credentials:\"omit\",cache:\"no-store\"}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(c){window.sgoVia.abrirPublica(c)}).catch(function(){document.getElementById(\"vc-car\").textContent=\"Esta via não está disponível. Fale com a Âncora Segurança: atendimento@ancoraseguranca.com.br\"})})();</script></body></html>";
+var VIA_PAGINA = "<!DOCTYPE html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"robots\" content=\"noindex, nofollow\"><meta name=\"theme-color\" content=\"#141414\"><link rel=\"icon\" href=\"/img/logo-ancora.png\"><title>Via do cliente · Âncora Segurança</title></head><body style=\"margin:0;font:15px system-ui,sans-serif\"><p id=\"vc-car\" style=\"padding:28px\">Carregando a via do cliente…</p><script>/* Via do cliente da OS · montagem, PDF e página pública · v26\r\n   Usado na tela de OS (botões da via) e na página pública /v/<link> que o cliente abre.\r\n   Mostra só o que o cliente precisa: atendimento, tempo no local, produtos, valor fechado,\r\n   resolução, fotos e assinatura. Não mostra histórico interno nem motivo de ajuste. */\r\n(function () {\r\n  \"use strict\";\r\n  var H2P = \"https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js\";\r\n  function esc(s) { return String(s == null ? \"\" : s).replace(/[&<>\"']/g, function (c) { return { \"&\": \"&amp;\", \"<\": \"&lt;\", \">\": \"&gt;\", '\"': \"&quot;\", \"'\": \"&#39;\" }[c]; }); }\r\n  function brl(v) { return (Number(v) || 0).toLocaleString(\"pt-BR\", { style: \"currency\", currency: \"BRL\" }); }\r\n  function p2(n) { return (n < 10 ? \"0\" : \"\") + n; }\r\n  var TZ = { timeZone: \"America/Sao_Paulo\" };\r\n  function data(ms) { try { return new Date(ms).toLocaleDateString(\"pt-BR\", TZ); } catch (e) { var d = new Date(ms); return p2(d.getDate()) + \"/\" + p2(d.getMonth() + 1) + \"/\" + d.getFullYear(); } }\r\n  function hora(ms) { try { return new Date(ms).toLocaleTimeString(\"pt-BR\", { timeZone: \"America/Sao_Paulo\", hour: \"2-digit\", minute: \"2-digit\" }); } catch (e) { var d = new Date(ms); return p2(d.getHours()) + \":\" + p2(d.getMinutes()); } }\r\n  function dataIso(s) { var m = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(s || \"\"); return m ? m[3] + \"/\" + m[2] + \"/\" + m[1] : \"\"; }\r\n  function durTxt(min) { min = Math.max(0, Math.round(min || 0)); var h = Math.floor(min / 60), m = min % 60; return h ? h + \" h\" + (m ? \" \" + p2(m) + \" min\" : \"\") : m + \" min\"; }\r\n  function qtdTxt(q) { var s = String(q == null ? \"\" : q).trim(); return s.replace(/x$/i, \"\"); }\r\n  function tipoTxt(c) {\r\n    if (c.tipo === \"ret\" || c.tipo === \"gar\") return (c.tipo === \"ret\" ? \"Retrabalho\" : \"Garantia\") + (c.vinculo && c.vinculo.origemNum ? \" da OS \" + c.vinculo.origemNum : \"\") + (c.sub ? \" · \" + c.sub : \"\");\r\n    if (c.tipo === \"prev\") return \"Manutenção preventiva\" + (c.sub ? \" · \" + c.sub : \"\");\r\n    if (c.tipo === \"manut\") return \"Manutenção\" + (c.sub ? \" · \" + c.sub : \"\");\r\n    if (c.tipo === \"monit\") return \"Monitoramento\" + (c.sub ? \" · \" + c.sub : \"\");\r\n    if (c.tipo === \"visita\") return \"Visita técnica / orçamento\";\r\n    return \"Instalação\";\r\n  }\r\n  function docCampo(c) {\r\n    var raw = String(c.documento || c.cpf || c.cnpj || \"\").trim();\r\n    var d = raw.replace(/\\D+/g, \"\");\r\n    if (!raw) return { label: \"CPF/CNPJ\", valor: \"—\" };\r\n    if (d.length === 14) return { label: \"CNPJ\", valor: d.replace(/^(\\d{2})(\\d{3})(\\d{3})(\\d{4})(\\d{2})$/, \"$1.$2.$3/$4-$5\") };\r\n    if (d.length === 11) return { label: \"CPF\", valor: d.replace(/^(\\d{3})(\\d{3})(\\d{3})(\\d{2})$/, \"$1.$2.$3-$4\") };\r\n    return { label: \"CPF/CNPJ\", valor: raw };\r\n  }\r\n\r\n  function visitas(c) {\r\n    var v = (c.fech && c.fech.visitas && c.fech.visitas.length ? c.fech.visitas : (c.visitas || [])).filter(function (x) { return x && x.ci; });\r\n    if (!v.length && c.ci) v = [{ ci: c.ci, co: c.co, pausaMs: c.pausaMs }];\r\n    return v.map(function (x) { return { ci: x.ci, co: x.co, min: x.min != null ? x.min : (x.co ? Math.max(0, x.co - x.ci - (Number(x.pausaMs) || 0)) / 6e4 : 0) }; });\r\n  }\r\n  function chave(s) { return String(s || \"\").normalize(\"NFD\").replace(/[\\u0300-\\u036f]/g, \"\").toLowerCase().replace(/[^a-z0-9]+/g, \" \").trim(); }\r\n  function qtdNum(q) { var n = parseFloat(String(q == null ? \"\" : q).replace(\",\", \".\").replace(/x$/i, \"\")); return isFinite(n) ? n : 0; }\r\n  function acharPreco(tabela, nome) {\r\n    var k = chave(nome);\r\n    if (!k) return null;\r\n    if (tabela[k]) return tabela[k];\r\n    var keys = Object.keys(tabela), i, hit = null;\r\n    for (i = 0; i < keys.length; i++) {\r\n      if (keys[i] === k || keys[i].indexOf(k + \" \") === 0 || k.indexOf(keys[i] + \" \") === 0) { if (hit) return null; hit = tabela[keys[i]]; }\r\n    }\r\n    return hit;\r\n  }\r\n  function produtos(c) {\r\n    var tabela = {};\r\n    (c.produtosVia || c.produtosOrc || []).forEach(function (p) { if (p && p.nome) tabela[chave(p.nome)] = p; });\r\n    return (c.itens || []).map(function (t) {\r\n      var q = t.st === \"aplicado\" && t.usado != null && t.usado !== \"\" ? t.usado : t.qtd;\r\n      var qn = qtdNum(q);\r\n      var via = acharPreco(tabela, t.nome);\r\n      var unit = t.preco != null && t.preco !== \"\" ? Number(t.preco) : via && via.preco != null ? Number(via.preco) : null;\r\n      var total = unit != null && isFinite(unit) ? Math.round(qn * unit * 100) / 100 : null;\r\n      return { qtd: qtdTxt(q), nome: t.nome, preco: unit != null && isFinite(unit) ? unit : null, total: total };\r\n    }).filter(function (t) { return t.nome && String(t.qtd) !== \"0\"; });\r\n  }\r\n\r\n  function partes(c, opts) {\r\n    opts = opts || {};\r\n    var f = c.fech || {}, rel = c.rel || {}, V = visitas(c), P = produtos(c);\r\n    var minutos = f.minutos != null ? f.minutos : V.reduce(function (s, v) { return s + (v.min || 0); }, 0);\r\n    var fotos = (rel.fotos || []).filter(function (u) { return String(u).charAt(0) === \"/\"; });\r\n    var mo = (f.mo || []).filter(function (x) { return x.qtd > 0; });\r\n    var valor = f.valorMO != null ? f.valorMO : null;\r\n    var somaMO = mo.reduce(function (s, x) { return s + x.qtd * (x.preco || 0); }, 0);\r\n    var tecnicos = (f.pessoas && f.pessoas.length ? f.pessoas.join(\", \") : \"\") || c.tecnico || \"—\";\r\n    var aux = f.auxiliar || c.auxiliar;\r\n    var quando = c.finDate ? dataIso(c.finDate) : (f.quando ? data(f.quando) : data(Date.now()));\r\n    var css = \"@page{size:A4;margin:12mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}\" +\r\n      \"body{margin:0;font:12px/1.45 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#141414}\" +\r\n      \".top{display:flex;align-items:center;gap:14px;border-bottom:4px solid #FFD200;padding-bottom:10px}.top img{width:58px;height:58px;object-fit:contain}\" +\r\n      \".top .emp{flex:1}.top .emp b{display:block;font-size:17px;letter-spacing:.3px}.top .emp span{color:#555;font-size:11px}\" +\r\n      \".top .os{text-align:right}.top .os .k{display:inline-block;background:#141414;color:#FFD200;font-weight:800;font-size:10.5px;letter-spacing:.6px;text-transform:uppercase;padding:3px 8px;border-radius:4px}\" +\r\n      \".top .os .n{font-size:20px;font-weight:800;margin-top:4px}.top .os .d{color:#555;font-size:11px}\" +\r\n      \"h2{font-size:11px;letter-spacing:.7px;text-transform:uppercase;color:#141414;margin:16px 0 6px;padding-bottom:4px;border-bottom:1px solid #ddd}\" +\r\n      \".g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 18px}.g .l{font-size:9.5px;letter-spacing:.5px;text-transform:uppercase;color:#666}.g .v{font-weight:600}\" +\r\n      \"table{width:100%;border-collapse:collapse}th{font-size:9.5px;letter-spacing:.5px;text-transform:uppercase;color:#666;text-align:left;font-weight:600;padding:4px 6px;border-bottom:1px solid #ccc}\" +\r\n      \"td{padding:5px 6px;border-bottom:1px solid #eee;vertical-align:top}td.n,th.n{text-align:right;white-space:nowrap}td.q{width:60px;font-weight:700}\" +\r\n      \".tot{display:flex;justify-content:space-between;align-items:center;background:#141414;color:#fff;border-radius:6px;padding:9px 12px;margin-top:8px}.tot b{color:#FFD200;font-size:17px}\" +\r\n      \".tempo{display:flex;justify-content:space-between;background:#f4f4f0;border-radius:6px;padding:7px 10px;margin-top:6px;font-weight:600}\" +\r\n      \".rel{white-space:pre-wrap;background:#f7f7f3;border-left:3px solid #FFD200;padding:8px 10px;border-radius:0 6px 6px 0}\" +\r\n      \".fotos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.fotos img{width:100%;height:150px;object-fit:cover;border-radius:6px;border:1px solid #ddd;display:block}\" +\r\n      \".ass{display:grid;grid-template-columns:1.3fr 1fr;gap:24px;margin-top:6px;align-items:end;break-inside:avoid}\" +\r\n      \".ass .cx{border-bottom:1.5px solid #141414;height:90px;display:flex;align-items:flex-end;justify-content:center}.ass .cx img{max-height:86px;max-width:100%}\" +\r\n      \".ass .leg{font-size:10.5px;color:#444;margin-top:4px}.vazio{color:#777;font-style:italic}\" +\r\n      \".rod{margin-top:18px;border-top:1px solid #ddd;padding-top:6px;font-size:10px;color:#666;display:flex;justify-content:space-between;gap:10px}\" +\r\n      \"section{break-inside:avoid}.quebra{break-inside:auto}\" +\r\n      \".folha{max-width:186mm;margin:0 auto;background:#fff}\" +\r\n      \"@media screen{body{background:#ecece8}.folha{padding:14mm 12mm;margin:16px auto;box-shadow:0 2px 14px #0000001f;border-radius:4px}}\" +\r\n      \".vbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#141414;color:#fff;padding:10px 16px;border-bottom:4px solid #FFD200}.vbar .t{flex:1;min-width:180px;font-weight:700}.vbar .t small{display:block;font-weight:500;color:#bdbdb5}\" +\r\n      \".vbar button{font:700 14px Inter,system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:9px;border:0;cursor:pointer;background:#fff;color:#141414}.vbar button.y{background:#FFD200}.vbar button:focus-visible{outline:3px solid #FFD200;outline-offset:2px}.vbar button:disabled{opacity:.55;cursor:wait}\" +\r\n      \"@media print{.vbar{display:none}body{background:#fff}.folha{padding:0;margin:0;box-shadow:none;max-width:none}}\" +\r\n      \"@media screen and (max-width:640px){.folha{padding:16px 14px;margin:0;border-radius:0;box-shadow:none}.g{grid-template-columns:1fr 1fr}.top{flex-wrap:wrap}.top .os{text-align:left;width:100%}.fotos{grid-template-columns:1fr 1fr}.fotos img{height:120px}.ass{grid-template-columns:1fr}td,th{padding:5px 4px}}\";\r\n    var h = '<div class=\"folha\">';\r\n    h += '<div class=\"top\"><img src=\"/img/logo-ancora.png\" alt=\"\"><div class=\"emp\"><b>ÂNCORA SEGURANÇA</b><span>Portaria remota · monitoramento · segurança eletrônica</span></div>' +\r\n      '<div class=\"os\"><span class=\"k\">Via do cliente</span><div class=\"n\">OS Nº ' + esc(c.num) + '</div><div class=\"d\">Finalizada em ' + esc(quando) + '</div></div></div>';\r\n    var doc = docCampo(c);\r\n    h += '<section><h2>Cliente e serviço</h2><div class=\"g\">' +\r\n      '<div><div class=\"l\">Cliente</div><div class=\"v\">' + esc(c.cliente || \"—\") + '</div></div>' +\r\n      '<div><div class=\"l\">' + esc(doc.label) + '</div><div class=\"v\">' + esc(doc.valor) + '</div></div>' +\r\n      '<div><div class=\"l\">Cidade</div><div class=\"v\">' + esc(c.cidade || \"—\") + '</div></div>' +\r\n      '<div><div class=\"l\">Tipo de atendimento</div><div class=\"v\">' + esc(tipoTxt(c)) + '</div></div>' +\r\n      '<div style=\"grid-column:span 2\"><div class=\"l\">Serviço</div><div class=\"v\">' + esc(c.servico || \"—\") + '</div></div>' +\r\n      '<div><div class=\"l\">Orçamento</div><div class=\"v\">' + esc((c.orcamento && c.orcamento.num) || c.orc || \"—\") + '</div></div>' +\r\n      '</div></section>';\r\n    h += '<section><h2>Atendimento no local</h2><div class=\"g\" style=\"margin-bottom:6px\">' +\r\n      '<div><div class=\"l\">Equipe técnica</div><div class=\"v\">' + esc(c.tecnico || \"—\") + '</div></div>' +\r\n      '<div><div class=\"l\">Técnico(s)</div><div class=\"v\">' + esc(tecnicos) + '</div></div>' +\r\n      '<div><div class=\"l\">Auxiliar</div><div class=\"v\">' + esc(aux || \"—\") + '</div></div></div>';\r\n    if (V.length) {\r\n      h += '<table><tr><th>Data</th><th>Chegada</th><th>Saída</th><th class=\"n\">Tempo</th></tr>' + V.map(function (v) {\r\n        return \"<tr><td>\" + data(v.ci) + \"</td><td>\" + hora(v.ci) + \"</td><td>\" + (v.co ? hora(v.co) : \"—\") + '</td><td class=\"n\">' + (v.co ? durTxt(v.min) : \"—\") + \"</td></tr>\";\r\n      }).join(\"\") + \"</table>\";\r\n    }\r\n    h += '<div class=\"tempo\"><span>Tempo total no local</span><span>' + (minutos > 0 ? durTxt(minutos) : \"—\") + \"</span></div></section>\";\r\n    h += '<section><h2>O que foi feito</h2><div class=\"rel\">' + (rel.texto ? esc(rel.texto) : '<span class=\"vazio\">Sem descrição registrada.</span>') + \"</div></section>\";\r\n    var comPreco = P.some(function (t) { return t.total != null; });\r\n    h += '<section class=\"quebra\"><h2>Produtos utilizados</h2>' + (P.length\r\n      ? '<table><tr><th>Qtd</th><th>Produto</th>' + (comPreco ? '<th class=\"n\">Valor unit.</th><th class=\"n\">Total</th>' : \"\") + \"</tr>\" + P.map(function (t) {\r\n        return '<tr><td class=\"q\">' + esc(t.qtd) + \"</td><td>\" + esc(t.nome) + \"</td>\" + (comPreco ? '<td class=\"n\">' + (t.preco != null ? brl(t.preco) : \"—\") + '</td><td class=\"n\">' + (t.total != null ? brl(t.total) : \"—\") + \"</td>\" : \"\") + \"</tr>\";\r\n      }).join(\"\") + \"</table>\"\r\n      : '<div class=\"vazio\">Nenhum produto utilizado neste atendimento.</div>') + \"</section>\";\r\n    h += '<section><h2>Valor do atendimento</h2>';\r\n    if (mo.length) {\r\n      h += '<table><tr><th>Mão de obra</th><th class=\"n\">Qtd</th><th class=\"n\">Valor unit.</th><th class=\"n\">Total</th></tr>' + mo.map(function (x) {\r\n        return \"<tr><td>\" + esc(x.descricao) + '</td><td class=\"n\">' + esc(x.qtd) + \" \" + esc(String(x.unidade || \"\").toLowerCase()) + '</td><td class=\"n\">' + brl(x.preco) + '</td><td class=\"n\">' + brl(x.qtd * (x.preco || 0)) + \"</td></tr>\";\r\n      }).join(\"\") + (valor != null && Math.abs(valor - somaMO) > 0.009 ? '<tr><td colspan=\"3\">Ajuste no fechamento</td><td class=\"n\">' + brl(valor - somaMO) + \"</td></tr>\" : \"\") + \"</table>\";\r\n    }\r\n    var matTodos = (f.mat || []).filter(function (x) { return x && x.qtd > 0; });\r\n    var nomesProd = {};\r\n    if (comPreco) P.forEach(function (t) { if (t.total != null) nomesProd[chave(t.nome)] = 1; });\r\n    var mat = comPreco ? matTodos.filter(function (x) { return !nomesProd[chave(x.descricao)]; }) : matTodos;\r\n    if (mat.length) {\r\n      h += '<table style=\"margin-top:6px\"><tr><th>Material</th><th class=\"n\">Qtd</th><th class=\"n\">Valor unit.</th><th class=\"n\">Total</th></tr>' + mat.map(function (x) {\r\n        return \"<tr><td>\" + esc(x.descricao) + '</td><td class=\"n\">' + esc(x.qtd) + '</td><td class=\"n\">' + brl(x.preco) + '</td><td class=\"n\">' + brl(x.qtd * (x.preco || 0)) + \"</td></tr>\";\r\n      }).join(\"\") + \"</table>\";\r\n    }\r\n    var somaProd = P.reduce(function (s, t) { return s + (t.total || 0); }, 0);\r\n    var descProd = comPreco ? Math.min(somaProd, Math.max(0, Number(c.descontoProd) || 0)) : 0;\r\n    var somaMat = mat.reduce(function (t, x) { return t + x.qtd * (x.preco || 0); }, 0);\r\n    var baseMO = valor != null ? valor : mo.length ? somaMO : null;\r\n    if (comPreco) {\r\n      h += '<div class=\"tempo\"><span>Produtos</span><span>' + brl(somaProd) + \"</span></div>\";\r\n      if (descProd > 0.009) h += '<div class=\"tempo\"><span>Desconto do orçamento</span><span>− ' + brl(descProd) + \"</span></div>\";\r\n    }\r\n    var total = comPreco ? Math.round(((baseMO || 0) + somaProd - descProd + somaMat) * 100) / 100 : f.valorTotal != null ? f.valorTotal : valor != null ? valor + somaMat : null;\r\n    h += total != null ? '<div class=\"tot\"><span>Valor fechado do atendimento</span><b>' + brl(total) + \"</b></div>\" : '<div class=\"vazio\">Valor não informado no fechamento.</div>';\r\n    h += \"</section>\";\r\n    if (fotos.length) h += '<section class=\"quebra\"><h2>Fotos do local</h2><div class=\"fotos\">' + fotos.map(function (u, i) { return '<img src=\"' + esc(u) + '\" alt=\"Foto ' + (i + 1) + '\">'; }).join(\"\") + \"</div></section>\";\r\n    var assImg = rel.assinatura && String(rel.assinatura).charAt(0) === \"/\" ? rel.assinatura : \"\";\r\n    h += '<section><h2>Recebimento do serviço</h2><div class=\"ass\"><div><div class=\"cx\">' + (assImg ? '<img src=\"' + esc(assImg) + '\" alt=\"Assinatura do cliente\">' : \"\") + '</div><div class=\"leg\">Assinatura do cliente' +\r\n      (rel.assinNome ? \" · \" + esc(rel.assinNome) : \" · nome legível: ______________________________\") + (assImg && rel.quando ? \" · \" + esc(rel.quando) : \"\") + '</div></div>' +\r\n      '<div><div class=\"cx\" style=\"height:40px\"><b style=\"font-size:12px\">' + esc(tecnicos) + '</b></div><div class=\"leg\">Técnico responsável</div></div></div></section>';\r\n    h += '<div class=\"rod\"><span>Âncora Segurança · atendimento@ancoraseguranca.com.br</span><span>Documento emitido em ' + data(Date.now()) + \" \" + hora(Date.now()) + \"</span></div>\";\r\n    return { titulo: \"OS-\" + c.num + \" · via do cliente\", css: css, corpo: h + \"</div>\" };\r\n  }\r\n\r\n\r\n  function montar(c, opts) {\r\n    var p = partes(c, opts);\r\n    return '<!DOCTYPE html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>' + esc(p.titulo) + \"</title><style>\" + p.css + \"</style></head><body>\" + p.corpo + \"</body></html>\";\r\n  }\r\n  function nomeArquivo(c) {\r\n    var cli = String(c.cliente || \"cliente\").replace(/[\\\\/:*?\"<>|]/g, \"\").replace(/\\s+/g, \" \").trim().slice(0, 80);\r\n    return (\"OS-\" + c.num + \" - \" + cli + \" - via do cliente\").slice(0, 120) + \".pdf\";\r\n  }\r\n  function lib(win) {\r\n    if (win.html2pdf) return Promise.resolve();\r\n    return new Promise(function (ok, erro) {\r\n      var s = win.document.createElement(\"script\"); s.src = H2P;\r\n      s.onload = function () { win.html2pdf ? ok() : erro(new Error(\"gerador de PDF indisponível\")); };\r\n      s.onerror = function () { erro(new Error(\"não foi possível carregar o gerador de PDF (verifique a internet)\")); };\r\n      win.document.head.appendChild(s);\r\n    });\r\n  }\r\n  function imagens(doc) {\r\n    return Promise.all([].slice.call(doc.images).map(function (im) {\r\n      return im.complete ? 0 : new Promise(function (ok) { im.onload = im.onerror = ok; setTimeout(ok, 8000); });\r\n    }));\r\n  }\r\n  /* Gera e baixa o PDF a partir da folha já desenhada na janela \"win\" */\r\n  function pdf(win, nome) {\r\n    var doc = win.document, folha = doc.querySelector(\".folha\");\r\n    return imagens(doc).then(function () { return lib(win); }).then(function () {\r\n      /* as opções são criadas dentro da própria janela: o html2pdf recusa listas vindas de outra janela */\r\n      var o = win.JSON.parse(JSON.stringify({\r\n        margin: [10, 10, 10, 10], filename: nome,\r\n        image: { type: \"jpeg\", quality: 0.92 },\r\n        html2canvas: { scale: 2, useCORS: true, backgroundColor: \"#ffffff\", windowWidth: 820 },\r\n        jsPDF: { unit: \"mm\", format: \"a4\", orientation: \"portrait\" },\r\n        pagebreak: { mode: [\"css\", \"legacy\"], avoid: [\"section:not(.quebra)\", \"tr\", \".fotos img\", \".ass\", \".tot\", \".tempo\"] }\r\n      }));\r\n      o.html2canvas.onclone = function (d) { d.documentElement.style.background = d.body.style.background = \"#fff\"; var f = d.querySelector(\".folha\"); if (f) f.style.cssText = \"padding:0;margin:0;box-shadow:none;max-width:186mm;border-radius:0;background:#fff\"; };\r\n      return win.html2pdf().set(o).from(folha).save();\r\n    });\r\n  }\r\n  /* Desenha a via numa janela escondida de largura fixa e baixa o PDF (mesmo layout no celular e no computador) */\r\n  function baixarPdf(c) {\r\n    var velho = document.getElementById(\"via-pdf-frame\");\r\n    if (velho) velho.remove();\r\n    var fr = document.createElement(\"iframe\");\r\n    fr.id = \"via-pdf-frame\"; fr.setAttribute(\"aria-hidden\", \"true\"); fr.tabIndex = -1;\r\n    fr.style.cssText = \"position:fixed;left:-10000px;top:0;width:820px;height:1200px;border:0\";\r\n    document.body.appendChild(fr);\r\n    var d = fr.contentWindow.document;\r\n    d.open(); d.write(montar(c)); d.close();\r\n    return pdf(fr.contentWindow, nomeArquivo(c)).then(function (r) { setTimeout(function () { fr.remove(); }, 1500); return r; }, function (e) { fr.remove(); throw e; });\r\n  }\r\n  /* Página pública: desenha a via com a barra de ações (baixar PDF / imprimir) */\r\n  function abrirPublica(c) {\r\n    var p = partes(c, { publico: true });\r\n    document.title = p.titulo + \" · Âncora Segurança\";\r\n    var st = document.createElement(\"style\"); st.textContent = p.css; document.head.appendChild(st);\r\n    document.body.innerHTML = '<div class=\"vbar\" data-html2canvas-ignore=\"true\"><div class=\"t\">Via do cliente · OS ' + esc(c.num) + \"<small>\" + esc(c.cliente || \"\") + '</small></div><button type=\"button\" class=\"y\" id=\"vb-pdf\">Baixar PDF</button><button type=\"button\" id=\"vb-print\">Imprimir</button></div>' + p.corpo;\r\n    document.getElementById(\"vb-print\").onclick = function () { window.print(); };\r\n    var bt = document.getElementById(\"vb-pdf\");\r\n    bt.onclick = function () {\r\n      bt.disabled = true; bt.textContent = \"Gerando PDF…\";\r\n      baixarPdf(c).catch(function (e) { alert(\"Não foi possível gerar o PDF: \" + e.message + \". Use o botão Imprimir e escolha “Salvar como PDF”.\"); })\r\n        .then(function () { bt.disabled = false; bt.textContent = \"Baixar PDF\"; });\r\n    };\r\n  }\r\n  window.sgoVia = { partes: partes, montar: montar, nomeArquivo: nomeArquivo, pdf: pdf, baixarPdf: baixarPdf, abrirPublica: abrirPublica };\r\n})();</script><script>(function(){var u=location.pathname.replace(/\\/$/,\"\")+\"/dados\";fetch(u,{credentials:\"omit\",cache:\"no-store\"}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(c){window.sgoVia.abrirPublica(c)}).catch(function(){document.getElementById(\"vc-car\").textContent=\"Esta via não está disponível. Fale com a Âncora Segurança: atendimento@ancoraseguranca.com.br\"})})();</script></body></html>";
 var VIA_INDISP = "<!DOCTYPE html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"robots\" content=\"noindex\"><title>Via não disponível · Âncora Segurança</title></head><body style=\"margin:0;font:16px/1.5 system-ui,sans-serif;background:#f3f3ef;color:#141414\"><div style=\"max-width:520px;margin:12vh auto;background:#fff;border-radius:14px;padding:28px;box-shadow:0 0 0 1px #0000000f;border-top:6px solid #FFD200\"><img src=\"/img/logo-ancora.png\" alt=\"Âncora Segurança\" width=\"64\" height=\"64\"><h1 style=\"font-size:20px;margin:12px 0 6px\">Via não disponível</h1><p style=\"margin:0;color:#3d3d3d\">Este link não está mais disponível. Fale com a Âncora Segurança pelo e-mail atendimento@ancoraseguranca.com.br.</p></div></body></html>";
 
 // src/config.js · v27 — Configurações: integrações (chaves cifradas), chaves de acesso à API do SGO e banco de dados
@@ -4352,7 +4743,9 @@ async function geoDaOs(env, id) {
     }
   }
   const telefone = telOs || (telefones[0] && (telefones[0].texto || telefones[0].numero)) || "";
-  const contato = parceiro ? String(parceiro.contato || "").replace(/\s+/g, " ").trim() : "";
+  const contatoParc = parceiro ? String(parceiro.contato || "").replace(/\s+/g, " ").trim() : "";
+  const doTicket = await comContatoDoTicket(env, d, { telefones, telefone, contato: contatoParc });
+  const contato = doTicket.contato || contatoParc;
   const email = parceiro ? String(parceiro.email || "").replace(/\s+/g, " ").trim() : "";
   const kmTxt = geoKmTxt(kmBase);
   let resumo = regiao || "Sem cidade";
@@ -4374,9 +4767,10 @@ async function geoDaOs(env, id) {
     resumo,
     regiao,
     kmBase,
-    telefone,
-    telefones,
+    telefone: doTicket.telefone || telefone,
+    telefones: doTicket.telefones || telefones,
     contato,
+    ticketPor: doTicket.ticketPor || "",
     email,
     documento: parceiro ? fmtCpfCnpj(parceiro.documento || "") : fmtCpfCnpj(d.documento || d.cpf || d.cnpj || ""),
     endereco: enderecoCurto,
@@ -4416,9 +4810,74 @@ async function avisarTecnicoPush(env, usuarioId, os) {
     console.warn("[sgo] push técnico falhou:", e && e.message ? e.message : e);
   }
 }
+// Notas internas da O.S.: só equipe interna (técnicos e escritório). Ficam numa tabela à parte,
+// fora de ordens_servico.dados, para nunca entrar em PDF, relatório ou link do cliente.
+async function garantirOsNotas(env) {
+  if (garantirOsNotas.ok) return;
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS os_notas_internas (id TEXT PRIMARY KEY, os_id TEXT NOT NULL, autor_id TEXT, autor_nome TEXT, autor_perfil TEXT, texto TEXT NOT NULL, criado_em BIGINT NOT NULL, apagado_em BIGINT)").run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS os_notas_internas_os_idx ON os_notas_internas (os_id, criado_em)").run();
+  garantirOsNotas.ok = true;
+}
+async function osNotasRota(request, env, url, u, podeEscrever) {
+  await garantirOsNotas(env);
+  const metodo = request.method;
+  let b = {};
+  if (metodo !== "GET") {
+    try { b = await lerJson(request, 1e4); } catch { return json({ erro: "Dados inválidos" }, 400); }
+  }
+  const osId = String((metodo === "GET" ? url.searchParams.get("id") : b.osId) || "");
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(osId)) return json({ erro: "Identificador inválido" }, 400);
+  const row = await env.DB.prepare("SELECT id, dados FROM ordens_servico WHERE id = ?").bind(osId).first();
+  if (!row) return json({ erro: "OS não encontrada." }, 404);
+  const listar = async () => {
+    const { results } = await env.DB.prepare(
+      "SELECT id, autor_id, autor_nome, autor_perfil, texto, criado_em FROM os_notas_internas WHERE os_id = ? AND apagado_em IS NULL ORDER BY criado_em ASC"
+    ).bind(osId).all();
+    return (results || []).map((r) => ({
+      id: r.id,
+      autorId: r.autor_id,
+      autor: r.autor_nome || "",
+      perfil: r.autor_perfil || "",
+      texto: r.texto || "",
+      quando: new Date(Number(r.criado_em)).toISOString(),
+      minha: String(r.autor_id) === String(u.id),
+    }));
+  };
+  if (metodo === "GET") return json({ notas: await listar() });
+  if (metodo === "POST") {
+    let d = {};
+    try { d = JSON.parse(row.dados || "{}"); } catch { d = {}; }
+    if (!podeEscrever(d)) return json({ erro: "Você não pode anotar nesta OS." }, 403);
+    const texto = String(b.texto == null ? "" : b.texto).replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 2000);
+    if (!texto) return json({ erro: "Escreva a nota." }, 400);
+    // id vindo do app evita nota em dobro quando o envio é repetido
+    const pedido = String(b.id || "");
+    const id = /^[A-Za-z0-9_-]{6,40}$/.test(pedido) ? "nt-" + pedido : "nt-" + crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+    const ja = await env.DB.prepare("SELECT id FROM os_notas_internas WHERE id = ?").bind(id).first();
+    if (!ja) {
+      await env.DB.prepare("INSERT INTO os_notas_internas (id, os_id, autor_id, autor_nome, autor_perfil, texto, criado_em) VALUES (?,?,?,?,?,?,?)")
+        .bind(id, osId, String(u.id), txt(u.nome || u.login, 80), String(u.perfil || ""), texto, Date.now()).run();
+    }
+    return json({ ok: true, notas: await listar() });
+  }
+  if (metodo === "DELETE") {
+    const id = String(b.id || "");
+    const n = await env.DB.prepare("SELECT autor_id FROM os_notas_internas WHERE id = ? AND os_id = ? AND apagado_em IS NULL").bind(id, osId).first();
+    if (!n) return json({ erro: "Nota não encontrada." }, 404);
+    if (String(n.autor_id) !== String(u.id) && !ehAdmin(u)) return json({ erro: "Só quem escreveu pode apagar a nota." }, 403);
+    await env.DB.prepare("UPDATE os_notas_internas SET apagado_em = ? WHERE id = ?").bind(Date.now(), id).run();
+    return json({ ok: true, notas: await listar() });
+  }
+  return json({ erro: "Método não suportado." }, 405);
+}
 async function rotaTecnico(request, env, url, u) {
   const caminho = url.pathname;
   if (u.perfil !== "tecnico") return json({ erro: "Dispon\xEDvel s\xF3 para o perfil T\xE9cnico." }, 403);
+  if (caminho === "/api/tecnico/os/notas") {
+    // lê as notas de qualquer OS (o técnico seguinte vê as do anterior); escreve só quem está ou esteve na OS
+    return osNotasRota(request, env, url, u, (d) =>
+      minha(d, u) || idTecIgual(d.tecnicoId, u.id) || !!(d.envio && idTecIgual(d.envio.tecnicoId, u.id)));
+  }
   if (caminho === "/api/tecnico/preventivas" && request.method === "GET") {
     const agora = new Date();
     const pad = (n) => (n < 10 ? "0" : "") + n;
@@ -4577,7 +5036,8 @@ async function rotaTecnico(request, env, url, u) {
         criado_por: s.criado_por || ""
       })).filter((s) => s.faltam > 0);
     } catch (e) {}
-    return json({ docs: await listar(env, u), materiais, agora: Date.now(), eu: { id: u.id, nome: u.nome, equipe: u.equipe } });
+    const lista = await listar(env, u);
+    return json({ docs: lista.docs, resolvidas: lista.resolvidas, materiais, agora: Date.now(), eu: { id: u.id, nome: u.nome, equipe: u.equipe } });
   }
   if (caminho === "/api/tecnico/testes" && request.method === "GET") {
     const r = await listarTestes(env, u);
@@ -4792,7 +5252,7 @@ var CRM_CONTRATOS_PADRAO = [
   { id: "acesso", nome: "Controle de acesso", modo: "mensal", venda: 3, equipe: 2 }, { id: "monit", nome: "Monitoramento 24 horas", modo: "primeira", venda: 80, equipe: 20 },
   { id: "comodato", nome: "Comodato de equipamentos", modo: "primeira", venda: 80, equipe: 20 }, { id: "comodmonit", nome: "Comodato + monitoramento", modo: "primeira", venda: 80, equipe: 20 },
   { id: "rastreio", nome: "Rastreamento", modo: "primeira", venda: 80, equipe: 20 }];
-var CRM_CONTRATO_POR_SERVICO = { "Portaria remota": "portaria", "Portaria híbrida": "hibrida", "Controle de acesso": "acesso", "Alarme monitorado": "monit" };
+var CRM_CONTRATO_POR_SERVICO = { "Portaria remota": "portaria", "Portaria híbrida": "hibrida", "Controle de acesso": "acesso", "Alarme monitorado": "monit", "Rastreamento monitorado": "rastreio" };
 var CRM_REGRAS_PADRAO = { execucao: { venda: 3, equipe: 2 }, recorrente: { implantacao: false, inicio: 0 }, contratos: CRM_CONTRATOS_PADRAO, pesos: { auxiliar: 1, apoio: 1 } };
 var crmHoje = () => isoDia(Date.now());
 async function crmProxCod(env) {
@@ -5042,7 +5502,7 @@ function crmCalcComissao(o, R) {
   // Execução: paga uma vez (base = valor total). Recorrente: o TIPO DE CONTRATO define a forma —
   // "mensal" = % de cada mensalidade, todo mês, pelo prazo do contrato (0 = até o encerramento);
   // "primeira" = % da 1ª parcela, uma vez. Implantação (uma vez, na 1ª) se marcado nas regras.
-  const tvx = o.tv || (["Portaria remota", "Portaria híbrida", "Alarme monitorado"].includes(o.servico) ? "recorrente" : "execucao"), rec = tvx === "recorrente" || tvx === "misto", misto = tvx === "misto";
+  const tvx = o.tv || (["Portaria remota", "Portaria híbrida", "Alarme monitorado", "Rastreamento monitorado", "Postos de serviço"].includes(o.servico) ? "recorrente" : "execucao"), rec = tvx === "recorrente" || tvx === "misto", misto = tvx === "misto";
   const RR = R.recorrente || {}, pesos = R.pesos || {}, lista = Array.isArray(R.contratos) && R.contratos.length ? R.contratos : CRM_CONTRATOS_PADRAO;
   const tc = rec ? lista.find((t) => t.id === o.modalidade) || lista.find((t) => t.id === CRM_CONTRATO_POR_SERVICO[o.servico]) || lista[0] : null;
   const unica = !rec || tc.modo === "primeira", r = rec ? tc : R.execucao || {};
@@ -5188,6 +5648,7 @@ async function cadRotas(request,env,url,u){const foto=await produtoFotoCad(reque
 /* Análise financeira: do orçamento (Usuários › Orçamentos) e da OS finalizada / Relatório financeiro (Usuários › Quadro de OS) */
 function verFinanceiro(u){return ehAdmin(u)||!!(u&&u.ver_financeiro)}
 function verFinOs(u){return ehAdmin(u)||!!(u&&u.ver_fin_os)}
+function verValCtr(u){return ehAdmin(u)||!!(u&&u.ver_val_ctr)}
 function podeBonificar(u){return ehAdmin(u)||!!(u&&u.bonifica_os)}
 function cmpAutoriza(u){return ehAdmin(u)||!!(u&&u.autoriza_sc)}
 async function cmpFila(env,u){const[osR,scR,cotR,pedR]=await env.DB.batch([env.DB.prepare("SELECT id, num, stage, dados, atualizado_em FROM ordens_servico WHERE stage < 7"),env.DB.prepare("SELECT * FROM compras_solicitacoes WHERE status IN ('pendente','aberto','cotacao','comprado') ORDER BY criado_em DESC LIMIT 300"),env.DB.prepare("SELECT id, num, status, dados, criado_em, atualizado_em FROM compras_cotacoes ORDER BY criado_em DESC LIMIT 60"),env.DB.prepare("SELECT * FROM compras_pedidos ORDER BY criado_em DESC LIMIT 60")]);const cat=await cmpCatalogo(env);const naCot=new Map;for(const c of cotR.results){if(c.status!=="aberta")continue;const d=JSON.parse(c.dados);for(const l of d.linhas||[])for(const o of l.origem||[])naCot.set(o.tipo==="os"?"os:"+o.os_id+":"+o.idx:cmpScChave(o.id,o.idx),c.num)}const prodInfo=pid=>{const p=pid?cat.porId.get(pid):null;return p?{id:p.id,codigo:p.codigo,descricao:p.descricao,unidade:p.unidade,estoque:p.estoque,custo:p.custo}:null};const origens=[];for(const r of osR.results){let d;try{d=JSON.parse(r.dados)}catch{continue}const stageOs=Number.isFinite(Number(d.stage))?Number(d.stage):Number(r.stage);if(!(stageOs>=1&&stageOs<=3))continue;const itens=[];(d.itens||[]).forEach((it,idx)=>{if(it.st!=="comprar"&&it.st!=="comprado")return;const k="os:"+r.id+":"+idx;const st=it.st==="comprado"?"comprado":naCot.has(k)?"cotacao":"aberto";itens.push({chave:k,idx:idx,qtd:cmpQtd(it.qtd),nome:it.nome,st:st,cot:naCot.get(k)||null,prev:it.prev||null,produto:prodInfo(cat.resolver(it.nome))})});if(!itens.length)continue;origens.push({tipo:"os",id:r.id,num:"OS "+r.num,cliente:d.cliente||"",cidade:d.cidade||"",agenda:d.agDate||d.agenda||"",desde:r.atualizado_em,osTipo:d.tipo,itens:itens})}for(const r of scR.results){const d=JSON.parse(r.dados);const its=cmpScItens(d);origens.push({tipo:"sc",id:r.id,num:r.num,pendente:r.status==="pendente",criado_por:r.criado_por,cliente:d.titulo||"",solicitante:d.solicitante,setor:d.setor,motivo:d.motivo||"",link:d.link||"",precisa:d.precisa||"",urgente:!!d.urgente,desde:r.criado_em,destino:d.destino,itens:its.map(function(it){const k=cmpScChave(r.id,it.idx);const stItem=it.st==="comprado"||r.status==="comprado"?"comprado":r.status==="pendente"?"pendente":naCot.has(k)?"cotacao":"aberto";return{chave:k,qtd:it.qtd,nome:it.descricao,st:stItem,cot:naCot.get(k)||null,prev:r.prev,produto:prodInfo(it.produto_id),un:it.unidade,link:it.link||""}})})}const cotacoes=cotR.results.map(c=>{const d=JSON.parse(c.dados);const resp=(d.forn||[]).map((f,i)=>(d.linhas||[]).filter(l=>cadNum((d.precos[l.k]||[])[i])!=null).length);return{id:c.id,num:c.num,status:c.status,criado_em:c.criado_em,empresa:d.empresa||"angela",origens:[...new Set((d.linhas||[]).flatMap(l=>(l.origem||[]).map(o=>o.num)))],produtos:(d.linhas||[]).length,forn:(d.forn||[]).map((f,i)=>({nome:f.nome,respondeu:resp[i]})),total:d.totalEscolha||null}});const pedidos=pedR.results.map(p=>Object.assign({},p,{dados:JSON.parse(p.dados)}));return json({hoje:cmpHoje(),origens:origens,cotacoes:cotacoes,pedidos:pedidos,podeAutorizar:cmpAutoriza(u)})}/* Guarda quem cancelou a solicitação (aparece no relatório). */
@@ -6337,7 +6798,7 @@ function crmPodeVer(d, u) {
 // ===== Leads (Comercial · pré-venda) =====
 // Lead = contato que chegou (Instagram, Facebook, WhatsApp, bot do site, formulário, indicação, telefone).
 // Etapas: novo → contato → qualificado → convertido (oportunidade ou visita técnica) | descartado.
-// Visibilidade igual às oportunidades: sem vendedor = todos; com vendedor = só ele; admin e Comissões veem tudo.
+// Visibilidade igual às oportunidades: sem vendedor = todos; com vendedor = ele, o vendedor auxiliar e o apoio técnico; admin e Comissões veem tudo.
 var LEAD_PERM = "com-leads";
 var LEAD_ETAPAS = ["novo", "contato", "qualificado", "convertido", "descartado"];
 var LEAD_ORIGENS = { instagram: "Instagram", facebook: "Facebook", whatsapp: "WhatsApp", bot: "Bot do site", site: "Formulário do site", indicacao: "Indicação", telefone: "Telefone", outro: "Outro" };
@@ -6349,8 +6810,24 @@ var leadTelNorm = (t) => {
   return d.length >= 8 ? d.slice(-11) : "";
 };
 var leadVerTudo = (u) => ehAdmin(u) || (u.permissoes.includes("com-comissoes") && !soProprio(u, "com-comissoes"));
-function leadPodeVer(d, u) {
-  return leadVerTudo(u) || !d.vendedor || d.vendedor === (u.nome || "");
+// Vê o lead: quem vê tudo, todos se não tem vendedor, o responsável, o vendedor auxiliar e o apoio técnico
+// (do lead ou da oportunidade que nasceu dele).
+function leadPodeVer(d, u, op) {
+  if (leadVerTudo(u) || !d.vendedor) return true;
+  const n = u.nome || "";
+  const na = (x) => !!x && (x.vendedor === n || (x.aux || []).includes(n) || (x.apoio || []).includes(n));
+  return na(d) || na(op);
+}
+// Equipe das oportunidades (para quem participa da oportunidade ver também o lead de origem)
+async function leadOpsEquipe(env) {
+  const { results } = await env.DB.prepare("SELECT id, dados FROM crm_oportunidades").all();
+  const m = {};
+  for (const r of results || []) { try { const o = JSON.parse(r.dados); m[r.id] = { vendedor: o.vendedor || "", aux: o.aux || [], apoio: o.apoio || [] }; } catch {} }
+  return m;
+}
+async function leadTecnicos(env) {
+  const { results } = await env.DB.prepare("SELECT nome FROM usuarios WHERE ativo = 1 AND perfil = 'tecnico' ORDER BY nome COLLATE NOCASE").all();
+  return [...new Set(results.map((r) => r.nome))];
 }
 function leadSaida(r) {
   let d = {};
@@ -6393,6 +6870,8 @@ async function leadCriar(env, e, quem, autor, vendedor) {
     const d = leadSaida(dup);
     for (const k of ["nome", "empresa", "tel", "email", "cidade", "campanha", "interesse", "tipoCliente", "melhorHorario"]) if (!d[k] && e[k]) d[k] = e[k];
     if (e.conversa) d.conversa = (d.conversa ? d.conversa + "\n\n— nova conversa —\n" : "") + e.conversa;
+    if (e.aux) d.aux = [...new Set((d.aux || []).concat(e.aux))].filter((x) => x !== d.vendedor);
+    if (e.apoio) d.apoio = [...new Set((d.apoio || []).concat(e.apoio))];
     d.hist = d.hist || [];
     d.hist.push({ q: agora, autor, tipo: "sis", texto: "Novo contato pelo canal " + LEAD_ORIGENS[e.origem] + (e.mensagem ? ": " + e.mensagem.slice(0, 600) : "") + " (lead já estava aberto — juntado a este card)." });
     d.novoContato = agora;
@@ -6457,8 +6936,9 @@ async function leadRotas(request, env, url, u) {
   const p = url.pathname, m = request.method;
   if (p === "/api/leads" && m === "GET") {
     const { results } = await env.DB.prepare(LEAD_SEL + " ORDER BY criado_em DESC LIMIT 3000").all();
-    const docs = results.map(leadSaida).filter((d) => leadPodeVer(d, u));
-    return json({ docs, eu: { nome: u.nome, admin: ehAdmin(u), verTudo: leadVerTudo(u) }, vendedores: await leadVendedores(env), motivos: LEAD_MOTIVOS, origens: LEAD_ORIGENS });
+    const ops = leadVerTudo(u) ? {} : await leadOpsEquipe(env);
+    const docs = results.map(leadSaida).filter((d) => leadPodeVer(d, u, d.op && ops[d.op.id]));
+    return json({ docs, eu: { nome: u.nome, admin: ehAdmin(u), verTudo: leadVerTudo(u) }, vendedores: await leadVendedores(env), tecnicos: await leadTecnicos(env), motivos: LEAD_MOTIVOS, origens: LEAD_ORIGENS });
   }
   if (p === "/api/leads" && m === "POST") {
     let b;
@@ -6468,7 +6948,14 @@ async function leadRotas(request, env, url, u) {
     if (!e.tel && !e.email) return json({ erro: "Informe o telefone ou o e-mail." }, 400);
     if (!b.origem) return json({ erro: "Escolha a origem do lead." }, 400);
     let vend = String(b.vendedor || "").trim();
-    if (vend && !(await leadVendedores(env)).includes(vend)) return json({ erro: "Vendedor não encontrado." }, 400);
+    const vends = await leadVendedores(env);
+    if (vend && !vends.includes(vend)) return json({ erro: "Vendedor não encontrado." }, 400);
+    // Equipe já na criação: vendedor auxiliar e apoio técnico (só nomes cadastrados)
+    const tecs = await leadTecnicos(env);
+    const lim = (l, ok) => [...new Set((Array.isArray(l) ? l : []).map((x) => String(x || "").trim().slice(0, 120)).filter((x) => x && ok.includes(x)))].slice(0, 20);
+    const aux = lim(b.aux, vends).filter((x) => x !== vend), apoio = lim(b.apoio, tecs);
+    if (aux.length) e.aux = aux;
+    if (apoio.length) e.apoio = apoio;
     const res = await leadCriar(env, e, u.login, u.nome || u.login, vend);
     return json({ ok: true, id: res.id, cod: res.cod, duplicado: res.duplicado });
   }
@@ -6482,7 +6969,9 @@ async function leadRotas(request, env, url, u) {
   const row = await env.DB.prepare(LEAD_SEL + " WHERE id = ?").bind(r[1]).first();
   if (!row) return json({ erro: "Lead não encontrado." }, 404);
   const d = leadSaida(row);
-  if (!leadPodeVer(d, u)) return json({ erro: "Este lead está com o vendedor " + d.vendedor + "." }, 403);
+  let opEq = null;
+  if (d.op && d.op.id && !leadVerTudo(u)) opEq = (await leadOpsEquipe(env))[d.op.id] || null;
+  if (!leadPodeVer(d, u, opEq)) return json({ erro: "Este lead está com o vendedor " + d.vendedor + "." }, 403);
   let b;
   try { b = await lerJson(request, 3e4); } catch { return json({ erro: "Dados inválidos." }, 400); }
   if (b.versao && +b.versao !== row.versao) return json({ erro: "Outra pessoa alterou este lead. Atualizando…" }, 409);
@@ -6552,7 +7041,7 @@ async function leadRotas(request, env, url, u) {
         const op = {
           id: "op-" + aleatorio(8), cod: "", cliente, contato: d.nome, tel: d.tel, cidade: d.cidade || "",
           servico: d.interesse || "", descricao: desc, os: "", osId: null, tecnico: "", visita: "",
-          vendedor: vend, aux: [], apoio: [], etapa: "montar", desde: hoje, criado: hoje,
+          vendedor: vend, aux: (d.aux || []).filter((x) => x !== vend), apoio: (d.apoio || []).slice(), etapa: "montar", desde: hoje, criado: hoje,
           valor: 0, total: 0, prazo: 36, validade: "", itens: [], levObs: "",
           lead: { id: d.id, cod: d.cod, origem: LEAD_ORIGENS[d.origem] || "" },
           hist: [{ data: hoje, tipo: "sis", autor, texto: "Criada a partir do lead " + d.cod + " (" + (LEAD_ORIGENS[d.origem] || "") + (d.campanha ? " · " + d.campanha : "") + ") · orçar sem visita técnica" + (vend ? " · responsável: " + vend : "") + (desc ? ". " + desc : "") }],
@@ -6572,7 +7061,7 @@ async function leadRotas(request, env, url, u) {
             obs: "Lead " + d.cod + " (" + (LEAD_ORIGENS[d.origem] || "") + ") · contato: " + d.nome + (d.tel ? " · " + d.tel : "") + (desc ? ". " + desc : "") + (t(b.obs, 600) ? ". " + t(b.obs, 600) : ""),
             servico: "Levantamento para orçamento" + (d.interesse ? " · " + d.interesse : ""),
             stage: 3, agenda: "A agendar", tecnico: null, pending: null, itens: [],
-            lead: { id: d.id, cod: d.cod, vendedor: vend, contato: d.nome, tel: d.tel, origem: LEAD_ORIGENS[d.origem] || "" },
+            lead: { id: d.id, cod: d.cod, vendedor: vend, aux: d.aux || [], apoio: d.apoio || [], contato: d.nome, tel: d.tel, origem: LEAD_ORIGENS[d.origem] || "" },
             hist: [{ quando: q, quem: autor, acao: "OS de visita técnica aberta a partir do lead " + d.cod + " (Comercial) · direto para agendamento" }],
           };
           try {
@@ -6608,6 +7097,17 @@ async function leadRotas(request, env, url, u) {
       hist("Reaberto: " + mot, "sis");
       break;
     }
+    case "equipe": {
+      if (fim) return json({ erro: "Lead finalizado: a equipe agora fica na oportunidade." }, 400);
+      if (d.vendedor && d.vendedor !== autor && !leadVerTudo(u) && !(d.aux || []).includes(autor)) return json({ erro: "Só o responsável pode mudar a equipe." }, 403);
+      const vends = await leadVendedores(env), tecs = await leadTecnicos(env);
+      const lim = (l, ok) => [...new Set((Array.isArray(l) ? l : []).map((x) => t(x, 120)).filter((x) => x && ok.includes(x)))].slice(0, 20);
+      const aux = lim(b.aux, vends).filter((x) => x !== d.vendedor), apoio = lim(b.apoio, tecs);
+      if (JSON.stringify([d.aux || [], d.apoio || []]) === JSON.stringify([aux, apoio])) return json({ ok: true, item: d });
+      d.aux = aux; d.apoio = apoio;
+      hist("Equipe: " + (aux.length ? "vendedor auxiliar " + aux.join(", ") : "sem vendedor auxiliar") + " · " + (apoio.length ? "apoio técnico " + apoio.join(", ") : "sem apoio técnico") + ".", "sis");
+      break;
+    }
     case "nota": {
       const txt = t(b.texto, 2000);
       if (!txt) return json({ erro: "Escreva a anotação." }, 400);
@@ -6627,6 +7127,7 @@ async function leadRotas(request, env, url, u) {
     default:
       return json({ erro: "Ação desconhecida." }, 400);
   }
+  if (d.aux && d.vendedor) d.aux = d.aux.filter((x) => x !== d.vendedor);
   const set = ["dados = ?", "etapa = ?", "vendedor = ?", "origem = ?", "tel_norm = ?", "email = ?", "versao = versao + 1", "atualizado_em = ?", "atualizado_por = ?"];
   const vals = [JSON.stringify(Object.assign({}, d, { versao: undefined })), d.etapa, d.vendedor || null, d.origem, leadTelNorm(d.tel) || null, d.email || null, agora, u.login];
   if (extra.op_id) { set.push("op_id = ?"); vals.push(extra.op_id); }
@@ -6642,6 +7143,8 @@ async function leadNaOportunidade(env, os, op) {
   if (!os || !os.lead || !op) return;
   op.lead = { id: os.lead.id, cod: os.lead.cod, origem: os.lead.origem || "" };
   if (!op.vendedor && os.lead.vendedor) op.vendedor = os.lead.vendedor;
+  if (!(op.aux || []).length && Array.isArray(os.lead.aux)) op.aux = os.lead.aux.filter((x) => x !== op.vendedor);
+  if (!(op.apoio || []).length && Array.isArray(os.lead.apoio)) op.apoio = os.lead.apoio.slice();
   if (!op.contato && os.lead.contato) op.contato = os.lead.contato;
   if (!op.tel && os.lead.tel) op.tel = os.lead.tel;
   if (op.hist && op.hist[0]) op.hist[0].texto += " · origem: lead " + os.lead.cod + (os.lead.origem ? " (" + os.lead.origem + ")" : "") + (op.vendedor ? " · responsável: " + op.vendedor : "");
@@ -6874,7 +7377,18 @@ async function finCalcular(env, rows) {
       const it = (c.itens || []).find((x) => x && x.pid && finNorm(x.nome) === finNorm(m.descricao));
       itens.push({ descricao: String(m.descricao || ""), codigo: String(m.codigo || ""), pid: it ? Number(it.pid) || null : null, qtd: Number(m.qtd), venda: m.coberto ? 0 : finR2(Number(m.qtd) * (Number(m.preco) || 0)), origem: m.coberto ? "Adicional coberto (sem cobrança)" : "Adicional da OS" });
     }
-    return { r, c, fe, itens, orc };
+    /* orçamento traz a qtd prevista; se a conferência marcou `usado`, cobra só o aplicado */
+    const usadoMap = osUsadoPorNome(c);
+    for (const i of itens) {
+      const k = finNorm(i.descricao);
+      if (!Object.prototype.hasOwnProperty.call(usadoMap, k)) continue;
+      const qOld = Number(i.qtd) || 0;
+      const qNew = usadoMap[k];
+      if (!(qOld > 0) || qNew === qOld) { i.qtd = qNew; continue; }
+      i.venda = finR2((Number(i.venda) || 0) * (qNew / qOld));
+      i.qtd = qNew;
+    }
+    return { r, c, fe, itens: itens.filter((i) => Number(i.qtd) > 0), orc };
   });
   // produtos do cadastro: por id e, sem id, pelo código
   const cods = [...new Set(porOs.flatMap((x) => x.itens.filter((i) => !i.pid && i.codigo).map((i) => i.codigo)))];
@@ -7175,8 +7689,8 @@ var RELOS_PERM = "at-rel";
 function relOsMin(c) {
   if (c.fech && c.fech.minutos > 0) return c.fech.minutos;
   const l = (c.visitas || []).slice();
-  if (c.ci) l.push({ ci: c.ci, co: c.co || null });
-  return Math.round(l.reduce((s, v) => { const f = v.co || v.fim; return s + (f && f > v.ci ? (f - v.ci) / 6e4 : 0); }, 0));
+  if (c.ci) l.push({ ci: c.ci, co: c.co || null, pausaMs: pausaTotalMs(c, Date.now()) });
+  return Math.round(l.reduce((s, v) => s + idaMin(v), 0));
 }
 async function relatoriosOsRotas(request, env, url, u) {
   if (url.pathname !== "/api/relatorios/os" || request.method !== "GET") return json({ erro: "Não encontrado" }, 404);
@@ -7347,7 +7861,7 @@ async function painelDados(env) {
     const quando = o.co || (o.fech && o.fech.quando);
     if (!quando || quando < iniMes) return;
     let min = o.fech && o.fech.minCheck != null ? o.fech.minCheck : null;
-    if (min == null && o.ci && o.co) min = Math.round((o.co - o.ci) / 6e4);
+    if (min == null && o.ci && o.co) min = Math.round(idaMin({ ci: o.ci, co: o.co, pausaMs: o.pausaMs }));
     if (min != null && min >= 0) noLocal[o.tipo].push(min);
   });
   const tempoLocal = {};
@@ -7576,6 +8090,7 @@ var worker_default = {
         bonifica_os: podeBonificar(u),
         ver_financeiro: verFinanceiro(u),
         ver_fin_os: verFinOs(u),
+        ver_val_ctr: verValCtr(u),
         modo_consulta: false,
       }, 200, extra);
     }
@@ -7613,6 +8128,12 @@ var worker_default = {
     }
     const spm = caminho.match(/^\/softphone\/([a-z0-9.-]+)$/);
     if (spm && request.method === "GET") return voipServirArquivo(request, env, spm[1]);
+    if (caminho === "/api/os-notas") {
+      if (!(ehAdmin(u) || u.permissoes.includes("at-os") || u.permissoes.includes("at-agenda"))) return json({ erro: "Sem acesso." }, 403);
+      try {
+        return await osNotasRota(request, env, url, u, () => true);
+      } catch (e) { return json({ erro: "Falha nas notas internas. Tente de novo." }, 500); }
+    }
     if (caminho === "/api/geo/os" && request.method === "GET") {
       if (!(ehAdmin(u) || u.permissoes.includes("at-os") || u.permissoes.includes("at-agenda"))) return json({ erro: "Sem acesso." }, 403);
       try {
@@ -7638,7 +8159,8 @@ var worker_default = {
     }
     if (caminho === "/api/tecnico/estoque" || caminho.startsWith("/api/tecnico/estoque/")) {
       try {
-        return await estoqueTecnico(request, env, url, u);
+        // gravações de estoque em fila (leituras seguem livres)
+        return await (request.method === "GET" ? estoqueTecnico(request, env, url, u) : estFila(() => estoqueTecnico(request, env, url, u)));
       } catch (e) {
         return json({ erro: "Falha no estoque. Tente de novo." }, 500);
       }
@@ -7676,7 +8198,7 @@ var worker_default = {
     }
     if (caminho.startsWith("/api/estoque/")) {
       try {
-        return await estoqueRotas(request, env, url, u);
+        return await (request.method === "GET" ? estoqueRotas(request, env, url, u) : estFila(() => estoqueRotas(request, env, url, u)));
       } catch (e) {
         return json({ erro: "Falha no estoque. Tente de novo." }, 500);
       }

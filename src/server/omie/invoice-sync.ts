@@ -1,6 +1,11 @@
 import "@tanstack/react-start/server-only";
 
-import { upsertDueItem, markStaleOpenDueItems, findStoredClientPhone } from "@/db/due-items";
+import {
+  upsertDueItem,
+  markStaleOpenDueItems,
+  findStoredClientPhone,
+  findBoletoCompanionClientName,
+} from "@/db/due-items";
 import type { DueItemType } from "@/db/schema";
 import {
   formatOmieDate,
@@ -236,10 +241,15 @@ export async function saveReceivableDueItem(
   if (!input.dueDate) return false;
   if (window && !isDueDateInWindow(input.dueDate, window.from, window.to)) return false;
 
-  const status = String(input.status ?? "");
+  let status = String(input.status ?? "").trim() || null;
   if (input.itemType === "nfe" || input.itemType === "nfse") {
     // NFS-e Omie usa "F"=Faturada (aberta). Não aplicar a regra financeira de "F"=quitado.
     if (!isOpenFiscalDocumentStatus(status)) return false;
+    // Omie fiscal: F/N/A/vazio = documento autorizado ainda cobrável — grava status de cobrança.
+    const fiscal = status?.toUpperCase() ?? "";
+    if (!fiscal || fiscal === "F" || fiscal === "FATURADA" || fiscal === "AUTORIZADA" || fiscal === "N" || fiscal === "A") {
+      status = "A VENCER";
+    }
   } else {
     if (isClosedReceivableStatus(status)) return false;
   }
@@ -266,6 +276,13 @@ export async function saveReceivableDueItem(
 
   const issueDate = input.issueDate ?? pickIssueDate(input.detalhes);
 
+  // Companion fiscal às vezes vem com razão social da NF diferente do título/boleto
+  // (ex.: CRAJ vs Guarda Mirim) — mantém o nome do boleto para a busca em Vencimentos.
+  if ((input.itemType === "nfe" || input.itemType === "nfse") && input.omieCode) {
+    const boletoName = await findBoletoCompanionClientName(app.id, input.omieCode, input.dueDate);
+    if (boletoName) clientName = boletoName;
+  }
+
   await upsertDueItem({
     omieAppId: app.id,
     omieAppName: app.name,
@@ -279,7 +296,7 @@ export async function saveReceivableDueItem(
     dueDate: input.dueDate,
     issueDate,
     amount: input.amount,
-    status: input.status,
+    status,
   });
 
   return true;

@@ -25,7 +25,7 @@ const TYPE_LABELS = {
 
 const KIND_LABELS = {
   pre_due: "Pré-vencimento",
-  overdue: "Atraso (+10 dias)",
+  overdue: "Vencido (+2 dias)",
 } as const;
 
 const emptySearch = {
