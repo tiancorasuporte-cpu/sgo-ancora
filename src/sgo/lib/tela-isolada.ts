@@ -288,6 +288,8 @@ export function carregarScript(src: string) {
   if (!p) {
     p = new Promise<void>((ok, erro) => {
       const s = document.createElement("script");
+      // executa na ordem pedida: o autotable só funciona se o jsPDF já estiver na página
+      s.async = false;
       s.src = src;
       s.onload = () => ok();
       s.onerror = () => erro(new Error("Falha ao carregar " + src));
