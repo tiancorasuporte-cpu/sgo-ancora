@@ -103,6 +103,18 @@ function limparDados(b: Row, par: PostoPar): PostoDados {
     q: Number(p?.["q"]),
     iv: Number(p?.["iv"]),
     vr: Number(p?.["vr"]),
+    ...(p?.["h"] === "hora"
+      ? {
+          dd: (Array.isArray(p["dd"]) ? p["dd"] : []).slice(0, 8).map(Number),
+          de: texto(p["de"], 5),
+          ate: texto(p["ate"], 5),
+          qc: texto(p["qc"], 5),
+          dom: Number(p["dom"]),
+          bn: Number(p["bn"]),
+          vh: p["vh"] == null ? null : Number(p["vh"]),
+          vu: Number(p["vu"]),
+        }
+      : {}),
   }));
   const A: PostoDados["A"] = {};
   const origem = (b["A"] && typeof b["A"] === "object" ? b["A"] : {}) as Record<string, Row>;
@@ -136,9 +148,11 @@ async function lerParam(sql: Sql, id?: number): Promise<Param | null> {
   const [r] = id
     ? await sql`select id, dados, por, em from sgo.postos_parametros where id = ${id}`
     : await sql`select id, dados, por, em from sgo.postos_parametros order by id desc limit 1`;
-  return r
-    ? { id: Number(r["id"]), dados: r["dados"] as PostoPar, por: String(r["por"]), em: r["em"] }
-    : null;
+  if (!r) return null;
+  // Versões antigas não têm as regras criadas depois (posto por hora): entram com o valor padrão.
+  const d = r["dados"] as PostoPar;
+  const dados: PostoPar = { ...d, G: { ...POSTO_PADRAO.G, ...d.G } };
+  return { id: Number(r["id"]), dados, por: String(r["por"]), em: r["em"] };
 }
 
 function saida(r: Row) {

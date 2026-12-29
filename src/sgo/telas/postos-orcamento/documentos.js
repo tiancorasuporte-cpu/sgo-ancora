@@ -17,13 +17,16 @@ var DOC_LOGO = "";
 
 /** Linhas de custo de um turno, na ordem dos documentos internos: [chave, rótulo, grupo]. */
 var DOC_LINHAS = [
-  ["sal", "Salários", "base"], ["grat", "Gratificação", "base"], ["peric", "Periculosidade", "base"], ["noturno", "Adicional noturno, com hora reduzida", "base"], ["intervalo", "Intervalo pago", "base"],
+  ["sal", "Salários", "base"], ["grat", "Gratificação", "base"], ["peric", "Periculosidade", "base"], ["noturno", "Adicional noturno, com hora reduzida", "base"], ["extra", "Adicional de hora extra e domingo", "base"], ["dsr", "Descanso semanal", "base"], ["intervalo", "Intervalo pago", "base"],
   ["fgts", "FGTS", "enc"], ["inss", "INSS, RAT e terceiros", "enc"], ["ferias", "Férias", "enc"], ["terco", "1/3 de férias", "enc"], ["dec", "13º salário", "enc"], ["aviso", "Aviso prévio", "enc"], ["fgtsP", "FGTS sobre férias, 13º e aviso", "enc"], ["inssP", "INSS, RAT e terceiros sobre férias, 13º e aviso", "enc"], ["multa", "Multa do FGTS", "enc"],
   ["cesta", "Cesta básica", "ben"], ["saude", "Saúde ocupacional", "ben"], ["seguro", "Seguro de vida", "ben"], ["ppr", "PPR", "ben"], ["pre", "Prêmio de assiduidade", "ben"], ["vr", "Vale-refeição", "ben"],
   ["uni", "Uniforme", "ins"], ["cur", "Curso de reciclagem", "ins"], ["veic", "Veículo da ronda", "ins"]
 ];
 var DOC_GRUPOS = [["base", "Salários e adicionais"], ["enc", "Encargos e provisões"], ["ben", "Benefícios"], ["ins", "Uniforme, curso e veículo"]];
-function docIntervalo(p) { return p.h === "com" ? "Não se aplica" : p.iv === 1 ? "1 hora paga" : p.iv === 0.5 ? "Meia hora paga" : "Outra pessoa rende"; }
+function docNumHora(h) { var m = Math.round(h * 60); return Math.floor(m / 60) + "h" + (m % 60 ? String(m % 60).padStart(2, "0") : ""); }
+/** Resumo do posto por hora: horas no mês e valor da hora. */
+function docHoras(x) { return docNumHora(x.turnos[0].dur) + " por dia, cerca de " + DOC_NUM(Math.round(x.horas)) + " horas por mês, " + DOC_BRL(x.vhora) + " por hora."; }
+function docIntervalo(p, t) { if (p.h === "hora") return !t.ivh ? "Não se aplica" : docNumHora(t.ivh) + (p.iv ? ", trabalha e recebe" : ", não trabalha e não recebe"); return p.h === "com" ? "Não se aplica" : p.iv === 1 ? "1 hora paga" : p.iv === 0.5 ? "Meia hora paga" : "Outra pessoa rende"; }
 
 /** CNPJ ou CPF com a pontuação (o cadastro guarda só os números). */
 function docDocumento(v) {
@@ -65,26 +68,31 @@ function docPdf(o) {
   if (!interno) {
     info(ini);
     titulo("Postos contratados");
-    tab(["Posto", "Horário", "Pessoas", "Postos", "Valor por posto", "Valor mensal"], r.postos.map(function (x) { return [x.nome, x.horario.longo, x.n * x.p.q, x.p.q, DOC_BRL(x.unit), DOC_BRL(x.total)]; }), ["Total por mês", "", r.pessoas, r.qtd, "", DOC_BRL(r.total)], { 0: { cellWidth: 34 }, 2: C, 3: C, 4: Object.assign({ cellWidth: 29 }, D), 5: Object.assign({ cellWidth: 29 }, D) });
+    tab(["Posto", "Horário", "Pessoas", "Postos", "Valor por posto", "Valor mensal"], r.postos.map(function (x) { return [x.nome, x.horario.longo + (x.p.h === "hora" ? "\n" + docHoras(x) : ""), x.n * x.p.q, x.p.q, DOC_BRL(x.unit), DOC_BRL(x.total)]; }), ["Total por mês", "", r.pessoas, r.qtd, "", DOC_BRL(r.total)], { 0: { cellWidth: 34 }, 2: C, 3: C, 4: Object.assign({ cellWidth: 29 }, D), 5: Object.assign({ cellWidth: 29 }, D) });
     destaque([["Valor mensal", DOC_BRL(r.total)]]);
     var tem = function (k) { return r.postos.some(function (x) { return x.turnos.some(function (t) { return t[k] > 0; }); }); };
     var topo = 0, baixo = 0, li = function (l) { return l.filter(function (x) { return x[0] === true || tem(x[0]); }).map(function (x) { return x[1]; }); };
+    var reg = tem("fgts"); // há alguém registrado? (freelancer não tem FGTS, férias nem 13º)
     titulo("Itens contemplados no valor");
-    [["Remuneração e adicionais", li([[true, "Salários dos colaboradores"], ["grat", "Gratificação de função"], ["peric", "Adicional de periculosidade"], ["noturno", "Adicional noturno e hora noturna reduzida"], ["intervalo", "Intervalo intrajornada indenizado"]])],
-      ["Encargos sociais e trabalhistas", ["FGTS", "INSS patronal, RAT e contribuições a terceiros", "Férias acrescidas de 1/3 constitucional", "13º salário", "Aviso prévio e multa rescisória do FGTS"]],
+    [["Remuneração e adicionais", li([[true, reg ? "Salários dos colaboradores" : "Remuneração dos colaboradores"], ["grat", "Gratificação de função"], ["peric", "Adicional de periculosidade"], ["noturno", "Adicional noturno e hora noturna reduzida"], ["extra", "Adicional de hora extra e de domingo"], ["dsr", "Descanso semanal remunerado"], ["intervalo", "Intervalo intrajornada indenizado"]])],
+      ["Encargos sociais e trabalhistas", !reg ? ["Contribuição previdenciária"] : ["FGTS", "INSS patronal, RAT e contribuições a terceiros", "Férias acrescidas de 1/3 constitucional", "13º salário", "Aviso prévio e multa rescisória do FGTS"]],
       ["Benefícios aos colaboradores", li([["vr", "Vale-refeição"], ["cesta", "Cesta básica"], ["saude", "Saúde ocupacional (PCMSO e exames)"], ["seguro", "Seguro de vida"], ["ppr", "Participação nos resultados (PPR)"], ["pre", "Prêmio de assiduidade"]])],
       ["Operação", li([["uni", "Uniformes e equipamentos"], ["cur", "Curso de reciclagem de vigilante"], ["veic", "Veículo para ronda"]]).concat(["Supervisão operacional"])],
       ["Tributos", ["ISS, CBS e IBS"]]
     ].forEach(function (b, i) {
+      if (!b[1].length) return;
       // duas colunas: remuneração e encargos | benefícios, operação e tributos
       if (i === 0) { cabe(78); topo = y; } else if (i === 2) { baixo = y; y = topo; }
       var X = i < 2 ? M : W / 2 + 4;
       d.autoTable({ startY: y, margin: { left: X, bottom: 20 }, tableWidth: W / 2 - M - 4, theme: "plain", head: [[T(b[0])]], headStyles: { textColor: PRE, fontStyle: "bold", fontSize: 10, cellPadding: { top: 1.5, bottom: 0.8, left: 0 } }, styles: { fontSize: 9, cellPadding: { top: 0.5, bottom: 0.5, left: 3 }, textColor: [20, 32, 44] }, body: b[1].map(function (i) { return ["• " + T(i)]; }) }); fim(1.5);
     });
     y = Math.max(y, baixo) + 5;
-    var nt = ["O valor mensal contempla todos os itens acima, conforme a convenção coletiva vigente de cada categoria."];
+    var nt = ["O valor mensal contempla todos os itens acima" + (reg ? ", conforme a convenção coletiva vigente de cada categoria." : ".")];
+    var ph = r.postos.filter(function (x) { return x.p.h === "hora"; });
+    if (ph.length) nt.push("Nos postos por hora, o valor mensal considera a média de dias do mês. Trabalho em feriado é combinado à parte.");
+    if (ph.some(function (x) { return x.turnos[0].ivh && !x.p.iv; })) nt.push("Há postos por hora em que o intervalo do colaborador não está incluído no valor.");
     if (r.postos.some(function (x) { return !x.p.vr; })) nt.push(tem("vr") ? "Nos postos sem vale-refeição incluído, a refeição é fornecida pelo cliente." : "A refeição dos colaboradores é fornecida pelo cliente.");
-    if (r.postos.some(function (x) { return x.p.h !== "com" && x.p.iv === 0; })) nt.push("Há postos em que o intervalo dos colaboradores é rendido por outra pessoa, sem custo neste orçamento.");
+    if (r.postos.some(function (x) { return x.p.h !== "com" && x.p.h !== "hora" && x.p.iv === 0; })) nt.push("Há postos em que o intervalo dos colaboradores é rendido por outra pessoa, sem custo neste orçamento.");
     nt.push("Atendimento: atendimento@ancoraseguranca.com.br");
     notas(nt);
   } else {
@@ -97,8 +105,9 @@ function docPdf(o) {
     r.postos.forEach(function (x, i) {
       d.addPage(); y = 18;
       titulo("Posto " + (i + 1) + ": " + x.nome + ", " + x.horario.nome.toLowerCase());
+      var ph = x.p.h === "hora", free = ph && x.p.qc === "free", t0 = x.turnos[0];
       var mud = o.dados.A && o.dados.A[x.p.f] || {}, conv = o.par.F[x.p.f];
-      info([["Quantidade", x.p.q + (x.p.q === 1 ? " posto" : " postos") + ", " + x.n + (x.n === 1 ? " pessoa" : " pessoas") + " em cada"], ["Salário base", DOC_BRL(x.x.sal) + (mud.sal != null ? " (convenção: " + DOC_BRL(conv.sal) + ")" : "")], ["Gratificação", DOC_PCT(x.x.gr) + (mud.gr != null ? " (convenção: " + DOC_PCT(conv.gr) + ")" : "")], ["Periculosidade", DOC_PCT(x.x.per)], ["Intervalo", docIntervalo(x.p)], ["Refeição", x.p.vr ? "Vale-refeição de " + DOC_BRL(x.x.vr) + " por dia" : "Cliente fornece"], ["Valor da hora", DOC_BRL(x.turnos[0].hora) + " (divisor " + DOC_NUM(G.div) + ")"]]);
+      info([["Quantidade", x.p.q + (x.p.q === 1 ? " posto" : " postos") + ", " + x.n + (x.n === 1 ? " pessoa" : " pessoas") + " em cada"]].concat(ph ? [["Quem cobre", POSTO_COBRE[x.p.qc].nome], ["Horas", docHoras(x) + (t0.hp + t0.ivh > t0.dur && !(free && x.p.vu) ? " Custo pelo mínimo de " + docNumHora(G.hm) + " por dia." : "")]] : []).concat(free ? [["Valor combinado", DOC_BRL(x.p.vh) + (x.p.vu ? " por dia" : " por hora")]] : [["Salário base", DOC_BRL(x.x.sal) + (mud.sal != null ? " (convenção: " + DOC_BRL(conv.sal) + ")" : "")], ["Gratificação", DOC_PCT(x.x.gr) + (mud.gr != null ? " (convenção: " + DOC_PCT(conv.gr) + ")" : "")], ["Periculosidade", DOC_PCT(x.x.per)], ["Intervalo", docIntervalo(x.p, t0)]], [ ["Refeição", x.p.vr ? "Vale-refeição de " + DOC_BRL(x.x.vr) + " por dia" : "Cliente fornece"]], free ? [] : [["Valor da hora", DOC_BRL(t0.hora) + " (divisor " + DOC_NUM(G.div) + ")"]]));
       var dois = x.turnos.length > 1, corpo = [];
       DOC_GRUPOS.forEach(function (g) {
         DOC_LINHAS.filter(function (l) { return l[2] === g[0]; }).forEach(function (l) { var v = x.turnos.map(function (k) { return k[l[0]]; }), s = v.reduce(function (a, b) { return a + b; }, 0); if (s > 0.004) corpo.push([l[1]].concat(dois ? v.map(DOC_BRL) : []).concat([DOC_BRL(s)])); });
@@ -143,7 +152,7 @@ function docExcel(o) {
   var E = XLS_E, G = o.par.G, r = o.calc, abas = [], esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ""); };
   var L = "ABCDEFGH", aba = function (nome, larg) { var a = { nome: nome, larg: larg, l: [] }; a.add = function () { a.l.push([].slice.call(arguments)); return a.l.length; }; abas.push(a); return a; };
   var c = function (v, s, f) { return { v: v, s: s, f: f }; };
-  var RES = aba("Resumo", [44, 20, 12, 18, 18, 18]), PAR = aba("Parâmetros", [46, 18, 18, 18, 18, 30]);
+  var RES = aba("Resumo", [44, r.postos.some(function (x) { return x.p.h === "hora"; }) ? 44 : 20, 12, 18, 18, 18]), PAR = aba("Parâmetros", [46, 18, 18, 18, 18, 30]);
 
   // Parâmetros
   var P = {}, X = {}, PQ = "'Parâmetros'!";
@@ -160,31 +169,43 @@ function docExcel(o) {
 
   // Uma aba por posto
   var ref = r.postos.map(function (x, i) {
-    var nome = "Posto " + (i + 1), A = aba(nome, [48, 20, 20, 20]), t = x.turnos, f = X[x.p.f], R = {}, col = t.map(function (_, j) { return L[j + 1]; }), TC = L[t.length + 1];
+    var nome = "Posto " + (i + 1), A = aba(nome, [48, 20, 20, 20]), t = x.turnos, Z = x.p.h === "hora", free = Z && x.p.qc === "free", reg = !Z || x.p.qc === "reg", f = X[x.p.f], R = {}, col = t.map(function (_, j) { return L[j + 1]; }), TC = L[t.length + 1];
     A.add(c("GRUPO ÂNCORA · POSTOS DE SERVIÇO", E.kick)); A.add(c(nome + ": " + x.nome + ", " + x.horario.nome.toLowerCase(), E.tit)); A.add(c("Custo e preço de um posto, por mês. Uso interno.", E.nota)); A.add();
     var cab = function (s, tot) { A.add.apply(A, [c(s, E.head)].concat(t.map(function (k) { return c(POSTO_TURNOS[k.turno], E.headR); })).concat([c(tot ? "Total" : "", E.headR)])); };
     // entrada ou conta por turno: fx recebe a coluna e o turno e devolve a fórmula
     var lin = function (k, nome2, est, fx, tot, estL) { var n = A.l.length + 1; R[k] = n; A.add.apply(A, [c(nome2, estL || E.lbl)].concat(t.map(function (q, j) { var z = fx ? fx(col[j], q) : null; return c(q[k], est, z); })).concat(tot ? [c(t.reduce(function (a, q) { return a + q[k]; }, 0), est, t.length > 1 ? "SUM(B" + n + ":" + L[t.length] + n + ")" : "B" + n)] : [])); };
     var q = function (k, C) { return C + R[k]; };
     cab("Dados do posto");
-    lin("n", "Pessoas no turno", E.inInt); lin("dias", "Dias por mês", E.num, function (C, k) { return k.turno === "com" ? P.dc : P.dm; });
-    lin("hnot", "Horas noturnas por mês", E.num, function (C, k) { return k.turno === "noi" ? P.hn : "0"; });
-    var iv = A.add.apply(A, [c("Intervalo pago por dia (horas)", E.lbl)].concat(t.map(function () { return c(x.p.h === "com" ? 0 : x.p.iv, E.inNum); }))), vr = A.add.apply(A, [c("Vale-refeição (1 = sim, 0 = não)", E.lbl)].concat(t.map(function () { return c(x.p.vr, E.inInt); })));
-    lin("hora", "Valor da hora", E.cur, function (C) { return f.sal + "*(1+" + f.gr + "+" + f.per + ")/" + P.div; });
+    lin("n", Z ? "Pessoas" : "Pessoas no turno", E.inInt);
+    if (Z) {
+      if (free) lin("vh", "Valor combinado com o freelancer, por " + (x.p.vu ? "dia" : "hora"), E.inCur);
+      lin("ndn", "Dias por semana, sem domingo", E.inInt); lin("ndd", "Domingos por semana", E.inInt); lin("dur", "Horas por dia, do início ao fim", E.inNum); lin("not", "Horas entre 22h e 5h, por dia", E.inNum); lin("ivh", "Intervalo por dia (horas)", E.inNum);
+      lin("dias", "Dias por mês", E.num, function (C) { return "(" + q("ndn", C) + "+" + q("ndd", C) + ")*" + P.dm + "/7"; });
+      lin("hp", "Horas normais pagas por dia", E.num, function (C) { return "MAX(" + q("dur", C) + "," + P.hm + ")-" + q("ivh", C); });
+      lin("hmes", "Horas normais pagas por mês", E.num, function (C) { return q("hp", C) + "*" + q("dias", C); });
+      if (!free) lin("hadd", "Horas de adicional (hora extra e domingo)", E.num, function (C) { var h = (reg ? "MAX(0," + q("hp", C) + "-8)" : q("hp", C)) + "*" + P.hx, d = x.p.dom ? q("hp", C) + "*" + P.hd : h; return "(" + q("ndn", C) + "*" + h + "+" + q("ndd", C) + "*" + d + ")*" + P.dm + "/7"; });
+      if (reg) lin("prop", "Parte da cesta, PPR e prêmio (1 = inteiro)", E.num, function (C) { return x.p.bn ? "1" : "MIN(1," + q("hmes", C) + "/(" + q("n", C) + "*" + P.div + "))"; });
+    } else lin("dias", "Dias por mês", E.num, function (C, k) { return k.turno === "com" ? P.dc : P.dm; });
+    lin("hnot", "Horas noturnas por mês", E.num, function (C, k) { return Z ? (free ? "0" : q("not", C) + "*" + q("dias", C)) : k.turno === "noi" ? P.hn : "0"; });
+    var iv = A.add.apply(A, [c("Intervalo pago por dia (horas)", E.lbl)].concat(t.map(function () { return c(Z ? t[0].ivp || 0 : x.p.h === "com" ? 0 : x.p.iv, E.inNum); }))), vr = A.add.apply(A, [c("Vale-refeição (1 = sim, 0 = não)", E.lbl)].concat(t.map(function () { return c(x.p.vr, E.inInt); })));
+    lin("hora", "Valor da hora", E.cur, function (C) { return free ? q("vh", C) + (x.p.vu ? "/" + q("hp", C) : "") : f.sal + "*(1+" + f.gr + "+" + f.per + ")/" + P.div; });
     lin("fator", "Fator da hora noturna", E.fat, function () { return "(1+" + P["not"] + ")*60/52.5-1"; });
     A.add(); cab("Salários e adicionais", 1);
     var D = E.cur, a0 = A.l.length + 1, soma = function (k, nome2, i0, i1) { lin(k, nome2, E.totCur, function (C) { return "SUM(" + C + i0 + ":" + C + i1 + ")"; }, 1, E.totL); };
-    lin("sal", "Salários", D, function (C) { return q("n", C) + "*" + f.sal; }, 1); lin("grat", "Gratificação", D, function (C) { return q("sal", C) + "*" + f.gr; }, 1); lin("peric", "Periculosidade", D, function (C) { return q("sal", C) + "*" + f.per; }, 1);
-    lin("noturno", "Adicional noturno, com hora reduzida", D, function (C) { return q("hora", C) + "*" + q("fator", C) + "*" + q("hnot", C); }, 1); lin("intervalo", "Intervalo pago", D, function (C) { return q("hora", C) + "*(1+" + f.he + ")*" + q("dias", C) + "*" + C + iv; }, 1);
+    lin("sal", "Salários", D, function (C) { return free ? q("vh", C) + "*" + q(x.p.vu ? "dias" : "hmes", C) : Z ? q("hmes", C) + "*" + f.sal + "/" + P.div : q("n", C) + "*" + f.sal; }, 1); lin("grat", "Gratificação", D, function (C) { return free ? "0" : q("sal", C) + "*" + f.gr; }, 1); lin("peric", "Periculosidade", D, function (C) { return free ? "0" : q("sal", C) + "*" + f.per; }, 1);
+    lin("noturno", "Adicional noturno, com hora reduzida", D, function (C) { return q("hora", C) + "*" + q("fator", C) + "*" + q("hnot", C) + (Z && !free ? "*(1+" + q("hadd", C) + "/" + q("hmes", C) + ")" : ""); }, 1);
+    if (Z && !free) { lin("extra", "Adicional de hora extra e domingo", D, function (C) { return q("hora", C) + "*" + q("hadd", C); }, 1); lin("dsr", "Descanso semanal", D, function (C) { return "SUM(" + q("sal", C) + ":" + q("extra", C) + ")*" + P.dsr; }, 1); }
+    lin("intervalo", "Intervalo pago", D, function (C) { return q("hora", C) + "*(1+" + f.he + ")*" + q("dias", C) + "*" + C + iv; }, 1);
     soma("base", "Subtotal", a0, A.l.length); A.add(); cab("Encargos e provisões", 1); a0 = A.l.length + 1;
     var B = function (C) { return q("base", C); }, pv = function (C) { return "SUM(" + q("ferias", C) + ":" + q("aviso", C) + ")"; };
-    lin("fgts", "FGTS", D, function (C) { return B(C) + "*" + P.fgts; }, 1); lin("inss", "INSS, RAT e terceiros", D, function (C) { return B(C) + "*" + P.inss; }, 1); lin("ferias", "Férias", D, function (C) { return B(C) + "/12"; }, 1); lin("terco", "1/3 de férias", D, function (C) { return q("ferias", C) + "/3"; }, 1); lin("dec", "13º salário", D, function (C) { return B(C) + "/12"; }, 1); lin("aviso", "Aviso prévio", D, function (C) { return B(C) + "/12"; }, 1);
+    var se = function (g) { return function (C) { return free ? "0" : g(C); }; }; // freelancer: só o INSS
+    lin("fgts", "FGTS", D, se(function (C) { return B(C) + "*" + P.fgts; }), 1); lin("inss", free ? "INSS sobre freelancer" : "INSS, RAT e terceiros", D, function (C) { return B(C) + "*" + (free ? P.fi : P.inss); }, 1); lin("ferias", "Férias", D, se(function (C) { return B(C) + "/12"; }), 1); lin("terco", "1/3 de férias", D, function (C) { return q("ferias", C) + "/3"; }, 1); lin("dec", "13º salário", D, se(function (C) { return B(C) + "/12"; }), 1); lin("aviso", "Aviso prévio", D, se(function (C) { return B(C) + "/12"; }), 1);
     lin("fgtsP", "FGTS sobre férias, 13º e aviso", D, function (C) { return pv(C) + "*" + P.fgts; }, 1); lin("inssP", "INSS, RAT e terceiros sobre férias, 13º e aviso", D, function (C) { return pv(C) + "*" + P.inss; }, 1); lin("multa", "Multa do FGTS", D, function (C) { return "(" + q("fgts", C) + "+" + q("fgtsP", C) + ")*" + P.multa; }, 1);
     soma("enc", "Subtotal", a0, A.l.length); A.add(); cab("Benefícios", 1); a0 = A.l.length + 1;
-    [["cesta", "Cesta básica"], ["saude", "Saúde ocupacional"], ["seguro", "Seguro de vida"], ["ppr", "PPR"], ["pre", "Prêmio de assiduidade"]].forEach(function (b) { lin(b[0], b[1], D, function (C) { return q("n", C) + "*" + f[b[0]] + (b[0] === "ppr" ? "/12" : ""); }, 1); });
+    [["cesta", "Cesta básica"], ["saude", "Saúde ocupacional"], ["seguro", "Seguro de vida"], ["ppr", "PPR"], ["pre", "Prêmio de assiduidade"]].forEach(function (b) { lin(b[0], b[1], D, function (C) { return reg ? q("n", C) + "*" + f[b[0]] + (b[0] === "ppr" ? "/12" : "") + (Z && b[0] !== "saude" && b[0] !== "seguro" ? "*" + q("prop", C) : "") : "0"; }, 1); });
     lin("vr", "Vale-refeição", D, function (C) { return C + vr + "*" + f.vr + "*" + q("dias", C); }, 1);
     soma("ben", "Subtotal", a0, A.l.length); A.add(); cab("Uniforme, curso e veículo", 1); a0 = A.l.length + 1;
-    lin("uni", "Uniforme", D, function (C, k) { return k.turno === "noi" ? f.un : f.ud; }, 1); lin("cur", "Curso de reciclagem", D, function (C) { return q("n", C) + "*" + f.cur + "/24"; }, 1); lin("veic", "Veículo da ronda", D, function () { return f.moto + "/" + t.length; }, 1);
+    lin("uni", "Uniforme", D, function (C, k) { return !reg ? "0" : k.turno === "noi" || (Z && k.not > k.dur / 2) ? f.un : f.ud; }, 1); lin("cur", "Curso de reciclagem", D, function (C) { return !reg ? "0" : q("n", C) + "*" + f.cur + "/24"; }, 1); lin("veic", "Veículo da ronda", D, function () { return f.moto + "/" + t.length; }, 1);
     soma("ins", "Subtotal", a0, A.l.length); A.add();
     lin("custo", "Custo do posto", E.totCur, function (C) { return [q("base", C), q("enc", C), q("ben", C), q("ins", C)].join("+"); }, 1, E.totL); A.add();
     A.add(c("Formação do preço", E.head), c("Valor", E.headR)); var U = {}, u = function (k, nome2, v, fx, e1, e2) { U[k] = A.add(c(nome2, e1 || E.lbl), c(v, e2 || D, fx)); };

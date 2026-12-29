@@ -1,8 +1,9 @@
 export type PostoPar = { G: Record<string, number>; F: Record<string, Record<string, number | string>> };
-export type PostoLinha = { f: string; h: string; q: number; iv: number; vr: number };
+export type PostoLinha = { f: string; h: string; q: number; iv: number; vr: number; dd?: number[]; de?: string; ate?: string; qc?: string; dom?: number; bn?: number; vh?: number | null; vu?: number };
 export type PostoDados = { posts: PostoLinha[]; A: Record<string, Record<string, number>>; iss: number; mg: number };
 export const POSTO_PADRAO: PostoPar;
 export const POSTO_HORARIOS: Record<string, { nome: string; dica: string; longo: string; turnos: string[]; n: number }>;
+export function postoHorario(p: PostoLinha): { nome: string; longo: string };
 export const POSTO_CAMPOS_G: [string, string, string, string][];
 export const POSTO_CAMPOS_F: [string, string, string][];
 export function postoOrcamento(d: PostoDados, par: PostoPar): { total: number; pessoas: number; qtd: number; postos: { nome: string; total: number; horario: { nome: string } }[] };

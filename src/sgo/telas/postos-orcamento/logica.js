@@ -24,7 +24,7 @@ function dados() { return { posts: S.posts, A: S.A, iss: S.iss, mg: S.mg }; }
 function marca() {
   var A = {};
   S.posts.forEach(function (p) { var a = S.A[p.f] || {}, c = S.par.dados.F[p.f]; ["sal", "gr", "moto"].forEach(function (k) { if (a[k] != null && a[k] !== c[k]) (A[p.f] = A[p.f] || {})[k] = a[k]; }); });
-  return JSON.stringify([S.cli && S.cli.id, S.par.id, S.iss, S.mg, S.mot, S.posts.map(function (p) { return [p.f, p.h, p.q, p.iv, p.vr]; }), Object.keys(A).sort().map(function (f) { return [f, A[f].sal, A[f].gr, A[f].moto]; })]);
+  return JSON.stringify([S.cli && S.cli.id, S.par.id, S.iss, S.mg, S.mot, S.posts.map(function (p) { return [p.f, p.h, p.q, p.iv, p.vr].concat(p.h === "hora" ? [p.dd.slice().sort(), p.de, p.ate, p.qc, p.dom, p.bn, p.vh, p.vu] : []); }), Object.keys(A).sort().map(function (f) { return [f, A[f].sal, A[f].gr, A[f].moto]; })]);
 }
 function mudou() { return S.base !== marca(); }
 function novo() {
@@ -46,17 +46,40 @@ function sair() { return !mudou() || confirm("Há alterações não salvas neste
 /* ---------- campos ---------- */
 function campo(rot, o, k, at, dep) { var i = "c" + cid++, inp = el("input", Object.assign({ id: i, type: "number", min: 0, step: 0.01 }, at || {})); inp.value = o[k]; inp.oninput = function () { o[k] = inp.value === "" ? NaN : Number(inp.value); (dep || calc)(); }; return el("div", {}, el("label", { for: i }, rot), inp); }
 function escolha(rot, o, k, op) { var i = "c" + cid++, s = el("select", { id: i }); op.forEach(function (x) { s.append(el("option", { value: x[0] }, x[1])); }); s.value = o[k]; s.onchange = function () { o[k] = Number(s.value); calc(); }; return el("div", {}, el("label", { for: i }, rot), s); }
+function hora(rot, o, k, dep) { var i = "c" + cid++, inp = el("input", { id: i, type: "time" }); inp.value = o[k]; inp.oninput = function () { o[k] = inp.value; dep(); calc(); }; return el("div", {}, el("label", { for: i }, rot), inp); }
 function grade() { var g = el("div", { class: "g" }); [].slice.call(arguments).forEach(function (x) { if (x) g.append(x); }); return g; }
 function linhas(b, L) { b.replaceChildren.apply(b, L.map(function (l) { return el("div", { class: "r" }, el("span", {}, l[0]), el("span", {}, R(l[1]))); })); }
 
+/** Campos do posto por hora: dias, horário e quem cobre. dep é chamada quando o horário muda. */
+function porHora(p, op, dep) {
+  if (p.h !== "hora") return [];
+  var dias = el("div", { class: "dias", role: "group", "aria-label": "Dias da semana" });
+  [[1, "Seg"], [2, "Ter"], [3, "Qua"], [4, "Qui"], [5, "Sex"], [6, "Sáb"], [0, "Dom"]].forEach(function (x) { dias.append(el("button", { type: "button", class: "o", "aria-pressed": String(p.dd.includes(x[0])), onclick: function () { var i = p.dd.indexOf(x[0]); i < 0 ? p.dd.push(x[0]) : p.dd.splice(i, 1); desenharPostos(); calc(); } }, x[1])); });
+  var free = p.qc === "free";
+  return [el("div", { class: "ph" }, el("p", { class: "rot" }, "Dias da semana"), dias, grade(hora("Começa às", p, "de", dep), hora("Termina às", p, "ate", dep)),
+    el("p", { class: "rot mt" }, "Quem cobre"), op("Quem cobre", Object.keys(POSTO_COBRE), "qc", function (c) { return [POSTO_COBRE[c].nome, el("small", {}, POSTO_COBRE[c].dica)]; }),
+    grade(free ? campo("Valor combinado (R$)", p, "vh") : null, free ? escolha("O valor é", p, "vu", [[0, "Por hora"], [1, "Por dia"]]) : null,
+      !free && p.dd.includes(0) ? escolha("Domingo", p, "dom", [[1, "Com adicional de " + N(S.par.dados.G.hd)], [0, "Sem adicional de domingo"]]) : null,
+      p.qc === "reg" ? escolha("Cesta, PPR e prêmio", p, "bn", [[1, "Valor inteiro"], [0, "Proporcional às horas"]]) : null),
+    el("p", { class: "m mt phr" }))];
+}
+/** Intervalo: no posto por hora só existe acima de 4 horas seguidas, e o freelancer já recebe o horário todo. */
+function campoIntervalo(p) {
+  if (p.h === "com") return null;
+  if (p.h !== "hora") return escolha("Intervalo de almoço", p, "iv", [[0.5, "Meia hora paga"], [1, "1 hora paga"], [0, "Outra pessoa rende"]]);
+  var d = postoJanela(p).dur;
+  return p.qc === "free" || !(d > 4) ? null : escolha("Intervalo de " + (d > 6 ? "1 hora" : "15 minutos"), p, "iv", [[p.iv || 0.5, "Trabalha no intervalo e recebe"], [0, "Não trabalha e não recebe"]]);
+}
 function desenharPostos() {
   var F = S.par.dados.F;
   $("lista").replaceChildren.apply($("lista"), S.posts.map(function (p, i) {
-    var op = function (rot, chaves, k, txt) { var g = grade(); g.setAttribute("role", "group"); g.setAttribute("aria-label", rot); chaves.forEach(function (c) { var b = el("button", { type: "button", class: "o", "aria-pressed": String(p[k] === c), onclick: function () { p[k] = c; desenharPostos(); calc(); } }); b.append.apply(b, txt(c)); g.append(b); }); return g; };
+    var op = function (rot, chaves, k, txt) { var g = grade(); g.setAttribute("role", "group"); g.setAttribute("aria-label", rot); chaves.forEach(function (c) { var b = el("button", { type: "button", class: "o", "aria-pressed": String(p[k] === c), onclick: function () { p[k] = c; if (c === "hora" && !p.dd) Object.assign(p, copia(POSTO_HORA_PADRAO)); desenharPostos(); calc(); } }); b.append.apply(b, txt(c)); g.append(b); }); return g; };
+    // o intervalo depende da duração: troca só este campo, para não tirar o foco de quem digita a hora
+    var iv = el("div"), verIv = function () { var c = campoIntervalo(p); iv.hidden = !c; iv.replaceChildren(c || ""); }; verIv();
     var t = el("div", { class: "t" }, el("h3", {}, "Posto " + (i + 1)), el("b", { class: "vp" }));
     if (S.posts.length > 1) t.append(el("button", { type: "button", "aria-label": "Remover posto " + (i + 1), onclick: function () { S.posts.splice(i, 1); desenharPostos(); calc(); } }, "Remover"));
-    return el("div", { class: "c" }, t, op("Função", FUNCOES, "f", function (c) { return [F[c].nome]; }), op("Horário", Object.keys(POSTO_HORARIOS), "h", function (c) { return [POSTO_HORARIOS[c].nome, el("small", {}, POSTO_HORARIOS[c].dica)]; }),
-      grade(campo("Quantos postos iguais", p, "q", { min: 1, step: 1 }), p.h === "com" ? null : escolha("Intervalo de almoço", p, "iv", [[0.5, "Meia hora paga"], [1, "1 hora paga"], [0, "Outra pessoa rende"]]), escolha("Refeição", p, "vr", [[0, "Cliente fornece"], [1, "Âncora paga vale-refeição"]])));
+    return el.apply(null, ["div", { class: "c" }, t, op("Função", FUNCOES, "f", function (c) { return [F[c].nome]; }), op("Horário", Object.keys(POSTO_HORARIOS), "h", function (c) { return [POSTO_HORARIOS[c].nome, el("small", {}, POSTO_HORARIOS[c].dica)]; })].concat(porHora(p, op, verIv), [
+      grade(campo("Quantos postos iguais", p, "q", { min: 1, step: 1 }), iv, escolha("Refeição", p, "vr", [[0, "Cliente fornece"], [1, "Âncora paga vale-refeição"]]))]));
   }));
 }
 function usadas() { return S.posts.map(function (p) { return p.f; }).filter(function (f, i, a) { return a.indexOf(f) === i; }); }
@@ -64,7 +87,7 @@ function desenharSalarios() {
   $("sals").replaceChildren.apply($("sals"), usadas().map(function (f) {
     var c = S.par.dados.F[f], a = (S.A[f] = Object.assign({ sal: c.sal, gr: c.gr, moto: c.moto }, S.A[f]));
     var nota = el("p", { class: "m mt" }), ver = function () { var d = []; if (a.sal !== c.sal) d.push("salário " + R(c.sal)); if (a.gr !== c.gr) d.push("gratificação " + N(c.gr)); if (a.moto !== c.moto) d.push("veículo " + R(c.moto)); nota.textContent = d.length ? "Diferente da convenção: " + d.join(", ") + "." : "Igual à convenção cadastrada."; calc(); };
-    var x = el("div", { class: "c" }, el("div", { class: "t" }, el("h3", {}, c.nome)), grade(campo("Salário base (R$)", a, "sal", {}, ver), campo("Gratificação (%)", a, "gr", { step: 0.5 }, ver), c.moto || a.moto ? campo("Veículo por posto, por mês (R$)", a, "moto", {}, ver) : null), nota);
+    var x = el("div", { class: "c" }, el("div", { class: "t" }, el("h3", {}, c.nome)), grade(campo("Salário base (R$)", a, "sal", {}, ver), campo("Gratificação (%)", a, "gr", { step: 0.5 }, ver), c.moto || a.moto ? campo("Veículo por posto, por mês (R$)", a, "moto", {}, ver) : null), nota, S.posts.some(function (p) { return p.f === f && p.h === "hora" && p.qc === "free"; }) ? el("p", { class: "m" }, "O posto coberto por freelancer não usa este salário, e sim o valor combinado no passo 1.") : null);
     ver(); return x;
   }));
 }
@@ -94,9 +117,11 @@ function calc() {
   var av = $("av"); av.disabled = ocupado; av.hidden = S.passo === 2 && !B.pode.usar;
   av.textContent = S.passo < 2 ? "Continuar" : !dif && S.id ? "Salvo" : f && !B.pode.desc ? "Salvar e pedir liberação" : "Salvar orçamento";
   if (S.passo === 2 && S.id && !dif) av.disabled = true;
-  if (v) { $("rs").textContent = "Confira os campos"; $("tt").textContent = "—"; $("erro").textContent = v.erro; document.querySelectorAll(".vp").forEach(function (e) { e.textContent = ""; }); $("liq").textContent = ""; documentos(dif, true); return null; }
+  if (v) { $("rs").textContent = "Confira os campos"; $("tt").textContent = "—"; $("erro").textContent = v.erro; document.querySelectorAll(".vp,.phr").forEach(function (e) { e.textContent = ""; }); $("liq").textContent = ""; documentos(dif, true); return null; }
   var r = postoOrcamento(d, S.par.dados), t = r.tot, G = S.par.dados.G;
   document.querySelectorAll(".vp").forEach(function (e, i) { e.textContent = r.postos[i] ? R(r.postos[i].total) + " por mês" : ""; });
+  var ph = r.postos.filter(function (x) { return x.p.h === "hora"; });
+  document.querySelectorAll(".phr").forEach(function (e, i) { var x = ph[i], k = x && x.turnos[0]; e.textContent = x ? docHoras(x) + (k.dur < G.hm && !(x.p.qc === "free" && x.p.vu) ? " Cobrado pelo mínimo de " + docNumHora(G.hm) + " por dia." : "") + (x.n > 1 ? " Precisa de " + x.n + " pessoas para respeitar 44 horas por semana e a folga." : "") + " Feriados não têm acréscimo na conta." : ""; });
   linhas($("pp"), r.postos.map(function (x) { return [(x.p.q > 1 ? x.p.q + "x " : "") + x.nome + ", " + x.horario.nome.toLowerCase(), x.total]; }).concat([["Total por mês", r.total]]));
   linhas($("br"), [["Salários e adicionais", t.base], ["Encargos, férias, 13º e rescisão", t.enc], ["Benefícios", t.ben], ["Uniforme, curso e veículo", t.ins], ["Despesas indiretas (" + N(G.di) + ")", t.di], ["ISS (" + N(S.iss) + ")", t.iss], ["Margem (" + N(S.mg) + ")", t.margem], ["CBS e IBS (" + N(G.cbs) + ")", t.cbs], ["Total por mês", r.total]]);
   $("liq").textContent = "Sobram " + R(t.liquido) + " por mês depois de IRPJ e CSLL.";
@@ -156,7 +181,7 @@ function gerar(tipo) {
 
 /* ---------- lista ---------- */
 function norm(s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
-function resumo(i) { return i.dados.posts.map(function (p) { return (p.q > 1 ? p.q + "x " : "") + (POSTO_PADRAO.F[p.f] || {}).nome + " " + (POSTO_HORARIOS[p.h] || {}).nome.toLowerCase(); }).join(", "); }
+function resumo(i) { return i.dados.posts.map(function (p) { return (p.q > 1 ? p.q + "x " : "") + (POSTO_PADRAO.F[p.f] || {}).nome + " " + postoHorario(p).nome.toLowerCase(); }).join(", "); }
 function abrir(id) { return api("GET", "/" + id).then(function (r) { deItem(r, 2); V = 0; tudo(); }).catch(function (e) { toast(e.message); }); }
 function desenharLista() {
   var q = norm($("bus").value).split(/\s+/).filter(Boolean), pend = B.itens.filter(function (i) { return i.lib.status === "pendente"; }).length;
